@@ -1,0 +1,102 @@
+import { Injectable, Logger, OnModuleDestroy, OnModuleInit } from '@nestjs/common';
+import { Subject } from 'rxjs';
+import { CdmTimes } from './flight';
+
+// The CDM plugin (rpuig2001) keeps TOBT/TSAT/TTOT/CTOT in memory and syncs them with its "VIFF system" server;
+// only a few fields end up in the strip annotation, and an observer sees none of them. So the times come
+// from the same server the plugin uses: GET {url}/ifps/depAirport?airport=EDDF (public, JSON array).
+const DEFAULT_URL = 'https://viffsys.up.railway.app';
+const POLL_MS = 20_000;
+/** older data is dropped rather than shown as current */
+const MAX_AGE_MS = 5 * 60_000;
+
+interface ServerFlight {
+  callsign?: string;
+  tobt?: string;
+  ctot?: string;
+  atot?: string;
+  atfcmData?: { mostPenalisingRegulation?: string };
+  cdmData?: { tobt?: string; tsat?: string; ttot?: string; ctot?: string; asrt?: string };
+}
+
+/** "151500" or "1515" -> "1515"; anything else -> undefined */
+function hhmm(v: unknown): string | undefined {
+  return typeof v === 'string' && /^\d{4}(\d{2})?$/.test(v.trim()) ? v.trim().slice(0, 4) : undefined;
+}
+
+/** CDM times per callsign from a depAirport response; flights without any time are left out. */
+export function parseDepAirport(json: unknown): Map<string, CdmTimes> {
+  const out = new Map<string, CdmTimes>();
+  if (!Array.isArray(json)) return out;
+  for (const f of json as ServerFlight[]) {
+    if (!f?.callsign) continue;
+    const c = f.cdmData ?? {};
+    const times: CdmTimes = {
+      tobt: hhmm(c.tobt),
+      tsat: hhmm(c.tsat),
+      ttot: hhmm(c.ttot),
+      asrt: hhmm(c.asrt),
+      ctot: hhmm(c.ctot) ?? hhmm(f.ctot),
+      regulation: f.atfcmData?.mostPenalisingRegulation || undefined,
+    };
+    if (!times.ctot) delete times.regulation; // a regulation without slot is not news for delivery
+    const defined = Object.fromEntries(Object.entries(times).filter(([, v]) => v !== undefined)) as CdmTimes;
+    if (Object.keys(defined).length) out.set(f.callsign.toUpperCase(), defined);
+  }
+  return out;
+}
+
+/** Polls the CDM server for every airport a plugin serves and keeps the latest times per callsign. */
+@Injectable()
+export class CdmServerService implements OnModuleInit, OnModuleDestroy {
+  private readonly log = new Logger(CdmServerService.name);
+  private readonly url = (process.env.CDM_SERVER_URL ?? DEFAULT_URL).replace(/\/$/, '');
+  private readonly airports = new Set<string>();
+  private readonly data = new Map<string, { at: number; flights: Map<string, CdmTimes> }>();
+  private timer?: ReturnType<typeof setInterval>;
+  private failing = false;
+  /** emits the ICAO code when new times arrived */
+  readonly changes = new Subject<string>();
+
+  onModuleInit() {
+    if (process.env.CDM_SERVER_URL === 'off') return;
+    this.timer = setInterval(() => this.airports.forEach((a) => this.fetch(a)), POLL_MS);
+  }
+
+  onModuleDestroy() {
+    clearInterval(this.timer);
+  }
+
+  /** Starts polling an airport (idempotent); fetches right away the first time. */
+  track(icao: string) {
+    if (this.airports.has(icao)) return;
+    this.airports.add(icao);
+    if (this.timer) this.fetch(icao);
+  }
+
+  get(icao: string, callsign: string): CdmTimes | undefined {
+    const d = this.data.get(icao);
+    if (!d || Date.now() - d.at > MAX_AGE_MS) return undefined;
+    return d.flights.get(callsign.toUpperCase());
+  }
+
+  /** for tests and manual feeding */
+  set(icao: string, flights: Map<string, CdmTimes>) {
+    this.data.set(icao, { at: Date.now(), flights });
+    this.changes.next(icao);
+  }
+
+  private async fetch(icao: string) {
+    try {
+      const res = await fetch(`${this.url}/ifps/depAirport?airport=${encodeURIComponent(icao)}`, { signal: AbortSignal.timeout(10_000) });
+      if (!res.ok) throw new Error(`HTTP ${res.status}`);
+      this.set(icao, parseDepAirport(await res.json()));
+      if (this.failing) this.log.log(`CDM server reachable again`);
+      this.failing = false;
+    } catch (e) {
+      // log once per outage, not every 20 s
+      if (!this.failing) this.log.warn(`CDM server ${this.url} not reachable: ${(e as Error).message}`);
+      this.failing = true;
+    }
+  }
+}

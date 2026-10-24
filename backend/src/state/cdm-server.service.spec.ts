@@ -1,0 +1,54 @@
+import { parseDepAirport } from './cdm-server.service';
+
+// Trimmed from GET https://viffsys.up.railway.app/ifps/depAirport?airport=EDDF on 2026-10-24.
+const response = [
+  {
+    callsign: 'QTR2G',
+    eobt: '1505',
+    tobt: '1505',
+    ctot: '1526',
+    atot: '',
+    atfcmData: { mostPenalisingRegulation: 'LB-VARNA-O' },
+    cdmData: { tobt: '150500', tsat: '150500', ttot: '152600', ctot: '1526', asrt: '' },
+  },
+  {
+    callsign: 'DLH590',
+    eobt: '1444',
+    tobt: '1444',
+    ctot: '',
+    atfcmData: { mostPenalisingRegulation: '' },
+    cdmData: { tobt: '144400', tsat: '144400', ttot: '145800', ctot: '', asrt: '1443' },
+  },
+  {
+    callsign: 'DLH9922',
+    eobt: '1445',
+    tobt: '1445',
+    ctot: '',
+    atfcmData: { mostPenalisingRegulation: '' },
+    cdmData: { tobt: '', tsat: '', ttot: '', ctot: '', asrt: '' },
+  },
+  { callsign: 'GEC8160', ctot: '1530', atfcmData: { mostPenalisingRegulation: 'EDDF25' } }, // no cdmData block
+  { noCallsign: true },
+];
+
+describe('parseDepAirport', () => {
+  const flights = parseDepAirport(response);
+
+  it('reads CDM times as HHMM and the CTOT with its regulation', () => {
+    expect(flights.get('QTR2G')).toEqual({ tobt: '1505', tsat: '1505', ttot: '1526', ctot: '1526', regulation: 'LB-VARNA-O' });
+    expect(flights.get('DLH590')).toEqual({ tobt: '1444', tsat: '1444', ttot: '1458', asrt: '1443' });
+  });
+
+  it('falls back to the top-level CTOT', () => {
+    expect(flights.get('GEC8160')).toEqual({ ctot: '1530', regulation: 'EDDF25' });
+  });
+
+  it('leaves out flights without any time and malformed entries', () => {
+    expect(flights.has('DLH9922')).toBe(false);
+    expect(flights.size).toBe(3);
+  });
+
+  it('copes with a non-array answer', () => {
+    expect(parseDepAirport({ error: 'x' }).size).toBe(0);
+  });
+});

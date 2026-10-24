@@ -1,0 +1,64 @@
+import { useCallback, useEffect, useRef, useState } from 'react';
+import type { CmdResult, StateMessage, UiRequest } from '@/lib/protocol';
+
+const TIMEOUT_MS = 15_000;
+
+/** Live airport state from the backend (/ui WebSocket) plus a request function that resolves with the cmdResult. */
+export function useAirport(airport: string) {
+  const [state, setState] = useState<StateMessage>();
+  const [connected, setConnected] = useState(false);
+  const ws = useRef<WebSocket>(undefined);
+  const pending = useRef(new Map<string, (r: CmdResult) => void>());
+
+  useEffect(() => {
+    let closed = false;
+    let retry: ReturnType<typeof setTimeout>;
+
+    const connect = () => {
+      const proto = location.protocol === 'https:' ? 'wss' : 'ws';
+      const socket = new WebSocket(`${proto}://${location.host}/ui?airport=${airport}`);
+      ws.current = socket;
+      socket.onopen = () => setConnected(true);
+      socket.onmessage = (e) => {
+        const msg = JSON.parse(e.data);
+        if (msg.type === 'state') setState(msg);
+        else if (msg.type === 'cmdResult' && msg.id) {
+          pending.current.get(msg.id)?.(msg);
+          pending.current.delete(msg.id);
+        }
+      };
+      socket.onclose = () => {
+        setConnected(false);
+        if (!closed) retry = setTimeout(connect, 2000);
+      };
+    };
+    connect();
+
+    return () => {
+      closed = true;
+      clearTimeout(retry);
+      ws.current?.close();
+    };
+  }, [airport]);
+
+  const request = useCallback((req: UiRequest): Promise<CmdResult> => {
+    const socket = ws.current;
+    if (!socket || socket.readyState !== WebSocket.OPEN) {
+      return Promise.resolve({ type: 'cmdResult', ok: false, error: 'keine Verbindung zum Backend' });
+    }
+    const id = crypto.randomUUID();
+    return new Promise((resolve) => {
+      const timer = setTimeout(() => {
+        pending.current.delete(id);
+        resolve({ type: 'cmdResult', id, ok: false, error: 'keine Antwort' });
+      }, TIMEOUT_MS);
+      pending.current.set(id, (r) => {
+        clearTimeout(timer);
+        resolve(r);
+      });
+      socket.send(JSON.stringify({ ...req, id }));
+    });
+  }, []);
+
+  return { state, connected, request };
+}

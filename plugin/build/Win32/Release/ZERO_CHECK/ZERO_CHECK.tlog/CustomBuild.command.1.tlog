@@ -1,0 +1,10 @@
+^G:\WORKSPACE\DELIVERY\PLUGIN\BUILD\CMAKEFILES\9AECDFA4CE386B01C2250EED4A1A535F\GENERATE.STAMP.RULE
+setlocal
+"C:\Program Files (x86)\Microsoft Visual Studio\2019\BuildTools\Common7\IDE\CommonExtensions\Microsoft\CMake\CMake\bin\cmake.exe" -SG:/workspace/delivery/plugin -BG:/workspace/delivery/plugin/build --check-stamp-list CMakeFiles/generate.stamp.list --vs-solution-file G:/workspace/delivery/plugin/build/DeliveryPlugin.sln
+if %errorlevel% neq 0 goto :cmEnd
+:cmEnd
+endlocal & call :cmErrorLevel %errorlevel% & goto :cmDone
+:cmErrorLevel
+exit /b %1
+:cmDone
+if %errorlevel% neq 0 goto :VCEnd

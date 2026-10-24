@@ -1,0 +1,377 @@
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import { flushSync } from 'react-dom';
+import { ClearanceDialog } from '@/components/clearance-dialog';
+import { DetailPanel } from '@/components/detail-panel';
+import { COLUMNS, type Column, type Editing, FlightTable, type RowState } from '@/components/flight-table';
+import { HelpDialog } from '@/components/help-dialog';
+import { JumpDialog } from '@/components/jump-dialog';
+import { SHORTCUTS } from '@/components/shortcuts';
+import { RwyPicker, SidPicker } from '@/components/sid-picker';
+import { TopBar } from '@/components/top-bar';
+import { Kbd } from '@/components/ui/kbd';
+import { useAirport } from '@/hooks/use-airport';
+import { type Row, formatAltitude, parseAltitude, splitRows, toRow } from '@/lib/flight-status';
+import type { UiRequest } from '@/lib/protocol';
+
+const airport = (new URLSearchParams(location.search).get('airport') ?? 'EDDF').toUpperCase();
+const ERROR_VISIBLE_MS = 6000;
+const SHOW_CLEARED_KEY = 'delivery.showCleared';
+
+function loadShowCleared() {
+  try {
+    return localStorage.getItem(SHOW_CLEARED_KEY) === '1';
+  } catch {
+    return false;
+  }
+}
+
+/** Ticks every 30 s so EOBT order and "overdue" colouring stay current between updates. */
+function useNow() {
+  const [now, setNow] = useState(() => new Date());
+  useEffect(() => {
+    const t = setInterval(() => setNow(new Date()), 30_000);
+    return () => clearInterval(t);
+  }, []);
+  return now;
+}
+
+export default function App() {
+  const { state, connected, request } = useAirport(airport);
+  const now = useNow();
+  const transAlt = state?.airportInfo.transAlt ?? 0;
+  const allRows = useMemo(() => (state?.flights ?? []).map(toRow), [state]);
+  const { open, cleared } = useMemo(() => splitRows(allRows, now), [allRows, now]);
+
+  const [showCleared, setShowCleared] = useState(loadShowCleared);
+  const visible = useMemo(() => (showCleared ? [...open, ...cleared] : open), [open, cleared, showCleared]);
+
+  // Selection and focused field also live in refs: key repeat and fast typing outrun React renders,
+  // so the key handler must see each change immediately, not on the next render.
+  const [selected, setSelectedState] = useState<string>();
+  const [col, setColState] = useState<Column>();
+  const selectedRef = useRef<string>(undefined);
+  const colRef = useRef<Column>(undefined);
+  const setSelected = useCallback((cs: string | undefined) => {
+    selectedRef.current = cs;
+    setSelectedState(cs);
+  }, []);
+  const setCol = useCallback((c: Column | undefined) => {
+    colRef.current = c;
+    setColState(c);
+  }, []);
+  const [editing, setEditing] = useState<Editing>();
+  const [rowState, setRowState] = useState<Record<string, RowState>>({});
+  const [message, setMessage] = useState<{ text: string; error: boolean }>();
+
+  const [rwyPicker, setRwyPicker] = useState<Row>();
+  const [sidPicker, setSidPicker] = useState<{ row: Row; rwy: string }>();
+  const [clearance, setClearance] = useState<Row>();
+  const [help, setHelp] = useState(false);
+  const [jump, setJump] = useState(false);
+  const dialogOpen = !!rwyPicker || !!sidPicker || !!clearance || help || jump;
+
+  // Keep a valid selection: first visible flight when nothing (or a vanished/hidden flight) is selected.
+  useEffect(() => {
+    if (visible.length && !visible.some((r) => r.flight.callsign === selected)) setSelected(visible[0].flight.callsign);
+  }, [visible, selected, setSelected]);
+  const current = visible.find((r) => r.flight.callsign === selected);
+
+  const toggleCleared = useCallback(() => {
+    setShowCleared((v) => {
+      try {
+        localStorage.setItem(SHOW_CLEARED_KEY, v ? '0' : '1');
+      } catch {
+        /* per-viewer convenience only */
+      }
+      return !v;
+    });
+  }, []);
+
+  /** Sends one request for a flight, shows progress in its row and the outcome in the footer. */
+  const run = useCallback(
+    async (callsign: string, label: string, req: UiRequest) => {
+      setRowState((s) => ({ ...s, [callsign]: { pending: label } }));
+      const r = await request(req);
+      setRowState((s) => ({ ...s, [callsign]: r.ok ? {} : { error: r.error ?? 'failed' } }));
+      setMessage({ text: r.ok ? `${callsign}: ${label} ✓` : `${callsign}: ${label} failed – ${r.error}`, error: !r.ok });
+      if (!r.ok) setTimeout(() => setRowState((s) => (s[callsign]?.error ? { ...s, [callsign]: {} } : s)), ERROR_VISIBLE_MS);
+      return r.ok;
+    },
+    [request],
+  );
+
+  const assign = useCallback(
+    (row: Row, sid: string, rwy: string, initial: number) =>
+      run(row.flight.callsign, `${sid}/${rwy} ${formatAltitude(initial, transAlt)}`, { type: 'assign', callsign: row.flight.callsign, sid, rwy, initial }),
+    [run, transAlt],
+  );
+
+  const openSidPicker = useCallback(
+    (row: Row, rwy?: string) => {
+      const r = rwy ?? row.plan?.rwy ?? row.current?.rwy ?? state?.settings.depRwys[0];
+      if (r) setSidPicker({ row, rwy: r });
+    },
+    [state],
+  );
+
+  const editCell = useCallback(
+    (row: Row, c: Column, seed?: string) => {
+      if (row.status === 'vfr' && c !== 'sqk') return;
+      setSelected(row.flight.callsign);
+      setCol(c);
+      if (c === 'rwy') setRwyPicker(row);
+      else if (c === 'sid') openSidPicker(row);
+      // Render the editor (and focus it) before the next key arrives, or fast typing loses characters.
+      else flushSync(() => setEditing({ callsign: row.flight.callsign, col: c, seed }));
+    },
+    [openSidPicker, setSelected, setCol],
+  );
+
+  const commit = useCallback(
+    (row: Row, c: 'cfl' | 'sqk', value: string): string | undefined => {
+      const cs = row.flight.callsign;
+      if (c === 'cfl') {
+        const p = parseAltitude(value, transAlt);
+        if ('error' in p) return p.error;
+        run(cs, `CFL ${formatAltitude(p.ft, transAlt)}`, { type: 'setClearedAlt', callsign: cs, altitude: p.ft });
+      } else {
+        const v = value.trim();
+        // Empty means "give me a new code" from CCAMS / TopSky.
+        if (v === '') run(cs, 'new squawk', { type: 'assignSquawk', callsign: cs });
+        else if (!/^[0-7]{4}$/.test(v)) return 'four digits 0–7, or empty for a new code';
+        else run(cs, `squawk ${v}`, { type: 'setSquawk', callsign: cs, squawk: v });
+      }
+      setEditing(undefined);
+      return undefined;
+    },
+    [run, transAlt],
+  );
+
+  /** Clearance modal for open flights, revoke modal for cleared ones. */
+  const openClearance = useCallback(
+    (row: Row) => {
+      if (row.status === 'vfr') return;
+      if (row.status !== 'cleared' && (row.status === 'nosid' || !row.plan)) return editCell(row, 'sid');
+      setClearance(row);
+    },
+    [editCell],
+  );
+
+  /** Writes whatever is still missing (route, climb), then the clearance flag; selection moves on to the next open flight. */
+  const confirmClearance = useCallback(
+    async (row: Row) => {
+      setClearance(undefined);
+      const cs = row.flight.callsign;
+      if (row.status === 'cleared') {
+        // Stays selected: it reappears in the open list right away.
+        run(cs, 'clearance revoked', { type: 'setCleared', callsign: cs, cleared: false });
+        return;
+      }
+      const plan = row.plan;
+      if (!plan) return;
+      const idx = open.indexOf(row);
+      const next = open[idx + 1] ?? open[idx - 1];
+      if (next && selectedRef.current === cs) setSelected(next.flight.callsign);
+      setCol(undefined);
+
+      const routeOk = row.explicit && row.current?.sid === plan.sid && row.current?.rwy === plan.rwy;
+      if (!routeOk) {
+        if (!(await assign(row, plan.sid, plan.rwy, plan.initial))) return;
+      } else if (row.flight.clearedAlt !== plan.initial) {
+        if (!(await run(cs, `CFL ${formatAltitude(plan.initial, transAlt)}`, { type: 'setClearedAlt', callsign: cs, altitude: plan.initial }))) return;
+      }
+      run(cs, 'clearance', { type: 'setCleared', callsign: cs, cleared: true });
+    },
+    [assign, open, run, setSelected, setCol, transAlt],
+  );
+
+  const settings = useCallback(
+    (patch: Omit<Extract<UiRequest, { type: 'settings' }>, 'type'>) =>
+      request({ type: 'settings', ...patch }).then((r) => !r.ok && setMessage({ text: `Setting failed – ${r.error}`, error: true })),
+    [request],
+  );
+
+  // Keyboard: active whenever no dialog or inline editor is open (they handle their own keys).
+  const keyState = useRef({ visible, state });
+  keyState.current = { visible, state };
+  useEffect(() => {
+    if (dialogOpen || editing) return;
+    const onKey = (e: KeyboardEvent) => {
+      // A dialog that just closed on this very key (e.g. Enter = confirm) must not trigger the list again.
+      if (e.defaultPrevented || e.ctrlKey || e.metaKey || e.altKey) return;
+      if (e.target instanceof HTMLInputElement || e.target instanceof HTMLTextAreaElement) return;
+      const { visible, state } = keyState.current;
+      const col = colRef.current;
+      const current = visible.find((r) => r.flight.callsign === selectedRef.current);
+      const idx = current ? visible.indexOf(current) : -1;
+      const move = (to: number) => visible.length && setSelected(visible[Math.max(0, Math.min(visible.length - 1, to))].flight.callsign);
+      const key = e.key.length === 1 ? e.key.toLowerCase() : e.key;
+
+      // Typing on a value field starts editing it with that character.
+      if (current && col === 'cfl' && /^[0-9fa]$/.test(key) && current.status !== 'vfr') {
+        editCell(current, 'cfl', key.toUpperCase());
+        return e.preventDefault();
+      }
+      if (current && col === 'sqk' && /^[0-7]$/.test(key)) {
+        editCell(current, 'sqk', key);
+        return e.preventDefault();
+      }
+
+      switch (key) {
+        case 'ArrowDown':
+        case 'j':
+          move(idx + 1);
+          break;
+        case 'ArrowUp':
+        case 'k':
+          move(idx - 1);
+          break;
+        case 'ArrowRight':
+          setCol(col ? COLUMNS[Math.min(COLUMNS.length - 1, COLUMNS.indexOf(col) + 1)] : COLUMNS[0]);
+          break;
+        case 'ArrowLeft':
+          setCol(col && COLUMNS.indexOf(col) > 0 ? COLUMNS[COLUMNS.indexOf(col) - 1] : undefined);
+          break;
+        case 'Home':
+          move(0);
+          break;
+        case 'End':
+          move(visible.length - 1);
+          break;
+        case 'Escape':
+          setCol(undefined);
+          break;
+        case 'Enter':
+        case 'F2':
+          if (e.repeat || !current) break;
+          if (col) editCell(current, col);
+          else openClearance(current);
+          break;
+        case 'c':
+          if (!e.repeat && current) openClearance(current);
+          break;
+        case 'r':
+          if (current) editCell(current, 'rwy');
+          break;
+        case 's':
+          if (current) editCell(current, 'sid');
+          break;
+        case 'a':
+          if (current) editCell(current, 'cfl');
+          break;
+        case 'q':
+          if (current) editCell(current, 'sqk');
+          break;
+        case 'x':
+          toggleCleared();
+          break;
+        case 'l':
+          if (state) settings({ lvp: !state.settings.lvp });
+          break;
+        case 'f':
+        case '/':
+          setJump(true);
+          break;
+        case '?':
+          setHelp(true);
+          break;
+        default:
+          return;
+      }
+      e.preventDefault();
+    };
+    window.addEventListener('keydown', onKey);
+    return () => window.removeEventListener('keydown', onKey);
+  }, [dialogOpen, editing, editCell, openClearance, toggleCleared, settings, setSelected, setCol]);
+
+  return (
+    <div className="flex h-screen flex-col">
+      <TopBar state={state} connected={connected} rows={allRows} onSettings={settings} onHelp={() => setHelp(true)} />
+
+      <main className="min-h-0 flex-1 overflow-auto">
+        {state ? (
+          <FlightTable
+            open={open}
+            cleared={cleared}
+            showCleared={showCleared}
+            selected={selected}
+            col={col}
+            editing={editing}
+            transAlt={transAlt}
+            now={now}
+            rowState={rowState}
+            onToggleCleared={toggleCleared}
+            onFocusCell={(cs, c) => {
+              setSelected(cs);
+              setCol(c);
+            }}
+            onEditCell={editCell}
+            onCommit={commit}
+            onCancelEdit={() => setEditing(undefined)}
+            onClearance={openClearance}
+          />
+        ) : (
+          <p className="p-6 text-muted-foreground">{connected ? 'Waiting for data …' : 'Connecting to backend …'}</p>
+        )}
+      </main>
+
+      <DetailPanel row={current} transAlt={transAlt} />
+
+      <footer className="flex items-center gap-4 border-t bg-muted/30 px-4 py-1.5 text-xs text-muted-foreground">
+        {SHORTCUTS.filter((s) => s.footer).map((s) => (
+          <span key={s.label} className="flex items-center gap-1 whitespace-nowrap">
+            {s.keys.map((k) => (
+              <Kbd key={k}>{k}</Kbd>
+            ))}
+            {s.footer}
+          </span>
+        ))}
+        {message && <span className={message.error ? 'ml-auto truncate text-red-300' : 'ml-auto truncate text-emerald-300'}>{message.text}</span>}
+      </footer>
+
+      <RwyPicker
+        row={rwyPicker}
+        state={state}
+        onClose={() => setRwyPicker(undefined)}
+        onPick={(rwy) => {
+          const row = rwyPicker;
+          setRwyPicker(undefined);
+          if (row) {
+            setCol('sid');
+            openSidPicker(row, rwy);
+          }
+        }}
+      />
+      <SidPicker
+        row={sidPicker?.row}
+        rwy={sidPicker?.rwy}
+        state={state}
+        onClose={() => setSidPicker(undefined)}
+        onChangeRwy={() => {
+          const row = sidPicker?.row;
+          setSidPicker(undefined);
+          if (row) {
+            setCol('rwy');
+            setRwyPicker(row);
+          }
+        }}
+        onPick={(sid, rwy, initial) => {
+          if (sidPicker) assign(sidPicker.row, sid, rwy, initial);
+          setSidPicker(undefined);
+        }}
+      />
+      <ClearanceDialog row={clearance} transAlt={transAlt} onClose={() => setClearance(undefined)} onConfirm={confirmClearance} />
+      <HelpDialog open={help} onClose={() => setHelp(false)} />
+      <JumpDialog
+        open={jump}
+        rows={[...open, ...cleared]}
+        onClose={() => setJump(false)}
+        onJump={(cs) => {
+          if (cleared.some((r) => r.flight.callsign === cs) && !showCleared) toggleCleared();
+          setSelected(cs);
+          setJump(false);
+        }}
+      />
+    </div>
+  );
+}

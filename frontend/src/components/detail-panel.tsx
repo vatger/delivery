@@ -1,0 +1,77 @@
+import { type Row, REASON_LABEL, STATUS_COLOR, STATUS_LABEL, formatAltitude } from '@/lib/flight-status';
+import { cn } from '@/lib/utils';
+
+/** Everything about the selected flight that does not fit into one row. */
+export function DetailPanel({ row, transAlt }: { row?: Row; transAlt: number }) {
+  if (!row) {
+    return <div className="border-t px-4 py-3 text-sm text-muted-foreground">No flight selected – arrow keys or click.</div>;
+  }
+  const f = row.flight;
+  const { candidates, rejected } = f.suggestion;
+  const shown = candidates.slice(0, 6);
+
+  return (
+    <div className="grid grid-cols-[minmax(0,2fr)_minmax(0,3fr)] gap-x-8 gap-y-2 border-t px-4 py-3 text-sm">
+      <div className="space-y-1.5">
+        <div className="flex items-baseline gap-3">
+          <span className="font-mono text-base font-semibold">{f.callsign}</span>
+          <span className={cn('text-xs font-medium', STATUS_COLOR[row.status].text)}>{STATUS_LABEL[row.status]}</span>
+          <span className="text-muted-foreground">
+            {f.origin} → {f.dest} · FL{Math.round(f.rfl / 100)}
+            {f.eobt && ` · EOBT ${f.eobt}Z`}
+            {f.cdm &&
+              ` · ${(['tobt', 'tsat', 'ttot', 'asrt', 'ctot'] as const)
+                .filter((k) => f.cdm?.[k])
+                .map((k) => `${k.toUpperCase()} ${f.cdm![k]}Z`)
+                .join(' · ')}`}
+            {f.cdm?.regulation && ` (${f.cdm.regulation})`}
+          </span>
+        </div>
+        <p className="font-mono text-xs leading-relaxed break-words text-muted-foreground">{f.route || '–'}</p>
+        <p className="text-xs text-muted-foreground">
+          {f.acftInfo || f.acftType} · {f.engineCount}× {f.engineType} · {f.rnav ? 'RNAV' : 'non-RNAV'}
+          {f.groundState && ` · ${f.groundState}`}
+          {row.current && ` · ES: ${row.current.sid}/${row.current.rwy}`}
+        </p>
+      </div>
+
+      <div className="space-y-1.5">
+        {shown.length > 0 ? (
+          <>
+            <p className="text-xs text-muted-foreground">Matching variants (best first)</p>
+            <div className="flex flex-wrap gap-1.5">
+              {shown.map((c, i) => (
+                <span
+                  key={`${c.variantId}/${c.rwy}`}
+                  title={`${c.variantId}, prio ${c.prio}`}
+                  className={cn(
+                    'rounded px-1.5 py-0.5 font-mono text-xs ring-1 ring-inset ring-border',
+                    i === 0 && c.equipOk && 'bg-amber-400/15 text-amber-200 ring-amber-400/40',
+                    !c.equipOk && 'text-red-300 ring-red-500/40',
+                  )}
+                >
+                  {c.sid}/{c.rwy} <span className="text-muted-foreground">{formatAltitude(c.initial, transAlt)}</span>
+                </span>
+              ))}
+              {candidates.length > shown.length && <span className="text-xs text-muted-foreground">+{candidates.length - shown.length}</span>}
+            </div>
+          </>
+        ) : (
+          <p className="text-xs text-muted-foreground">{row.status === 'vfr' ? 'VFR – no SID.' : 'No variant matches.'}</p>
+        )}
+        {row.status === 'nosid' && rejected.length > 0 && (
+          <ul className="grid grid-cols-2 gap-x-4 font-mono text-xs text-muted-foreground">
+            {rejected
+              .filter((r) => !(r.reasons.length === 1 && r.reasons[0] === 'rwy'))
+              .slice(0, 8)
+              .map((r) => (
+                <li key={r.variantId} className="truncate">
+                  {r.variantId}: <span className="font-sans text-red-300">{r.reasons.map((x) => REASON_LABEL[x] ?? x).join(', ')}</span>
+                </li>
+              ))}
+          </ul>
+        )}
+      </div>
+    </div>
+  );
+}

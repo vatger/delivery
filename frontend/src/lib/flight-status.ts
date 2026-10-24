@@ -1,0 +1,139 @@
+import type { Candidate, FlightView } from './protocol';
+
+/**
+ * Where a departure stands in the delivery workflow. Drives row colour, list section and what Enter does.
+ *   nosid   – IFR, no rule matches and nothing assigned: controller must pick a SID
+ *   todo    – suggestion not applied yet
+ *   ready   – SID and initial climb set, clearance not given yet
+ *   cleared – clearance flag set
+ *   vfr     – no SID business
+ */
+export type Status = 'nosid' | 'todo' | 'ready' | 'cleared' | 'vfr';
+
+export interface Row {
+  flight: FlightView;
+  status: Status;
+  best?: Candidate;
+  /** SID/runway ES currently has: an explicit "SID/RWY" route token wins over ES' own guess */
+  current?: { sid: string; rwy: string };
+  /** a SID was put into the route explicitly (by us or another tool) */
+  explicit: boolean;
+  /** current SID differs from the suggestion although assigned on purpose */
+  manual: boolean;
+  /** SID, runway and climb the clearance would contain right now */
+  plan?: { sid: string; rwy: string; initial: number };
+}
+
+const ROUTE_SID = /^([A-Z]{2,5}\d[A-Z])\/(\d{2}[LCR]?)$/;
+
+export function explicitSid(route: string): { sid: string; rwy: string } | undefined {
+  const first = route.trim().toUpperCase().split(/\s+/)[0] ?? '';
+  const m = ROUTE_SID.exec(first);
+  return m ? { sid: m[1], rwy: m[2] } : undefined;
+}
+
+export function toRow(flight: FlightView): Row {
+  const best = flight.suggestion.best;
+  const fromRoute = explicitSid(flight.route);
+  const current = fromRoute ?? (flight.sid ? { sid: flight.sid, rwy: flight.rwy } : undefined);
+  const matches = !!best && !!current && current.sid === best.sid && current.rwy === best.rwy;
+  const decided = !!fromRoute || matches;
+
+  let status: Status;
+  if (flight.planType?.toUpperCase() === 'V') status = 'vfr';
+  else if (flight.cleared) status = 'cleared';
+  else if (!best && !fromRoute) status = 'nosid';
+  else if (decided && flight.clearedAlt > 0) status = 'ready';
+  else status = 'todo';
+
+  const sidRwy = decided ? current : best;
+  const initial = flight.clearedAlt > 0 ? flight.clearedAlt : best?.initial;
+  const plan = sidRwy && initial ? { sid: sidRwy.sid, rwy: sidRwy.rwy, initial } : undefined;
+
+  return { flight, status, best, current, explicit: !!fromRoute, manual: !!fromRoute && !matches, plan };
+}
+
+/** Minutes from now until EOBT, with the day wrap handled (EOBTs are a few hours around now at most). */
+export function minutesUntil(eobt: string | undefined, now: Date): number | undefined {
+  const m = /^(\d{2})(\d{2})$/.exec(eobt?.trim() ?? '');
+  if (!m) return undefined;
+  let diff = Number(m[1]) * 60 + Number(m[2]) - (now.getUTCHours() * 60 + now.getUTCMinutes());
+  if (diff < -720) diff += 1440;
+  if (diff > 720) diff -= 1440;
+  return diff;
+}
+
+/** The time a flight is planned to go: CDM TSAT, else TOBT, else the filed EOBT. */
+export function plannedTime(f: Row['flight']): string | undefined {
+  return f.cdm?.tsat ?? f.cdm?.tobt ?? f.eobt;
+}
+
+/** Flights by TSAT / TOBT / EOBT (nothing known last), callsign as tie breaker. */
+export function sortByEobt(rows: Row[], now: Date): Row[] {
+  const key = (r: Row) => minutesUntil(plannedTime(r.flight), now) ?? Number.MAX_SAFE_INTEGER;
+  return [...rows].sort((a, b) => key(a) - key(b) || a.flight.callsign.localeCompare(b.flight.callsign));
+}
+
+export function splitRows(rows: Row[], now: Date): { open: Row[]; cleared: Row[] } {
+  return {
+    open: sortByEobt(rows.filter((r) => r.status !== 'cleared'), now),
+    cleared: sortByEobt(rows.filter((r) => r.status === 'cleared'), now),
+  };
+}
+
+export const STATUS_LABEL: Record<Status, string> = {
+  nosid: 'no SID',
+  todo: 'to do',
+  ready: 'ready',
+  cleared: 'cleared',
+  vfr: 'VFR',
+};
+
+/** Colour per status. One hue each, used for the row stripe, counters and the legend. */
+export const STATUS_COLOR: Record<Status, { stripe: string; text: string; chip: string }> = {
+  nosid: { stripe: 'bg-red-500', text: 'text-red-400', chip: 'bg-red-500/15 text-red-300 ring-red-500/40' },
+  todo: { stripe: 'bg-amber-400', text: 'text-amber-300', chip: 'bg-amber-400/15 text-amber-200 ring-amber-400/40' },
+  ready: { stripe: 'bg-sky-400', text: 'text-sky-300', chip: 'bg-sky-400/15 text-sky-200 ring-sky-400/40' },
+  cleared: { stripe: 'bg-emerald-500', text: 'text-emerald-400', chip: 'bg-emerald-500/15 text-emerald-300 ring-emerald-500/40' },
+  vfr: { stripe: 'bg-zinc-500', text: 'text-zinc-400', chip: 'bg-zinc-500/15 text-zinc-300 ring-zinc-500/40' },
+};
+
+/** Human readable rejection reasons (engine check names). */
+export const REASON_LABEL: Record<string, string> = {
+  rwy: 'runway not active',
+  wtc: 'wake category',
+  engineCount: 'engine count',
+  engineType: 'engine type',
+  acftType: 'aircraft type excluded',
+  dest: 'destination excluded',
+  'route.allow': 'route does not match',
+  'route.deny': 'route excluded',
+  area: 'area inactive / not in area',
+  customRule: 'custom rule off',
+  lvp: 'LVP',
+  time: 'time of day',
+  pilotfiled: 'not filed by pilot',
+  actArrRwy: 'arrival runways do not match',
+};
+
+/** "5000 ft" up to the transition altitude, "FL70" above. */
+export function formatAltitude(ft: number, transAlt: number): string {
+  return ft > transAlt ? `FL${Math.round(ft / 100)}` : `${ft} ft`;
+}
+
+/**
+ * Parses an initial climb. "FL70"/"F70" is a flight level, "A5000"/"A50" an altitude,
+ * a bare number is feet ("5000") or hundreds ("70"). Levels and altitudes on the wrong
+ * side of the transition altitude are rejected so the readback cannot be wrong.
+ */
+export function parseAltitude(input: string, transAlt: number): { ft: number } | { error: string } {
+  const m = /^(FL|F|A)?\s*(\d{1,5})$/.exec(input.trim().toUpperCase());
+  if (!m) return { error: 'e.g. 5000, A50 or FL70' };
+  const [, prefix, digits] = m;
+  const n = Number(digits);
+  const ft = prefix === 'FL' || prefix === 'F' ? n * 100 : n < 1000 ? n * 100 : n;
+  if (ft < 1000 || ft > 60000) return { error: 'between 1000 ft and FL600' };
+  if ((prefix === 'FL' || prefix === 'F') && ft <= transAlt) return { error: `FL${n} is not above the transition altitude (${transAlt} ft)` };
+  if (prefix === 'A' && ft > transAlt) return { error: `${ft} ft is above the transition altitude – use FL${ft / 100}` };
+  return { ft };
+}

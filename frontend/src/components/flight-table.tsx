@@ -1,0 +1,415 @@
+import { type ReactNode, useEffect, useRef, useState } from 'react';
+import { Check, ChevronRight, CircleAlert, Loader2 } from 'lucide-react';
+import { Button } from '@/components/ui/button';
+import { Kbd } from '@/components/ui/kbd';
+import { Tooltip, TooltipContent, TooltipTrigger } from '@/components/ui/tooltip';
+import { type Row, REASON_LABEL, STATUS_COLOR, STATUS_LABEL, formatAltitude, minutesUntil } from '@/lib/flight-status';
+import { cn } from '@/lib/utils';
+
+/** Cells that can be focused with ←/→ and edited with Enter. */
+export const COLUMNS = ['rwy', 'sid', 'cfl', 'sqk'] as const;
+export type Column = (typeof COLUMNS)[number];
+
+// One grid for header and rows so every column lines up.
+const GRID =
+  'grid grid-cols-[4px_7.5rem_3.5rem_3.5rem_3.5rem_3.5rem_4.5rem_2rem_4rem_3.5rem_10rem_5.5rem_4.5rem_minmax(6rem,1fr)_8.5rem] items-center gap-x-3';
+
+export interface RowState {
+  pending?: string;
+  error?: string;
+}
+
+export interface Editing {
+  callsign: string;
+  col: 'cfl' | 'sqk';
+  /** first typed character when editing started by typing */
+  seed?: string;
+}
+
+interface Props {
+  open: Row[];
+  cleared: Row[];
+  showCleared: boolean;
+  selected?: string;
+  col?: Column;
+  editing?: Editing;
+  transAlt: number;
+  now: Date;
+  rowState: Record<string, RowState>;
+  onToggleCleared(): void;
+  onFocusCell(callsign: string, col?: Column): void;
+  onEditCell(row: Row, col: Column): void;
+  /** returns an error message to keep the editor open */
+  onCommit(row: Row, col: 'cfl' | 'sqk', value: string): string | undefined;
+  onCancelEdit(): void;
+  onClearance(row: Row): void;
+}
+
+export function FlightTable(props: Props) {
+  const { open, cleared, showCleared, onToggleCleared } = props;
+  return (
+    <div role="grid" aria-label="Departures" className="min-w-[78rem] font-mono text-sm">
+      <div
+        role="row"
+        className={cn(
+          GRID,
+          'sticky top-0 z-10 h-8 border-b bg-background/95 px-3 font-sans text-xs font-medium uppercase tracking-wide text-muted-foreground backdrop-blur',
+        )}
+      >
+        <span />
+        <span role="columnheader">Callsign</span>
+        <span role="columnheader" title="CDM TOBT, else the filed EOBT">TOBT</span>
+        <span role="columnheader" title="CDM TSAT">TSAT</span>
+        <span role="columnheader" title="CDM ASRT – pilot reported ready">ASRT</span>
+        <span role="columnheader" title="CTOT – slot from CDM/ECFMP">CTOT</span>
+        <span role="columnheader">Type</span>
+        <span role="columnheader">WTC</span>
+        <span role="columnheader">Dest</span>
+        <span role="columnheader">RWY</span>
+        <span role="columnheader">SID</span>
+        <span role="columnheader">CFL</span>
+        <span role="columnheader">SQK</span>
+        <span role="columnheader">Notes</span>
+        <span role="columnheader" className="text-right">
+          Action
+        </span>
+      </div>
+
+      {open.map((row) => (
+        <FlightRow key={row.flight.callsign} row={row} {...props} />
+      ))}
+      {open.length === 0 && <p className="px-6 py-6 font-sans text-muted-foreground">No departures waiting for clearance.</p>}
+
+      <button
+        type="button"
+        tabIndex={-1}
+        onClick={onToggleCleared}
+        className="flex h-9 w-full items-center gap-2 border-y bg-muted/30 px-3 font-sans text-xs font-medium uppercase tracking-wide text-muted-foreground hover:bg-muted/50"
+      >
+        <ChevronRight className={cn('size-4 transition-transform', showCleared && 'rotate-90')} />
+        Cleared ({cleared.length})
+        <Kbd className="ml-1">X</Kbd>
+      </button>
+      {showCleared && cleared.map((row) => <FlightRow key={row.flight.callsign} row={row} {...props} />)}
+    </div>
+  );
+}
+
+/** TSAT relative to now: start-up window (−5…+5 min) green, overdue red, far ahead muted. */
+function tsatColor(minutes: number | undefined): string {
+  if (minutes === undefined) return 'text-muted-foreground';
+  if (minutes < -5) return 'text-red-400';
+  if (minutes <= 5) return 'font-semibold text-emerald-300';
+  if (minutes > 30) return 'text-muted-foreground';
+  return 'text-foreground';
+}
+
+const WTC_COLOR: Record<string, string> = {
+  L: 'text-sky-300',
+  M: 'text-muted-foreground',
+  H: 'text-orange-300',
+  J: 'text-fuchsia-300',
+};
+
+function FlightRow({
+  row,
+  selected,
+  col,
+  editing,
+  transAlt,
+  now,
+  rowState,
+  onFocusCell,
+  onEditCell,
+  onCommit,
+  onCancelEdit,
+  onClearance,
+}: { row: Row } & Props) {
+  const ref = useRef<HTMLDivElement>(null);
+  const { flight: f, status, best, current } = row;
+  const isSelected = f.callsign === selected;
+  const state = rowState[f.callsign];
+  const color = STATUS_COLOR[status];
+  const done = status === 'cleared' || status === 'vfr';
+  const editingHere = editing?.callsign === f.callsign ? editing : undefined;
+
+  useEffect(() => {
+    if (isSelected) ref.current?.scrollIntoView({ block: 'nearest' });
+  }, [isSelected]);
+
+  // Columns show what ES has once decided, otherwise the suggestion. Amber marks exactly what the clearance would change.
+  const decided = status === 'ready' || status === 'cleared' || row.explicit;
+  const shown = decided ? current : best ?? current;
+  const pending = !decided && !!best;
+  const sidChanges = pending && current?.sid !== best.sid;
+  const rwyChanges = pending && current?.rwy !== best.rwy;
+  const tobt = f.cdm?.tobt;
+  const tobtIn = minutesUntil(tobt ?? f.eobt, now);
+  const tsatIn = minutesUntil(f.cdm?.tsat, now);
+
+  const cell = (c: Column, content: ReactNode, opts?: { disabled?: boolean; title?: string }) => (
+    <Cell
+      focused={isSelected && col === c}
+      disabled={opts?.disabled}
+      title={opts?.title}
+      onClick={() => {
+        onFocusCell(f.callsign, c);
+        if (!opts?.disabled) onEditCell(row, c);
+      }}
+    >
+      {content}
+    </Cell>
+  );
+
+  return (
+    <div
+      ref={ref}
+      role="row"
+      aria-selected={isSelected}
+      onClick={() => onFocusCell(f.callsign, undefined)}
+      className={cn(
+        GRID,
+        'group relative h-10 cursor-default border-b border-border/50 px-3 transition-colors hover:bg-accent/40',
+        isSelected && 'bg-accent/70 hover:bg-accent/70',
+        isSelected && !col && 'outline outline-2 -outline-offset-2 outline-primary/70',
+        done && !isSelected && 'text-muted-foreground',
+        state?.error && 'bg-red-500/10',
+      )}
+    >
+      <span className={cn('h-7 w-1 rounded-full', color.stripe)} aria-label={STATUS_LABEL[status]} />
+
+      <span className={cn('font-semibold tracking-wide', !done && 'text-foreground')}>{f.callsign}</span>
+      {/* TOBT from CDM; without CDM data the filed EOBT, dimmed */}
+      <span
+        className={cn(!tobt && 'text-muted-foreground italic', tobtIn !== undefined && tobtIn < 0 && !done && 'text-orange-300')}
+        title={tobt ? 'TOBT (UTC)' : 'EOBT (UTC) – no CDM data'}
+      >
+        {tobt ?? (f.eobt || '–')}
+      </span>
+      <span className={cn(!done && tsatColor(tsatIn))} title="TSAT (UTC)">
+        {f.cdm?.tsat ?? '–'}
+      </span>
+      {/* ASRT: the pilot called ready – highlighted while the flight is still waiting */}
+      <span className={cn(f.cdm?.asrt ? !done && 'font-semibold text-sky-300' : 'text-muted-foreground')} title="ASRT (UTC)">
+        {f.cdm?.asrt ?? '–'}
+      </span>
+      <span
+        className={cn(f.cdm?.ctot ? !done && 'font-semibold text-fuchsia-300' : 'text-muted-foreground')}
+        title={f.cdm?.regulation ? `CTOT (UTC) – regulation ${f.cdm.regulation}` : 'CTOT (UTC)'}
+      >
+        {f.cdm?.ctot ?? '–'}
+      </span>
+      <span>{f.acftType}</span>
+      <span className={WTC_COLOR[f.wtc] ?? ''}>{f.wtc}</span>
+      <span>{f.dest}</span>
+
+      {cell('rwy', <span className={cn(rwyChanges && 'text-amber-300')}>{shown?.rwy ?? '–'}</span>, {
+        disabled: status === 'vfr',
+        title: 'Runway (R)',
+      })}
+
+      {cell(
+        'sid',
+        status === 'vfr' ? (
+          '–'
+        ) : status === 'nosid' ? (
+          <NoSidReason row={row} />
+        ) : (
+          <span className="flex min-w-0 items-center gap-1.5">
+            <span className={cn('truncate', sidChanges && 'text-amber-300')}>{shown?.sid ?? '–'}</span>
+            {row.manual && <span className="rounded bg-sky-400/15 px-1 font-sans text-[10px] uppercase text-sky-300">manual</span>}
+          </span>
+        ),
+        { disabled: status === 'vfr', title: 'SID (S)' },
+      )}
+
+      {editingHere?.col === 'cfl' ? (
+        <InlineEditor
+          initial={editingHere.seed ?? String(f.clearedAlt || best?.initial || '')}
+          seeded={editingHere.seed !== undefined}
+          placeholder="5000 / FL70"
+          onCommit={(v) => onCommit(row, 'cfl', v)}
+          onCancel={onCancelEdit}
+        />
+      ) : (
+        cell(
+          'cfl',
+          f.clearedAlt > 0 ? (
+            formatAltitude(f.clearedAlt, transAlt)
+          ) : best ? (
+            <span className="text-amber-300/80">{formatAltitude(best.initial, transAlt)}</span>
+          ) : (
+            '–'
+          ),
+          { disabled: status === 'vfr', title: 'Initial climb (A)' },
+        )
+      )}
+
+      {editingHere?.col === 'sqk' ? (
+        <InlineEditor
+          initial={editingHere.seed ?? f.squawk}
+          seeded={editingHere.seed !== undefined}
+          placeholder="⏎ = new"
+          onCommit={(v) => onCommit(row, 'sqk', v)}
+          onCancel={onCancelEdit}
+        />
+      ) : (
+        cell('sqk', f.squawk || <span className="text-muted-foreground">····</span>, { title: 'Squawk (Q)' })
+      )}
+
+      {/* Notes */}
+      <span className="flex min-w-0 items-center gap-1.5 font-sans text-xs">
+        {state?.error ? (
+          <span className="flex items-center gap-1 truncate text-red-300">
+            <CircleAlert className="size-3.5 shrink-0" />
+            {state.error}
+          </span>
+        ) : (
+          <>
+            {!f.rnav && status !== 'vfr' && <Hint className="bg-amber-400/15 text-amber-200">non-RNAV</Hint>}
+            {best && !best.equipOk && <Hint className="bg-red-500/15 text-red-300">equipment</Hint>}
+            {status === 'vfr' && <Hint className="bg-zinc-500/20 text-zinc-300">VFR</Hint>}
+          </>
+        )}
+      </span>
+
+      {/* Action */}
+      <span className="flex justify-end">
+        {state?.pending ? (
+          <span className="flex items-center gap-1.5 font-sans text-xs text-muted-foreground">
+            <Loader2 className="size-3.5 animate-spin" />
+            {state.pending}
+          </span>
+        ) : status === 'cleared' ? (
+          <span className="flex items-center gap-2 font-sans text-xs text-emerald-400">
+            <Check className="size-3.5" /> cleared
+            <Button
+              size="sm"
+              variant="ghost"
+              tabIndex={-1}
+              className={cn('h-7 gap-2 font-sans text-xs text-muted-foreground hover:text-red-300', !isSelected && 'invisible group-hover:visible')}
+              onClick={(e) => {
+                e.stopPropagation();
+                onFocusCell(f.callsign, undefined);
+                onClearance(row);
+              }}
+            >
+              Revoke {!col && <Kbd className="h-4">⏎</Kbd>}
+            </Button>
+          </span>
+        ) : status === 'vfr' ? (
+          <span className="font-sans text-xs text-zinc-400">VFR</span>
+        ) : (
+          <Button
+            size="sm"
+            variant={isSelected ? 'default' : 'ghost'}
+            tabIndex={-1}
+            className={cn('h-7 gap-2 font-sans', !isSelected && 'text-muted-foreground')}
+            onClick={(e) => {
+              e.stopPropagation();
+              onFocusCell(f.callsign, undefined);
+              if (status === 'nosid') onEditCell(row, 'sid');
+              else onClearance(row);
+            }}
+          >
+            {status === 'nosid' ? 'Pick SID' : 'Clearance'}
+            {isSelected && !col && <Kbd className="h-4 bg-primary-foreground/15 text-primary-foreground">⏎</Kbd>}
+          </Button>
+        )}
+      </span>
+    </div>
+  );
+}
+
+function Cell({
+  focused,
+  disabled,
+  title,
+  onClick,
+  children,
+}: {
+  focused: boolean;
+  disabled?: boolean;
+  title?: string;
+  onClick(): void;
+  children: ReactNode;
+}) {
+  return (
+    <button
+      type="button"
+      tabIndex={-1}
+      title={title}
+      onClick={(e) => {
+        e.stopPropagation();
+        onClick();
+      }}
+      className={cn(
+        '-mx-1.5 flex h-8 min-w-0 items-center rounded px-1.5 text-left',
+        !disabled && 'hover:bg-accent',
+        focused && 'bg-primary/10 outline outline-2 outline-primary',
+      )}
+    >
+      {children}
+    </button>
+  );
+}
+
+/** Edits a value in place: Enter commits, Esc or leaving the field cancels. */
+function InlineEditor({
+  initial,
+  seeded,
+  placeholder,
+  onCommit,
+  onCancel,
+}: {
+  initial: string;
+  /** started by typing: keep the cursor after that character instead of selecting all */
+  seeded: boolean;
+  placeholder: string;
+  onCommit(value: string): string | undefined;
+  onCancel(): void;
+}) {
+  const [value, setValue] = useState(initial);
+  const [error, setError] = useState<string>();
+
+  return (
+    <Tooltip open={!!error}>
+      <TooltipTrigger asChild>
+        <input
+          autoFocus
+          value={value}
+          placeholder={placeholder}
+          aria-invalid={!!error}
+          onFocus={(e) => (seeded ? undefined : e.currentTarget.select())}
+          onChange={(e) => {
+            setValue(e.target.value);
+            setError(undefined);
+          }}
+          onBlur={onCancel}
+          onKeyDown={(e) => {
+            e.stopPropagation();
+            if (e.key === 'Escape') onCancel();
+            if (e.key === 'Enter' && !e.repeat) setError(onCommit(value));
+          }}
+          className="-mx-1.5 h-8 w-full min-w-0 rounded bg-background px-1.5 outline outline-2 outline-primary aria-invalid:outline-red-500"
+        />
+      </TooltipTrigger>
+      <TooltipContent side="bottom" className="bg-red-600 text-white">
+        {error}
+      </TooltipContent>
+    </Tooltip>
+  );
+}
+
+function Hint({ className, children }: { className?: string; children: ReactNode }) {
+  return <span className={cn('rounded px-1.5 py-0.5 font-medium whitespace-nowrap', className)}>{children}</span>;
+}
+
+/** Why no SID fits; the most frequent reason other than inactive runways is the most telling. */
+function NoSidReason({ row }: { row: Row }) {
+  const counts = new Map<string, number>();
+  for (const r of row.flight.suggestion.rejected) for (const reason of r.reasons) counts.set(reason, (counts.get(reason) ?? 0) + 1);
+  const reasons = [...counts].sort((a, b) => b[1] - a[1]).map(([r]) => REASON_LABEL[r] ?? r);
+  const top = reasons.filter((r) => r !== REASON_LABEL.rwy)[0] ?? reasons[0] ?? 'unknown SID';
+  return <span className="truncate font-sans text-xs text-red-300">{top}</span>;
+}
