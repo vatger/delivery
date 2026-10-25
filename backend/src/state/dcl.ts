@@ -1,0 +1,149 @@
+// Datalink departure clearance (DCL) over Hoppie ACARS, modelled on TopSky's DCL (TopSky "Data Link Functions", chapter 1).
+// The plugin only carries Hoppie messages; parsing and the RCD -> CLD -> WILCO/CDA sequence live here.
+
+/** One message out of a Hoppie poll answer. */
+export interface HoppieMessage {
+  from: string;
+  type: string;
+  packet: string;
+}
+
+/**
+ * "ok {DLH1 telex {REQUEST ...}} {123 DLH2 cpdlc {/data2/3/1/N/WILCO}}" -> messages.
+ * The leading message id is optional; packets never contain braces.
+ */
+export function parsePoll(raw: string): HoppieMessage[] {
+  if (!raw.trim().startsWith('ok')) return [];
+  return [...raw.matchAll(/\{(?:\d+\s+)?(\S+)\s+(\S+)\s+\{([^}]*)\}\}/g)].map(([, from, type, packet]) => ({
+    from: from.toUpperCase(),
+    type: type.toLowerCase(),
+    packet: packet.trim(),
+  }));
+}
+
+export interface DclRequest {
+  callsign: string;
+  origin: string;
+  dest: string;
+  acftType?: string;
+  stand?: string;
+  /** ATIS letter the pilot has */
+  atis?: string;
+  remarks?: string;
+  /** ARINC 623 request (or classic ending in "@@@"): replies go as telex, readback is a CDA telex. Otherwise CPDLC + WILCO. */
+  telex: boolean;
+}
+
+/** Departure clearance request in the classic Hoppie format or as ARINC 623 RCD. */
+export function parseDclRequest(packet: string): DclRequest | undefined {
+  const text = packet.toUpperCase();
+  const classic =
+    /^REQUEST PREDEP CLEARANCE\s+(\S+)\s+(\S+)\s+TO\s+([A-Z]{4})\s+AT\s+([A-Z]{4})(?:\s+STAND\s+(\S+))?(?:\s+ATIS\s+([A-Z]))?\s*([\s\S]*)$/.exec(
+      text.trim(),
+    );
+  if (classic) {
+    const [, callsign, acftType, dest, origin, stand, atis, rest] = classic;
+    const telex = rest.trim().endsWith('@@@');
+    const remarks = rest.replace(/@@@\s*$/, '').replace(/\s+/g, ' ').trim();
+    return { callsign, acftType, dest, origin, stand, atis, remarks: remarks || undefined, telex };
+  }
+  // RCD 000 / ABC123-EFHK-GATE 22-ESSA / ATIS P / -TYP/A320 / -RMK/HELLO
+  const lines = text.split(/\r?\n/).map((l) => l.trim());
+  if (!/^RCD\b/.test(lines[0] ?? '')) return undefined;
+  const route = /^([A-Z0-9]+)-([A-Z]{4})-(?:(?:GATE|STAND)\s*([^-]*))?-([A-Z]{4})$/.exec(lines[1] ?? '');
+  if (!route) return undefined;
+  const field = (re: RegExp) => lines.map((l) => re.exec(l)?.[1]).find(Boolean);
+  return {
+    callsign: route[1],
+    origin: route[2],
+    stand: route[3]?.trim() || undefined,
+    dest: route[4],
+    atis: field(/^ATIS\s+([A-Z])$/),
+    acftType: field(/^-TYP\/(\S+)/),
+    remarks: field(/^-RMK\/(.+)/),
+    telex: true,
+  };
+}
+
+export interface CpdlcPacket {
+  /** message id */
+  min: number;
+  /** id of the message this answers */
+  mrn?: number;
+  /** response attribute: WU, AN, R, NE, Y, N */
+  ra: string;
+  text: string;
+}
+
+/** "/data2/<min>/<mrn>/<ra>/<text>" */
+export function parseCpdlc(packet: string): CpdlcPacket | undefined {
+  const m = /^\/data2\/(\d+)\/(\d*)\/([A-Z]*)\/([\s\S]*)$/i.exec(packet.trim());
+  if (!m) return undefined;
+  return { min: Number(m[1]), mrn: m[2] ? Number(m[2]) : undefined, ra: m[3].toUpperCase(), text: m[4].trim().toUpperCase() };
+}
+
+/** Clearance texts per airport, copied from the vACC's TopSkyCPDLC.txt (EDGG package, 2026-07). */
+export const DCL_TEMPLATES: Record<string, string> = {
+  EDDF: 'CLRD TO <ades> OFF <drwy> VIA <sid> SQUAWK <assr> NEXT FREQ <freq_own> <atis> REPORT TOBT AT VATS.IM/VDGS <startup_own> ACC TSAT <rmk>',
+};
+
+export interface ClearanceData {
+  dest: string;
+  rwy: string;
+  sid: string;
+  squawk: string;
+  /** own primary frequency, e.g. "121.900" */
+  frequency: string;
+  atis?: string;
+  startup: boolean;
+  remarks?: string;
+}
+
+/** Body of the clearance (without header), as it is shown to the controller. */
+export function clearanceText(airport: string, d: ClearanceData): string | undefined {
+  const template = DCL_TEMPLATES[airport];
+  if (!template) return undefined;
+  const fields: Record<string, string> = {
+    ades: d.dest,
+    drwy: d.rwy,
+    sid: d.sid,
+    assr: d.squawk,
+    freq_own: d.frequency,
+    atis: d.atis ? `ATIS ${d.atis}` : '',
+    startup_own: d.startup ? 'START-UP APPROVED' : `REPORT READY ON ${d.frequency}`,
+    rmk: d.remarks ?? '',
+  };
+  return template
+    .replace(/<([a-z_/]+)>/g, (_, k: string) => fields[k] ?? '')
+    .replace(/\s+/g, ' ')
+    .trim();
+}
+
+/** "1314 260215": UTC time and date as used in the CLD/FSM headers. */
+function stamp(now: Date): string {
+  const p = (n: number) => String(n).padStart(2, '0');
+  return `${p(now.getUTCHours())}${p(now.getUTCMinutes())} ${p(now.getUTCFullYear() % 100)}${p(now.getUTCMonth() + 1)}${p(now.getUTCDate())}`;
+}
+
+/** Telex lines are CRLF separated; CPDLC uplinks show a line break as one space (TopSky: <cr/lf>). */
+function join(lines: string[], telex: boolean): string {
+  return lines.join(telex ? '\r\n' : ' ');
+}
+
+/** Header format of the EDGG TopSky setup: CPDLC_CLD_Header / CPDLC_FSM_Header. */
+export function cldMessage(airport: string, callsign: string, number: number, body: string, telex: boolean, now: Date): string {
+  return join([`CLD ${stamp(now)} ${airport} PDC ${String(number % 1000).padStart(3, '0')} ${callsign}`, body], telex);
+}
+
+export function fsmMessage(airport: string, callsign: string, lines: string[], telex: boolean, now: Date): string {
+  return join([`FSM ${stamp(now)} ${airport} ${callsign}`, ...lines], telex);
+}
+
+export const FSM = {
+  received: ['RCD RECEIVED', 'REQUEST BEING PROCESSED', 'STANDBY'],
+  noFlightPlan: ['RCD REJECTED', 'FLIGHT PLAN NOT HELD', 'REVERT TO VOICE PROCEDURES'],
+  voice: ['RCD REJECTED', 'REVERT TO VOICE PROCEDURES'],
+  requestTimeout: ['RCD REJECTED', 'REVERT TO VOICE PROCEDURES'],
+  confirmed: ['CDA RECEIVED', 'CLEARANCE CONFIRMED'],
+  cancelled: ['CLEARANCE CANCELLED', 'REVERT TO VOICE PROCEDURES'],
+};

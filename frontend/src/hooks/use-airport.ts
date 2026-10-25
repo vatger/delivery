@@ -27,8 +27,10 @@ export function useAirport(airport: string) {
           pending.current.delete(msg.id);
         }
       };
-      socket.onclose = () => {
+      socket.onclose = (e) => {
         setConnected(false);
+        // session expired: back to the login screen
+        if (e.code === 4401) return location.reload();
         if (!closed) retry = setTimeout(connect, 2000);
       };
     };

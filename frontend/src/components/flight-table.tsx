@@ -3,7 +3,7 @@ import { Check, ChevronRight, CircleAlert, Loader2 } from 'lucide-react';
 import { Button } from '@/components/ui/button';
 import { Kbd } from '@/components/ui/kbd';
 import { Tooltip, TooltipContent, TooltipTrigger } from '@/components/ui/tooltip';
-import { type Row, REASON_LABEL, STATUS_COLOR, STATUS_LABEL, formatAltitude, minutesUntil } from '@/lib/flight-status';
+import { type Row, REASON_LABEL, awaitsStartup, STATUS_COLOR, STATUS_LABEL, formatAltitude, minutesUntil } from '@/lib/flight-status';
 import { cn } from '@/lib/utils';
 
 /** Cells that can be focused with ←/→ and edited with Enter. */
@@ -12,7 +12,7 @@ export type Column = (typeof COLUMNS)[number];
 
 // One grid for header and rows so every column lines up.
 const GRID =
-  'grid grid-cols-[4px_7.5rem_3.5rem_3.5rem_3.5rem_3.5rem_4.5rem_2rem_4rem_3.5rem_10rem_5.5rem_4.5rem_minmax(6rem,1fr)_8.5rem] items-center gap-x-3';
+  'grid grid-cols-[4px_7.5rem_3.5rem_3.5rem_3.5rem_3.5rem_4.5rem_2rem_4rem_3.5rem_10rem_5.5rem_4.5rem_4.5rem_4.5rem_3rem_minmax(6rem,1fr)_8.5rem] items-center gap-x-3';
 
 export interface RowState {
   pending?: string;
@@ -21,12 +21,14 @@ export interface RowState {
 
 export interface Editing {
   callsign: string;
-  col: 'cfl' | 'sqk';
+  col: 'cfl' | 'sqk' | 'tobt';
   /** first typed character when editing started by typing */
   seed?: string;
 }
 
 interface Props {
+  /** cleared, start-up not given yet */
+  awaiting: Row[];
   open: Row[];
   cleared: Row[];
   showCleared: boolean;
@@ -40,15 +42,16 @@ interface Props {
   onFocusCell(callsign: string, col?: Column): void;
   onEditCell(row: Row, col: Column): void;
   /** returns an error message to keep the editor open */
-  onCommit(row: Row, col: 'cfl' | 'sqk', value: string): string | undefined;
+  onCommit(row: Row, col: Editing['col'], value: string): string | undefined;
   onCancelEdit(): void;
   onClearance(row: Row): void;
+  onStartup(row: Row): void;
 }
 
 export function FlightTable(props: Props) {
-  const { open, cleared, showCleared, onToggleCleared } = props;
+  const { awaiting, open, cleared, showCleared, onToggleCleared } = props;
   return (
-    <div role="grid" aria-label="Departures" className="min-w-[78rem] font-mono text-sm">
+    <div role="grid" aria-label="Departures" className="min-w-[91rem] font-mono text-sm">
       <div
         role="row"
         className={cn(
@@ -69,12 +72,24 @@ export function FlightTable(props: Props) {
         <span role="columnheader">SID</span>
         <span role="columnheader">CFL</span>
         <span role="columnheader">SQK</span>
+        <span role="columnheader" title="Ground state (EuroScope / Ground Radar plugin)">GND</span>
+        <span role="columnheader" title="Apron frequency the flight goes to, by its GRP stand (apron config on the admin page)">Apron</span>
+        <span role="columnheader" title="Datalink clearance (Hoppie DCL)">DCL</span>
         <span role="columnheader">Notes</span>
         <span role="columnheader" className="text-right">
           Action
         </span>
       </div>
 
+      {awaiting.length > 0 && (
+        <>
+          <SectionHeader>Cleared, awaiting start-up ({awaiting.length})</SectionHeader>
+          {awaiting.map((row) => (
+            <FlightRow key={row.flight.callsign} row={row} {...props} />
+          ))}
+          <SectionHeader>Clearance ({open.length})</SectionHeader>
+        </>
+      )}
       {open.map((row) => (
         <FlightRow key={row.flight.callsign} row={row} {...props} />
       ))}
@@ -95,6 +110,14 @@ export function FlightTable(props: Props) {
   );
 }
 
+function SectionHeader({ children }: { children: ReactNode }) {
+  return (
+    <div role="row" className="flex h-8 items-center border-b bg-muted/30 px-3 font-sans text-xs font-medium uppercase tracking-wide text-muted-foreground">
+      {children}
+    </div>
+  );
+}
+
 /** TSAT relative to now: start-up window (−5…+5 min) green, overdue red, far ahead muted. */
 function tsatColor(minutes: number | undefined): string {
   if (minutes === undefined) return 'text-muted-foreground';
@@ -103,6 +126,28 @@ function tsatColor(minutes: number | undefined): string {
   if (minutes > 30) return 'text-muted-foreground';
   return 'text-foreground';
 }
+
+// Texts as the Ground Radar plugin shows them.
+const GROUND_STATE_LABEL: Record<string, string> = { ONFREQ: 'ON FREQ', 'DE-ICE': 'DEICE', 'ST-UP': 'START UP', LINEUP: 'LINE UP', DEPA: 'TAKE OFF' };
+const GROUND_STATE_COLOR: Record<string, string> = {
+  ONFREQ: 'text-sky-300',
+  'DE-ICE': 'text-cyan-300',
+  'ST-UP': 'text-emerald-300',
+  PUSH: 'text-emerald-300',
+  TAXI: 'text-foreground',
+  LINEUP: 'text-foreground',
+};
+
+// DCL states as TopSky's List DCL item names them; VOICE/TIMEOUT mean the pilot was sent back to voice.
+const DCL_LABEL: Record<string, string> = { RCD: 'RCD', SENT: 'SENT', DONE: 'DONE', FAIL: 'FAIL', VOICE: 'R/T', TIMEOUT: 'T/O' };
+const DCL_COLOR: Record<string, string> = {
+  RCD: 'font-semibold text-amber-300',
+  SENT: 'text-sky-300',
+  DONE: 'text-emerald-300',
+  FAIL: 'font-semibold text-red-300',
+  VOICE: 'text-muted-foreground',
+  TIMEOUT: 'text-orange-300',
+};
 
 const WTC_COLOR: Record<string, string> = {
   L: 'text-sky-300',
@@ -124,6 +169,7 @@ function FlightRow({
   onCommit,
   onCancelEdit,
   onClearance,
+  onStartup,
 }: { row: Row } & Props) {
   const ref = useRef<HTMLDivElement>(null);
   const { flight: f, status, best, current } = row;
@@ -180,12 +226,22 @@ function FlightRow({
 
       <span className={cn('font-semibold tracking-wide', !done && 'text-foreground')}>{f.callsign}</span>
       {/* TOBT from CDM; without CDM data the filed EOBT, dimmed */}
-      <span
-        className={cn(!tobt && 'text-muted-foreground italic', tobtIn !== undefined && tobtIn < 0 && !done && 'text-orange-300')}
-        title={tobt ? 'TOBT (UTC)' : 'EOBT (UTC) – no CDM data'}
-      >
-        {tobt ?? (f.eobt || '–')}
-      </span>
+      {editingHere?.col === 'tobt' ? (
+        <InlineEditor
+          initial={tobt ?? ''}
+          seeded={false}
+          placeholder="HHMM"
+          onCommit={(v) => onCommit(row, 'tobt', v)}
+          onCancel={onCancelEdit}
+        />
+      ) : (
+        <span
+          className={cn(!tobt && 'text-muted-foreground italic', tobtIn !== undefined && tobtIn < 0 && !done && 'text-orange-300')}
+          title={tobt ? 'TOBT (UTC) – T: TOBT now, B: edit' : 'EOBT (UTC) – no CDM data'}
+        >
+          {tobt ?? (f.eobt || '–')}
+        </span>
+      )}
       <span className={cn(!done && tsatColor(tsatIn))} title="TSAT (UTC)">
         {f.cdm?.tsat ?? '–'}
       </span>
@@ -257,6 +313,31 @@ function FlightRow({
         cell('sqk', f.squawk || <span className="text-muted-foreground">····</span>, { title: 'Squawk (Q)' })
       )}
 
+      <span className={cn('truncate font-sans text-xs', GROUND_STATE_COLOR[f.groundState] ?? 'text-muted-foreground')}>
+        {GROUND_STATE_LABEL[f.groundState] ?? (f.groundState || '–')}
+      </span>
+
+      <span
+        className={cn('truncate text-xs', f.apron ? 'text-foreground' : 'font-sans text-muted-foreground')}
+        title={
+          f.apron
+            ? `${f.apron.name} ${f.apron.frequency} – stand ${f.stand}`
+            : f.stand
+              ? `Stand ${f.stand}: no apron frequency configured for it`
+              : 'No stand: no position yet, or not on a known GRP stand'
+        }
+      >
+        {f.apron?.frequency ?? (f.stand ? f.stand : '–')}
+      </span>
+
+      <span
+        className={cn('font-sans text-xs', f.dcl ? DCL_COLOR[f.dcl.status] : 'text-muted-foreground')}
+        title={f.dcl ? `DCL ${f.dcl.status}${f.dcl.remarks ? ` – ${f.dcl.remarks}` : ''}` : undefined}
+      >
+        {f.dcl ? DCL_LABEL[f.dcl.status] : '–'}
+        {f.dcl?.remarks && f.dcl.status === 'RCD' && '•'}
+      </span>
+
       {/* Notes */}
       <span className="flex min-w-0 items-center gap-1.5 font-sans text-xs">
         {state?.error ? (
@@ -283,6 +364,21 @@ function FlightRow({
         ) : status === 'cleared' ? (
           <span className="flex items-center gap-2 font-sans text-xs text-emerald-400">
             <Check className="size-3.5" /> cleared
+            {awaitsStartup(row) && (
+              <Button
+                size="sm"
+                variant={isSelected ? 'default' : 'ghost'}
+                tabIndex={-1}
+                className={cn('h-7 gap-2 font-sans text-xs', !isSelected && 'text-muted-foreground')}
+                onClick={(e) => {
+                  e.stopPropagation();
+                  onFocusCell(f.callsign, undefined);
+                  onStartup(row);
+                }}
+              >
+                Start-up {isSelected && !col && <Kbd className="h-4">⏎</Kbd>}
+              </Button>
+            )}
             <Button
               size="sm"
               variant="ghost"
@@ -294,7 +390,7 @@ function FlightRow({
                 onClearance(row);
               }}
             >
-              Revoke {!col && <Kbd className="h-4">⏎</Kbd>}
+              Revoke {!col && <Kbd className="h-4">{awaitsStartup(row) ? 'C' : '⏎'}</Kbd>}
             </Button>
           </span>
         ) : status === 'vfr' ? (

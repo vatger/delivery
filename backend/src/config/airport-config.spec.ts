@@ -9,9 +9,9 @@ describe('airport config', () => {
 
   it('loads eddf.json', () => {
     expect(eddf.maxInitialClimb).toBe(7000);
-    expect(eddf.climbVia).toBe(true);
+    expect(eddf.variants.every((v) => v.cond.climbvia)).toBe(true);
     expect(eddf.runways).toEqual(['25C', '25L', '07C', '07R', '18']);
-    expect(eddf.sidBases).toEqual(['ANEKI', 'CINDY', 'ERTES', 'MARUN', 'OBOKA', 'SOBRA', 'SULUS', 'TOBAK', 'ULKIG', 'FKS']);
+    expect([...new Set(eddf.variants.map((v) => v.wpt))]).toEqual(['ANEKI', 'CINDY', 'ERTES', 'MARUN', 'OBOKA', 'SOBRA', 'SULUS', 'TOBAK', 'ULKIG', 'FKS']);
     expect(Object.keys(eddf.areas)).toEqual(['west18', 'east25', 'south', 'gat18']);
     expect(eddf.areas.east25.polygon).toHaveLength(10);
   });

@@ -24,3 +24,11 @@ export function pointInPolygon(p: LatLon, polygon: LatLon[]): boolean {
   }
   return inside;
 }
+
+/** Distance in metres; equirectangular, fine for the few hundred metres around a stand. */
+export function distanceM(a: LatLon, b: LatLon): number {
+  const rad = Math.PI / 180;
+  const x = (b.lon - a.lon) * rad * Math.cos(((a.lat + b.lat) / 2) * rad);
+  const y = (b.lat - a.lat) * rad;
+  return Math.sqrt(x * x + y * y) * 6_371_000;
+}

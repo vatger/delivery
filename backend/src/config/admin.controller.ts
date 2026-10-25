@@ -1,0 +1,97 @@
+import { BadRequestException, Body, Controller, Delete, Get, NotFoundException, Param, Post, Req } from '@nestjs/common';
+import type { Request } from 'express';
+import { z } from 'zod';
+import { requireAdmin } from '../auth/session';
+import { AirportConfigService, validateAirport } from './airport-config.service';
+import { ApronConfig } from './apron';
+import { ApronConfigService, validateApron } from './apron-config.service';
+import { airacAt, nextAiracs } from './config-store';
+
+const icaoParam = (icao: string) => {
+  if (!/^[A-Z]{4}$/.test(icao)) throw new BadRequestException('ICAO must be four letters');
+  return icao;
+};
+
+const saveSchema = z.object({ wef: z.string().datetime(), comment: z.string().max(500).default(''), config: z.unknown() });
+
+/** Config versions for admins (ADMIN_CIDS): list, read, validate, save, delete. */
+@Controller('api/admin/configs')
+export class AdminController {
+  constructor(
+    private readonly configs: AirportConfigService,
+    private readonly aprons: ApronConfigService,
+  ) {}
+
+  @Get()
+  list(@Req() req: Request) {
+    requireAdmin(req);
+    const store = this.configs.store;
+    const airports = Object.fromEntries(
+      store.airports().map((icao) => [
+        icao,
+        {
+          activeId: this.configs.activeId(icao) ?? null,
+          versions: store.versions(icao).map(({ id, version: { wef, updatedBy, updatedAt, comment } }) => ({ id, wef, airac: airacAt(Date.parse(wef)).ident, updatedBy, updatedAt, comment })),
+        },
+      ]),
+    );
+    const apron = Object.fromEntries([...new Set([...store.airports(), ...this.aprons.airports()])].map((icao) => [icao, this.aprons.meta(icao) ?? null]));
+    return { airports, apron, airac: { current: airacAt(Date.now()), next: nextAiracs(Date.now(), 6) } };
+  }
+
+  /** Apron frequencies by stand; one config per airport, no versions. */
+  @Get('apron/:icao')
+  getApron(@Param('icao') icao: string, @Req() req: Request) {
+    requireAdmin(req);
+    return this.aprons.meta(icaoParam(icao)) ?? { config: { rules: [] }, updatedBy: null, updatedAt: null };
+  }
+
+  @Post('apron/:icao')
+  saveApron(@Param('icao') icao: string, @Body() body: { config?: unknown; validateOnly?: boolean }, @Req() req: Request) {
+    const user = requireAdmin(req);
+    const errors = validateApron(body.config);
+    if (body.validateOnly) return { ok: errors.length === 0, errors };
+    if (errors.length) throw new BadRequestException(errors);
+    this.aprons.save(icaoParam(icao), body.config as ApronConfig, user.cid);
+    return { ok: true, errors: [] };
+  }
+
+  @Get(':icao/:id')
+  get(@Param('icao') icao: string, @Param('id') id: string, @Req() req: Request) {
+    requireAdmin(req);
+    const v = this.configs.store.versions(icaoParam(icao)).find((x) => x.id === id);
+    if (!v) throw new NotFoundException();
+    return { id, ...v.version };
+  }
+
+  @Post('validate')
+  validate(@Body() body: { icao?: string; config?: unknown }, @Req() req: Request) {
+    requireAdmin(req);
+    const errors = validateAirport(icaoParam(body.icao ?? ''), body.config);
+    return { ok: errors.length === 0, errors };
+  }
+
+  /** Creates or replaces the version with this WEF. A WEF in the past makes it active right away. */
+  @Post(':icao')
+  save(@Param('icao') icao: string, @Body() body: unknown, @Req() req: Request) {
+    const user = requireAdmin(req);
+    const parsed = saveSchema.safeParse(body);
+    if (!parsed.success) throw new BadRequestException(parsed.error.issues.map((i) => `${i.path.join('.')}: ${i.message}`));
+    const { wef, comment, config } = parsed.data;
+    const errors = validateAirport(icaoParam(icao), config);
+    if (errors.length) throw new BadRequestException(errors);
+    const id = this.configs.store.save(icao, { wef: new Date(wef).toISOString(), comment, config, updatedBy: user.cid, updatedAt: new Date().toISOString() });
+    this.configs.reload(icao);
+    return { id };
+  }
+
+  @Delete(':icao/:id')
+  remove(@Param('icao') icao: string, @Param('id') id: string, @Req() req: Request) {
+    const user = requireAdmin(req);
+    if (this.configs.activeId(icaoParam(icao)) === id) throw new BadRequestException('the active version cannot be deleted');
+    if (!this.configs.store.versions(icao).some((x) => x.id === id)) throw new NotFoundException();
+    this.configs.store.delete(icao, id, user.cid);
+    this.configs.reload(icao);
+    return { ok: true };
+  }
+}

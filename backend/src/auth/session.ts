@@ -1,0 +1,62 @@
+import { ForbiddenException, Logger, UnauthorizedException } from '@nestjs/common';
+import { createHmac, randomBytes, timingSafeEqual } from 'crypto';
+import { IncomingMessage } from 'http';
+
+export interface SessionUser {
+  cid: string;
+  name: string;
+  rating?: string;
+}
+
+export const SESSION_COOKIE = 'delivery_session';
+export const SESSION_MS = 12 * 3600_000;
+
+const SECRET = process.env.SESSION_SECRET ?? randomBytes(32).toString('hex');
+if (!process.env.SESSION_SECRET) new Logger('Session').warn('SESSION_SECRET not set: logins end with every backend restart');
+
+const sign = (data: string, secret: string) => createHmac('sha256', secret).update(data).digest('base64url');
+
+/** Cookie value "payload.signature"; the payload is readable but cannot be changed without the secret. */
+export function signSession(user: SessionUser, now = Date.now(), secret = SECRET): string {
+  const payload = Buffer.from(JSON.stringify({ ...user, exp: now + SESSION_MS })).toString('base64url');
+  return `${payload}.${sign(payload, secret)}`;
+}
+
+export function verifySession(value: string | undefined, now = Date.now(), secret = SECRET): SessionUser | undefined {
+  const [payload, sig] = value?.split('.') ?? [];
+  if (!payload || !sig) return undefined;
+  const expected = Buffer.from(sign(payload, secret));
+  const given = Buffer.from(sig);
+  if (given.length !== expected.length || !timingSafeEqual(given, expected)) return undefined;
+  const { exp, ...user } = JSON.parse(Buffer.from(payload, 'base64url').toString()) as SessionUser & { exp: number };
+  return exp > now ? user : undefined;
+}
+
+export function cookies(req: IncomingMessage): Record<string, string> {
+  const out: Record<string, string> = {};
+  for (const part of (req.headers.cookie ?? '').split(';')) {
+    const i = part.indexOf('=');
+    if (i > 0) out[part.slice(0, i).trim()] = decodeURIComponent(part.slice(i + 1).trim());
+  }
+  return out;
+}
+
+export function sessionOf(req: IncomingMessage): SessionUser | undefined {
+  return verifySession(cookies(req)[SESSION_COOKIE]);
+}
+
+export function isAdmin(cid: string): boolean {
+  return (process.env.ADMIN_CIDS ?? '').split(',').map((c) => c.trim()).includes(cid);
+}
+
+export function requireUser(req: IncomingMessage): SessionUser {
+  const user = sessionOf(req);
+  if (!user) throw new UnauthorizedException('not logged in');
+  return user;
+}
+
+export function requireAdmin(req: IncomingMessage): SessionUser {
+  const user = requireUser(req);
+  if (!isAdmin(user.cid)) throw new ForbiddenException('admins only');
+  return user;
+}

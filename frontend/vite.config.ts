@@ -9,6 +9,11 @@ export default defineConfig({
   server: {
     port: 5173,
     // The backend serves the live flight list on /ui (WebSocket). BACKEND=ws://localhost:8090 for a second instance.
-    proxy: { '/ui': { target: process.env.BACKEND ?? 'ws://localhost:8080', ws: true } },
+    proxy: {
+      '/ui': { target: process.env.BACKEND ?? 'ws://localhost:8080', ws: true },
+      // login, plugin token and admin API over plain HTTP on the same backend
+      '/auth': (process.env.BACKEND ?? 'ws://localhost:8080').replace(/^ws/, 'http'),
+      '/api': (process.env.BACKEND ?? 'ws://localhost:8080').replace(/^ws/, 'http'),
+    },
   },
 });

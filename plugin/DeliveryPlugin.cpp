@@ -1,10 +1,15 @@
 // Delivery plugin: reports departures of HOME_AIRPORT to the backend over WebSocket and executes its commands in ES.
 // Protocol: one JSON object per text frame, see backend/src/gateway/protocol.ts.
 //   plugin -> server: hello, sids (sector file SIDs, once per connection), snapshot (every 5 s and after commands), result
-//   server -> plugin: {"type":"cmd","id":..,"action":"setRoute|setSquawk|setClearedAlt|setCleared","callsign":..,"value":..}
+//   server -> plugin: {"type":"cmd","id":..,"action":"setRoute|setSquawk|setClearedAlt|setCleared|assignSquawk|setGroundState|hoppieSend|cdm","callsign":..,"value":..}
+//   plugin -> server: hoppie (raw answer of a Hoppie poll); the DCL logic itself lives in the backend.
 #include <windows.h>
 #include <winhttp.h>
 #include <charconv>
+#include <condition_variable>
+#include <deque>
+#include <fstream>
+#include <sstream>
 #include <map>
 #include <string>
 #include <vector>
@@ -17,10 +22,10 @@
 
 using namespace EuroScopePlugIn;
 
-static const wchar_t* WS_HOST = L"localhost";
-static const INTERNET_PORT WS_PORT = 8080; // shortcut: plain ws, switch to WSS with the hosted backend
+// Backend URL, changed with ".delivery server <url>" (saved in the ES settings).
+static const char* DEFAULT_SERVER = "ws://localhost:8080";
 static const char* HOME_AIRPORT = "EDDF";
-static const char* VERSION = "0.8";
+static const char* VERSION = "0.14";
 // Departures beyond this are no longer sent to the backend (see StillOnGround).
 static const int MAX_GROUND_SPEED_KT = 50;
 static const double MAX_DISTANCE_NM = 5.0;
@@ -31,6 +36,113 @@ static const int CCAMS_ASSIGN_SQUAWK = 871;
 static const int CCAMS_ASSIGN_SQUAWK_VFR = 873;
 static const char* TOPSKY_PLUGIN = "TopSky plugin";
 static const int TOPSKY_ASSIGN_SQUAWK = 667;
+
+// CDM actions run the CDM plugin's own tag functions (rpuig2001/CDM, src/models/Constant.hpp), so its master logic,
+// strip annotation and vIFF server sync stay in charge. It acts on the ASEL flight and only for "AtcMe" positions.
+static const char* CDM_PLUGIN = "CDM Plugin";
+static const std::map<std::string, int> CDM_FUNCTIONS = {
+    { "readyTobt", 114 }, { "asrtRea", 155 }, { "setRea", 139 }, { "removeRea", 138 }, { "setTobt", 116 },
+};
+
+// Ground states travel as scratchpad broadcasts (set the code, then restore the old text), see the Ground Radar
+// plugin developer guide, chapter 4.1. ES keeps ST-UP/PUSH/TAXI/DEPA itself; the GRP-only states ONFREQ, DE-ICE
+// and LINEUP exist only in those broadcasts, so the plugin remembers them per callsign.
+// Broadcast code -> state as reported to the backend ("" = no state).
+static const std::map<std::string, std::string> GROUND_STATE_CODES = {
+    { "NSTS", "" }, { "NOSTATE", "" }, { "ONFREQ", "ONFREQ" }, { "DE-ICE", "DE-ICE" }, { "STUP", "ST-UP" },
+    { "ST-UP", "ST-UP" }, { "PUSH", "PUSH" }, { "TAXI", "TAXI" }, { "LINEUP", "LINEUP" }, { "DEPA", "DEPA" },
+    { "TXIN", "TXIN" }, { "PARK", "PARK" },
+};
+static bool IsGrpOnlyState(const std::string& s) { return s == "ONFREQ" || s == "DE-ICE" || s == "LINEUP"; }
+// GRP sets a matching ES state along with its own (e.g. DE-ICE -> TAXI); that echo must not end the GRP state.
+static const DWORD GRP_ECHO_MS = 3000;
+
+// Hoppie ACARS (DCL). The plugin only carries messages, so the personal logon code never leaves this PC.
+// Polling rules from hoppie.nl/acars/system/tech.html: every 45-75 s at random, once after 20 s when a reply
+// is expected, 15 s timeout, a failed poll waits for the next slot.
+static const wchar_t* HOPPIE_HOST = L"www.hoppie.nl";
+static const wchar_t* HOPPIE_PATH = L"/acars/system/connect.html";
+static const DWORD HOPPIE_POLL_MIN_MS = 45000, HOPPIE_POLL_SPREAD_MS = 30000, HOPPIE_FAST_POLL_MS = 20000;
+static const int HOPPIE_TIMEOUT_MS = 15000;
+
+static std::string UrlEncode(const std::string& s) {
+    std::string o;
+    for (unsigned char c : s) {
+        if (isalnum(c) || c == '-' || c == '_' || c == '.' || c == '~') o += (char)c;
+        else { char b[4]; snprintf(b, sizeof b, "%%%02X", c); o += b; }
+    }
+    return o;
+}
+
+// One POST to Hoppie; returns the answer body ("ok ...", "error {...}") or "" with err set.
+static std::string HoppieRequest(const std::string& body, std::string& err) {
+    std::string out;
+    HINTERNET s = WinHttpOpen(L"DeliveryPlugin", WINHTTP_ACCESS_TYPE_DEFAULT_PROXY, 0, 0, 0);
+    HINTERNET c = s ? WinHttpConnect(s, HOPPIE_HOST, INTERNET_DEFAULT_HTTPS_PORT, 0) : 0;
+    HINTERNET r = c ? WinHttpOpenRequest(c, L"POST", HOPPIE_PATH, 0, 0, 0, WINHTTP_FLAG_SECURE) : 0;
+    if (r) WinHttpSetTimeouts(r, HOPPIE_TIMEOUT_MS, HOPPIE_TIMEOUT_MS, HOPPIE_TIMEOUT_MS, HOPPIE_TIMEOUT_MS);
+    const wchar_t* hdr = L"Content-Type: application/x-www-form-urlencoded\r\n";
+    if (!r || !WinHttpSendRequest(r, hdr, (DWORD)-1, (LPVOID)body.data(), (DWORD)body.size(), (DWORD)body.size(), 0)
+        || !WinHttpReceiveResponse(r, 0)) err = "Hoppie not reachable, error " + std::to_string(GetLastError());
+    else {
+        char buf[4096]; DWORD n = 0;
+        while (WinHttpReadData(r, buf, sizeof buf, &n) && n > 0) out.append(buf, n);
+        if (out.empty()) err = "empty answer from Hoppie";
+    }
+    if (r) WinHttpCloseHandle(r);
+    if (c) WinHttpCloseHandle(c);
+    if (s) WinHttpCloseHandle(s);
+    return out;
+}
+
+// ---- files ---------------------------------------------------------------------------------------
+
+extern "C" IMAGE_DOS_HEADER __ImageBase; // this DLL
+
+static std::string ReadFile(const std::string& path) {
+    std::ifstream f(path, std::ios::binary);
+    std::ostringstream ss;
+    ss << f.rdbuf();
+    return ss.str();
+}
+static bool IsDir(const std::string& p) { DWORD a = GetFileAttributesA(p.c_str()); return a != INVALID_FILE_ATTRIBUTES && (a & FILE_ATTRIBUTE_DIRECTORY); }
+static bool IsFile(const std::string& p) { DWORD a = GetFileAttributesA(p.c_str()); return a != INVALID_FILE_ATTRIBUTES && !(a & FILE_ATTRIBUTE_DIRECTORY); }
+static std::string DirOf(HMODULE m) {
+    char p[MAX_PATH] = { 0 };
+    GetModuleFileNameA(m, p, MAX_PATH);
+    std::string s(p);
+    return s.substr(0, s.find_last_of("\\/"));
+}
+static std::string FullPath(const std::string& p) {
+    char out[MAX_PATH] = { 0 };
+    return GetFullPathNameA(p.c_str(), MAX_PATH, out, nullptr) ? out : p;
+}
+// value of "key": "..." in a JSON text; vSidConfig.json is nested, but only this one string is needed
+static std::string JsonStringValue(const std::string& text, const std::string& key) {
+    size_t k = text.find("\"" + key + "\"");
+    if (k == std::string::npos) return "";
+    size_t colon = text.find(':', k), q1 = text.find('"', colon), q2 = text.find('"', q1 + 1);
+    if (colon == std::string::npos || q1 == std::string::npos || q2 == std::string::npos) return "";
+    return text.substr(q1 + 1, q2 - q1 - 1);
+}
+
+// "PBN/A1B1C1D1" in the remarks -> "A1B1C1D1" (vSID getPbn), "" if none.
+static std::string Pbn(const char* remarks) {
+    std::string r(remarks ? remarks : "");
+    size_t i = r.find("PBN/");
+    if (i == std::string::npos) return "";
+    size_t end = r.find(' ', i);
+    return r.substr(i + 4, end == std::string::npos ? std::string::npos : end - i - 4);
+}
+
+// A vSID plugin folder (with vSidConfig.json) -> its airport config folder and ICAO_Aircraft.json, as vSID loads them.
+static bool VsidFromPluginDir(const std::string& dir, std::string& configDir, std::string& aircraftFile) {
+    std::string rel = JsonStringValue(ReadFile(dir + "\\vSidConfig.json"), "airportConfigs");
+    if (rel.empty() || !IsDir(dir + "\\" + rel)) return false;
+    configDir = FullPath(dir + "\\" + rel);
+    aircraftFile = dir + "\\ICAO_Aircraft.json";
+    return true;
+}
 
 // ---- minimal JSON ----------------------------------------------------------------------------
 
@@ -104,7 +216,27 @@ class CDeliveryPlugin : public CPlugIn {
     std::thread rx;
     HINTERNET hSession = 0, hConn = 0, hWs = 0;
     bool sidsSent = false; // per connection; the sector file may not be loaded yet when we connect
+    std::string token;          // plugin token from the web UI (".delivery token <token>"), sent as Bearer
+    std::string server;         // backend URL, ws:// or wss://
+    std::string helloCallsign;  // callsign sent with the last hello; a new one (after logging in) re-sends hello
+    std::string vsidFolder;     // ".delivery vsid <folder>": vSID airport config folder, overrides the search
+    std::string grpStandsFile;  // ".delivery grp <file>": GRP's GRpluginStands.txt, overrides the search
+    bool authFailed = false;    // backend refused the token: no reconnects until a new token is entered
     bool forceReadOnly = false; // ".delivery readonly on"
+    bool gndDebug = false;      // ".delivery gnd"
+    struct GrpState { std::string state; DWORD at; };
+    std::map<std::string, GrpState> grpStates; // callsign -> last GRP-only state seen in a broadcast
+
+    // Hoppie worker: all fields below hmu are shared between ES' thread and the worker.
+    struct HoppieSend { std::string id, to, type, packet; };
+    std::mutex hmu;
+    std::condition_variable hcv;
+    std::deque<HoppieSend> hoppieQueue;
+    std::vector<std::string> hoppieOutbox; // frames for the backend, sent from ES' thread
+    std::string hoppieLogon, hoppieStation, hoppieStatus = "off";
+    bool hoppieOn = false, hoppieMayPoll = false;
+    DWORD hoppieNextPoll = 0;
+    std::thread hoppieThread;
 
     void Log(const std::string& s) { DisplayUserMessage("Delivery", "Delivery", s.c_str(), true, true, true, false, false); }
 
@@ -122,10 +254,19 @@ class CDeliveryPlugin : public CPlugIn {
     bool Connect() {
         if (!hSession) hSession = WinHttpOpen(L"DeliveryPlugin", WINHTTP_ACCESS_TYPE_NO_PROXY, 0, 0, 0);
         if (!hSession) { Log("WinHttpOpen error " + std::to_string(GetLastError())); return false; }
-        if (!hConn) hConn = WinHttpConnect(hSession, WS_HOST, WS_PORT, 0);
-        HINTERNET req = WinHttpOpenRequest(hConn, L"GET", L"/plugin", 0, 0, 0, 0);
+        if (token.empty()) { Log("no plugin token: create one in the web UI, then .delivery token <token>"); authFailed = true; return false; }
+        bool secure = _strnicmp(server.c_str(), "wss://", 6) == 0;
+        size_t scheme = server.find("://");
+        std::string hostPort = server.substr(scheme == std::string::npos ? 0 : scheme + 3);
+        hostPort = hostPort.substr(0, hostPort.find('/'));
+        size_t colon = hostPort.find(':');
+        std::wstring host(hostPort.begin(), colon == std::string::npos ? hostPort.end() : hostPort.begin() + colon);
+        INTERNET_PORT port = colon == std::string::npos ? (secure ? 443 : 80) : (INTERNET_PORT)atoi(hostPort.c_str() + colon + 1);
+        if (!hConn) hConn = WinHttpConnect(hSession, host.c_str(), port, 0);
+        HINTERNET req = WinHttpOpenRequest(hConn, L"GET", L"/plugin", 0, 0, 0, secure ? WINHTTP_FLAG_SECURE : 0);
         WinHttpSetOption(req, WINHTTP_OPTION_UPGRADE_TO_WEB_SOCKET, 0, 0);
-        if (!WinHttpSendRequest(req, 0, 0, 0, 0, 0, 0) || !WinHttpReceiveResponse(req, 0)) {
+        std::wstring auth = L"Authorization: Bearer " + std::wstring(token.begin(), token.end());
+        if (!WinHttpSendRequest(req, auth.c_str(), (DWORD)-1L, 0, 0, 0, 0) || !WinHttpReceiveResponse(req, 0)) {
             Log("connect error " + std::to_string(GetLastError()) + " (is the backend running?)");
             WinHttpCloseHandle(req); return false;
         }
@@ -137,13 +278,130 @@ class CDeliveryPlugin : public CPlugIn {
         alive = true;
         sidsSent = false;
         rx = std::thread([this] { RxLoop(); });
-        Log("connected");
+        Log("connected to " + server);
+        SendHello();
+        SendVsid();
+        SendStands();
+        return true;
+    }
+
+    // vSID's airport config folder: the one set with ".delivery vsid <folder>"; else the vSID folder next to this
+    // plugin's folder (package layout Plugins\vSID next to Plugins\Delivery), itself or one subfolder holding
+    // vSidConfig.json; else a loaded vSID.dll. Returns "" with the reason in error.
+    std::string FindVsid(std::string& aircraftFile, std::string& error) {
+        std::string configDir;
+        aircraftFile.clear();
+        if (!vsidFolder.empty()) {
+            if (IsDir(vsidFolder)) return FullPath(vsidFolder);
+            error = "folder " + vsidFolder + " not found (.delivery vsid <folder>)";
+            return "";
+        }
+        std::string root = FullPath(DirOf((HMODULE)&__ImageBase) + "\\..\\vSID");
+        if (VsidFromPluginDir(root, configDir, aircraftFile)) return configDir;
+        WIN32_FIND_DATAA fd;
+        HANDLE h = FindFirstFileA((root + "\\*").c_str(), &fd);
+        if (h != INVALID_HANDLE_VALUE) {
+            do {
+                if ((fd.dwFileAttributes & FILE_ATTRIBUTE_DIRECTORY) && fd.cFileName[0] != '.'
+                    && VsidFromPluginDir(root + "\\" + fd.cFileName, configDir, aircraftFile)) break;
+            } while (FindNextFileA(h, &fd));
+            FindClose(h);
+        }
+        if (!configDir.empty()) return configDir;
+        if (HMODULE v = GetModuleHandleA("vSID.dll"); v && VsidFromPluginDir(DirOf(v), configDir, aircraftFile)) return configDir;
+        error = "no vSID next to this plugin (" + root + ") and vSID not loaded; set the folder with .delivery vsid <folder>";
+        return "";
+    }
+
+    // The controller's vSID airport configs go to the backend, which uses them for this airport while connected.
+    void SendVsid() {
+        std::string aircraft, error, files;
+        std::string dir = FindVsid(aircraft, error);
+        int n = 0;
+        if (!dir.empty()) {
+            WIN32_FIND_DATAA fd;
+            HANDLE h = FindFirstFileA((dir + "\\*.json").c_str(), &fd);
+            if (h != INVALID_HANDLE_VALUE) {
+                do {
+                    if (fd.dwFileAttributes & FILE_ATTRIBUTE_DIRECTORY) continue;
+                    files += std::string(n++ ? "," : "") + "{\"name\":" + JStr(fd.cFileName) + ",\"content\":" + JStr(ReadFile(dir + "\\" + fd.cFileName)) + "}";
+                } while (FindNextFileA(h, &fd));
+                FindClose(h);
+            }
+            if (n == 0) error = "no .json files in " + dir;
+        }
+        if (n == 0) dir.clear();
+        std::string acft = n > 0 && IsFile(aircraft) ? ReadFile(aircraft) : "";
+        // RNAV_List.json sits next to ICAO_Aircraft.json in the vSID plugin folder
+        std::string rnavFile = aircraft.substr(0, aircraft.find_last_of("\\/") + 1) + "RNAV_List.json";
+        std::string rnav = n > 0 && !aircraft.empty() && IsFile(rnavFile) ? ReadFile(rnavFile) : "";
+        Send(std::string("{\"type\":\"vsid\",\"path\":") + JStr(dir) + ",\"files\":[" + files + "],\"aircraft\":" + JStr(acft) + ",\"rnavList\":" + JStr(rnav)
+            + ",\"error\":" + JStr(error) + "}");
+        Log(n > 0 ? "sent " + std::to_string(n) + " vSID configs from " + dir + (acft.empty() ? " (no ICAO_Aircraft.json, mtow rules never match)" : "")
+                  : "vSID configs: " + error + " - the server config applies");
+    }
+
+    // GRP's GRpluginStands.txt: the file set with ".delivery grp <file>"; else next to a loaded GRplugin.dll; else
+    // the first profile folder in the GRP folder next to this plugin's folder (package layout Plugins\GRP\<profile>).
+    std::string FindGrpStands(std::string& error) {
+        if (!grpStandsFile.empty()) {
+            if (IsFile(grpStandsFile)) return grpStandsFile;
+            error = "file " + grpStandsFile + " not found (.delivery grp <file>)";
+            return "";
+        }
+        if (HMODULE g = GetModuleHandleA("GRplugin.dll"); g && IsFile(DirOf(g) + "\\GRpluginStands.txt")) return DirOf(g) + "\\GRpluginStands.txt";
+        std::string root = FullPath(DirOf((HMODULE)&__ImageBase) + "\\..\\GRP");
+        if (IsFile(root + "\\GRpluginStands.txt")) return root + "\\GRpluginStands.txt";
+        WIN32_FIND_DATAA fd;
+        HANDLE h = FindFirstFileA((root + "\\*").c_str(), &fd);
+        std::string found;
+        if (h != INVALID_HANDLE_VALUE) {
+            do {
+                std::string f = root + "\\" + fd.cFileName + "\\GRpluginStands.txt";
+                if ((fd.dwFileAttributes & FILE_ATTRIBUTE_DIRECTORY) && fd.cFileName[0] != '.' && IsFile(f)) { found = f; break; }
+            } while (FindNextFileA(h, &fd));
+            FindClose(h);
+        }
+        if (found.empty()) error = "no GRpluginStands.txt (GRP not loaded, nothing in " + root + "); set it with .delivery grp <file>";
+        return found;
+    }
+
+    // The stands of this airport (STAND lines, plus COORD lines of polygon stands) go to the backend, which finds
+    // each aircraft's stand from its position.
+    void SendStands() {
+        std::string error;
+        std::string file = FindGrpStands(error);
+        std::string lines, prefix = std::string("STAND:") + HOME_AIRPORT + ":";
+        int n = 0;
+        if (!file.empty()) {
+            std::istringstream in(ReadFile(file));
+            bool own = false; // inside a stand of this airport: its COORD lines (polygon stands) go along
+            for (std::string line; std::getline(in, line);) {
+                bool stand = _strnicmp(line.c_str(), "STAND:", 6) == 0;
+                if (stand) own = _strnicmp(line.c_str(), prefix.c_str(), prefix.size()) == 0;
+                if (!own || (!stand && _strnicmp(line.c_str(), "COORD:", 6) != 0)) continue;
+                lines += line + "\n";
+                if (stand) n++;
+            }
+            if (n == 0) error = "no " + prefix + " lines in " + file;
+        }
+        Send(std::string("{\"type\":\"stands\",\"path\":") + JStr(file) + ",\"content\":" + JStr(lines) + ",\"error\":" + JStr(error) + "}");
+        Log(n > 0 ? "sent " + std::to_string(n) + " stands from " + file : "stands: " + error);
+    }
+
+    std::string MyCallsign() {
+        CController me = ControllerMyself();
+        return me.IsValid() ? me.GetCallsign() : "";
+    }
+
+    // Sent again when the ES callsign changes: the backend checks it against the VATSIM data feed.
+    void SendHello() {
         std::string providers;
         if (GetModuleHandleA("CCAMS.dll")) providers += JStr("ccams");
         if (GetModuleHandleA("TopSky.dll")) providers += std::string(providers.empty() ? "" : ",") + JStr("topsky");
+        helloCallsign = MyCallsign();
         Send(std::string("{\"type\":\"hello\",\"airport\":") + JStr(HOME_AIRPORT) + ",\"version\":" + JStr(VERSION)
-            + ",\"squawkProviders\":[" + providers + "]}");
-        return true;
+            + ",\"squawkProviders\":[" + providers + "],\"callsign\":" + JStr(helloCallsign) + "}");
     }
 
     // Runs on ES' thread only; the rx thread must have exited (alive == false) or be about to.
@@ -194,6 +452,14 @@ class CDeliveryPlugin : public CPlugIn {
             SendResult(id, false, error);
             return;
         }
+        if (action == "hoppieSend") {
+            // answered by the worker once Hoppie replied; the recipient may have no flight plan (rejections)
+            std::lock_guard<std::mutex> l(hmu);
+            if (!hoppieOn || hoppieLogon.empty()) { SendResult(id, false, "DCL is off (.delivery dcl on)"); return; }
+            hoppieQueue.push_back({ id, cs, c["msgType"], value });
+            hcv.notify_one();
+            return;
+        }
         CFlightPlan fp = FlightPlanSelect(cs.c_str());
         if (!fp.IsValid()) error = "unknown callsign";
         else if (action == "setRoute") {
@@ -215,6 +481,16 @@ class CDeliveryPlugin : public CPlugIn {
                 }
             }
         }
+        else if (action == "setGroundState") {
+            // value is a broadcast code (see GROUND_STATE_CODES); ES and GRP on every client pick it up
+            if (!GROUND_STATE_CODES.count(value)) error = "unknown ground state " + value;
+            else {
+                CFlightPlanControllerAssignedData a = fp.GetControllerAssignedData();
+                std::string old = a.GetScratchPadString();
+                if (!a.SetScratchPadString(value.c_str()) || !a.SetScratchPadString(old.c_str())) error = "SetScratchPadString failed";
+                else NoteGroundState(cs, value);
+            }
+        }
         else if (action == "assignSquawk") {
             // value "vfr" asks CCAMS for a VFR code; TopSky has none, VFR then gets 7000 directly.
             bool vfr = value == "vfr";
@@ -226,6 +502,18 @@ class CDeliveryPlugin : public CPlugIn {
             else if (GetModuleHandleA("TopSky.dll"))
                 screen->StartTagFunction(cs.c_str(), nullptr, 0, cs.c_str(), TOPSKY_PLUGIN, TOPSKY_ASSIGN_SQUAWK, pt, r);
             else error = "neither CCAMS nor TopSky is loaded";
+        }
+        else if (action == "cdm") {
+            // value "readyTobt" | "asrtRea" | "setRea" | "removeRea" | "setTobt:HHMM" (empty HHMM removes the TOBT)
+            size_t colon = value.find(':');
+            std::string fn = value.substr(0, colon);
+            std::string arg = colon == std::string::npos ? cs : value.substr(colon + 1);
+            auto it = CDM_FUNCTIONS.find(fn);
+            POINT pt{ 0, 0 }; RECT r{ 0, 0, 0, 0 };
+            if (it == CDM_FUNCTIONS.end()) error = "unknown CDM function " + fn;
+            else if (!GetModuleHandleA("CDM.dll")) error = "the CDM plugin is not loaded";
+            else if (!screen) error = "no radar screen (allow the plugin on the display type, reopen the ASR)";
+            else screen->StartTagFunction(cs.c_str(), nullptr, 0, arg.c_str(), CDM_PLUGIN, it->second, pt, r);
         }
         else error = "unknown action " + action;
         Log(cs + " " + action + " " + value + (error.empty() ? " -> ok" : " -> " + error));
@@ -267,11 +555,11 @@ class CDeliveryPlugin : public CPlugIn {
             + ",\"origin\":" + JStr(d.GetOrigin()) + ",\"dest\":" + JStr(d.GetDestination())
             + ",\"acftType\":" + JStr(d.GetAircraftFPType()) + ",\"wtc\":" + JStr(d.GetAircraftWtc())
             + ",\"engineCount\":" + std::to_string(d.GetEngineNumber()) + ",\"engineType\":" + JStr(d.GetEngineType())
-            + ",\"capabilities\":" + JStr(d.GetCapibilities()) + ",\"acftInfo\":" + JStr(d.GetAircraftInfo())
+            + ",\"capabilities\":" + JStr(d.GetCapibilities()) + ",\"acftInfo\":" + JStr(d.GetAircraftInfo()) + ",\"pbn\":" + JStr(Pbn(d.GetRemarks()))
             + ",\"route\":" + JStr(d.GetRoute()) + ",\"sid\":" + JStr(d.GetSidName()) + ",\"rwy\":" + JStr(d.GetDepartureRwy())
             + ",\"squawk\":" + JStr(a.GetSquawk()) + ",\"clearedAlt\":" + std::to_string(a.GetClearedAltitude())
             + ",\"rfl\":" + std::to_string(d.GetFinalAltitude()) + ",\"cleared\":" + (fp.GetClearenceFlag() ? "true" : "false")
-            + ",\"groundState\":" + JStr(fp.GetGroundState()) + ",\"eobt\":" + JStr(d.GetEstimatedDepartureTime())
+            + ",\"groundState\":" + JStr(GroundState(fp)) + ",\"eobt\":" + JStr(d.GetEstimatedDepartureTime())
             // the CDM plugin (rpuig2001) keeps ASRT/TSAC/TOBT/TSAT/TTOT/... slash-separated in annotation 0
             + ",\"cdm\":" + JStr(a.GetFlightStripAnnotation(0));
         CRadarTarget rt = fp.GetCorrelatedRadarTarget();
@@ -281,6 +569,75 @@ class CDeliveryPlugin : public CPlugIn {
             j += ",\"position\":{\"lat\":" + JNum(p.m_Latitude) + ",\"lon\":" + JNum(p.m_Longitude) + "}";
         }
         return j + "}";
+    }
+
+    // Hoppie worker: sends queued messages right away, polls on the Hoppie schedule while ES may write.
+    // Network calls block up to 15 s, so they never run on ES' thread.
+    void HoppieLoop() {
+        std::unique_lock<std::mutex> l(hmu);
+        while (run) {
+            hcv.wait_for(l, std::chrono::seconds(1), [&] { return !run || !hoppieQueue.empty(); });
+            if (!run) break;
+            std::string logon = hoppieLogon, station = hoppieStation, err;
+            if (!hoppieQueue.empty()) {
+                HoppieSend m = hoppieQueue.front();
+                hoppieQueue.pop_front();
+                l.unlock();
+                std::string body = "logon=" + UrlEncode(logon) + "&from=" + UrlEncode(station) + "&to=" + UrlEncode(m.to)
+                    + "&type=" + UrlEncode(m.type) + "&packet=" + UrlEncode(m.packet);
+                std::string answer = HoppieRequest(body, err);
+                if (err.empty() && answer.compare(0, 2, "ok") != 0) err = "Hoppie: " + answer.substr(0, 120);
+                l.lock();
+                std::string frame = "{\"type\":\"result\",\"id\":" + JStr(m.id) + ",\"ok\":" + (err.empty() ? "true" : "false");
+                hoppieOutbox.push_back(frame + (err.empty() ? "" : ",\"error\":" + JStr(err)) + "}");
+                DWORD fast = GetTickCount() + HOPPIE_FAST_POLL_MS; // a reply is likely on its way
+                if ((int)(hoppieNextPoll - fast) > 0) hoppieNextPoll = fast;
+                continue;
+            }
+            if (!hoppieOn || logon.empty()) { hoppieStatus = logon.empty() ? "no logon code (.delivery hoppie <code>)" : "off"; continue; }
+            if (!hoppieMayPoll) { hoppieStatus = "paused (read-only or backend offline)"; continue; }
+            if ((int)(GetTickCount() - hoppieNextPoll) < 0) continue;
+            l.unlock();
+            std::string answer = HoppieRequest("logon=" + UrlEncode(logon) + "&from=" + UrlEncode(station) + "&to=SERVER&type=poll", err);
+            l.lock();
+            hoppieNextPoll = GetTickCount() + HOPPIE_POLL_MIN_MS + (DWORD)(rand() % HOPPIE_POLL_SPREAD_MS);
+            if (!err.empty()) hoppieStatus = err;
+            else if (answer.compare(0, 2, "ok") != 0) hoppieStatus = "Hoppie: " + answer.substr(0, 120); // e.g. callsign already in use
+            else {
+                hoppieStatus = "online";
+                if (answer.find('{') != std::string::npos) hoppieOutbox.push_back("{\"type\":\"hoppie\",\"raw\":" + JStr(answer) + "}");
+            }
+        }
+    }
+
+    void HoppieLoadSettings() {
+        const char* logon = GetDataFromSettings("HoppieLogon");
+        const char* station = GetDataFromSettings("HoppieStation");
+        std::lock_guard<std::mutex> l(hmu);
+        hoppieLogon = logon ? logon : "";
+        hoppieStation = station && *station ? station : HOME_AIRPORT;
+    }
+
+    // A broadcast code arrived (or was sent by us): GRP-only states are remembered, any other state ends them.
+    void NoteGroundState(const std::string& cs, const std::string& code) {
+        auto c = GROUND_STATE_CODES.find(code);
+        if (c == GROUND_STATE_CODES.end()) return;
+        DWORD now = GetTickCount();
+        if (IsGrpOnlyState(c->second)) grpStates[cs] = { c->second, now };
+        else {
+            auto g = grpStates.find(cs);
+            if (g != grpStates.end() && now - g->second.at > GRP_ECHO_MS) grpStates.erase(g);
+        }
+    }
+
+    // The GRP-only state while one is active and ES has not reached take-off; otherwise ES' own state.
+    std::string GroundState(CFlightPlan& fp) {
+        std::string es = fp.GetGroundState();
+        auto m = GROUND_STATE_CODES.find(es); // ES itself reports start-up as "STUP", not "ST-UP"
+        if (m != GROUND_STATE_CODES.end()) es = m->second;
+        auto g = grpStates.find(fp.GetCallsign());
+        if (g == grpStates.end() || es == "DEPA") return es;
+        return g->second.state;
     }
 
     // Delivery only cares about departures still on the ground at HOME_AIRPORT. Flights without a radar
@@ -302,25 +659,121 @@ class CDeliveryPlugin : public CPlugIn {
             flights += (n++ ? "," : "") + FlightJson(fp);
         }
         std::string blocked = WriteBlocked();
+        std::string datalink;
+        {
+            std::lock_guard<std::mutex> l(hmu);
+            datalink = "{\"station\":" + JStr(hoppieStation) + ",\"enabled\":" + (hoppieOn ? "true" : "false")
+                + ",\"status\":" + JStr(hoppieStatus) + "}";
+        }
+        CController me = ControllerMyself();
+        double freq = me.IsValid() ? me.GetPrimaryFrequency() : 0;
+        char freqStr[16] = "";
+        if (freq > 100 && freq < 200) snprintf(freqStr, sizeof freqStr, "%.3f", freq);
         Send(std::string("{\"type\":\"snapshot\",\"airport\":") + JStr(HOME_AIRPORT) + ",\"runways\":" + ActiveRunways()
             + ",\"readOnly\":" + (blocked.empty() ? "false" : "true") + ",\"readOnlyReason\":" + JStr(blocked)
+            + ",\"frequency\":" + JStr(freqStr) + ",\"datalink\":" + datalink
             + ",\"flights\":[" + flights + "]}");
     }
 
 public:
     CDeliveryPlugin() : CPlugIn(COMPATIBILITY_CODE, "Delivery prototype", VERSION, "delivery", "Delivery Tool (VATSIM EDDF), prototype") {
+        const char* t = GetDataFromSettings("PluginToken");
+        const char* srv = GetDataFromSettings("Server");
+        const char* vf = GetDataFromSettings("VsidFolder");
+        vsidFolder = vf ? vf : "";
+        const char* gs = GetDataFromSettings("GrpStands");
+        grpStandsFile = gs ? gs : "";
+        token = t ? t : "";
+        server = srv && *srv ? srv : DEFAULT_SERVER;
         Connect();
+        HoppieLoadSettings();
+        hoppieThread = std::thread([this] { HoppieLoop(); });
     }
     ~CDeliveryPlugin() {
         run = false;
+        hcv.notify_one();
+        if (hoppieThread.joinable()) hoppieThread.join();
         Disconnect();
         if (hConn) WinHttpCloseHandle(hConn);
         if (hSession) WinHttpCloseHandle(hSession);
     }
+    void OnFlightPlanControllerAssignedDataUpdate(CFlightPlan fp, int type) override {
+        if (type != CTR_DATA_TYPE_SCRATCH_PAD_STRING) return;
+        if (gndDebug) Log(std::string("scratchpad ") + fp.GetCallsign() + ": '" + fp.GetControllerAssignedData().GetScratchPadString() + "'");
+        NoteGroundState(fp.GetCallsign(), fp.GetControllerAssignedData().GetScratchPadString());
+    }
+    void OnFlightPlanDisconnect(CFlightPlan fp) override { grpStates.erase(fp.GetCallsign()); }
     CRadarScreen* OnRadarScreenCreated(const char*, bool, bool, bool, bool) override { return new CScreen(&screen); }
     // ".delivery readonly on|off": blocks all writes regardless of the controller state.
+    // ".delivery hoppie <logon>": stores the Hoppie logon code in the ES settings (saved with the profile).
+    // ".delivery dcl on|off|station <ICAO>": connects the DCL station; must not run next to TopSky's DCL on the same station.
+    // ".delivery gnd": lists ES' ground state per departure and toggles logging of scratchpad broadcasts (diagnosis).
+    // ".delivery token <token>": plugin token from the web UI, ties this plugin to the logged-in controller.
+    // ".delivery server <ws(s)://host[:port]>": backend to connect to.
+    // ".delivery vsid [<folder>|auto]": sends the vSID configs again; with a folder uses that one, "auto" searches again.
+    // ".delivery grp [<file>|auto]": same for GRP's GRpluginStands.txt.
     bool OnCompileCommand(const char* line) override {
         std::string s(line);
+        if (_strnicmp(s.c_str(), ".delivery vsid", 14) == 0 && (s.size() == 14 || s[14] == ' ')) {
+            std::string arg = s.size() > 15 ? s.substr(15) : "";
+            if (!arg.empty()) {
+                vsidFolder = _stricmp(arg.c_str(), "auto") == 0 ? "" : arg;
+                SaveDataToSettings("VsidFolder", "Delivery: vSID airport config folder", vsidFolder.c_str());
+            }
+            if (alive) SendVsid();
+            else Log("not connected; the vSID configs are sent when the backend connection is up");
+            return true;
+        }
+        if (_strnicmp(s.c_str(), ".delivery grp", 13) == 0 && (s.size() == 13 || s[13] == ' ')) {
+            std::string arg = s.size() > 14 ? s.substr(14) : "";
+            if (!arg.empty()) {
+                grpStandsFile = _stricmp(arg.c_str(), "auto") == 0 ? "" : arg;
+                SaveDataToSettings("GrpStands", "Delivery: GRP stands file", grpStandsFile.c_str());
+            }
+            if (alive) SendStands();
+            else Log("not connected; the stands are sent when the backend connection is up");
+            return true;
+        }
+        bool isToken = _strnicmp(s.c_str(), ".delivery token ", 16) == 0;
+        if (isToken || _strnicmp(s.c_str(), ".delivery server ", 17) == 0) {
+            std::string arg = s.substr(isToken ? 16 : 17);
+            if (isToken) { token = arg; SaveDataToSettings("PluginToken", "Delivery: plugin token", arg.c_str()); }
+            else { server = arg; SaveDataToSettings("Server", "Delivery: backend URL", arg.c_str()); }
+            Log(std::string(isToken ? "token" : "server " + arg) + " stored (save the settings to keep it), reconnecting");
+            Disconnect();
+            if (hConn) { WinHttpCloseHandle(hConn); hConn = 0; }
+            authFailed = false;
+            Connect();
+            return true;
+        }
+        if (_stricmp(s.c_str(), ".delivery gnd") == 0) {
+            for (CFlightPlan fp = FlightPlanSelectFirst(); fp.IsValid(); fp = FlightPlanSelectNext(fp)) {
+                if (_stricmp(fp.GetFlightPlanData().GetOrigin(), HOME_AIRPORT) != 0) continue;
+                Log(std::string(fp.GetCallsign()) + ": ES '" + fp.GetGroundState() + "', reported '" + GroundState(fp) + "'");
+            }
+            gndDebug = !gndDebug;
+            Log(std::string("scratchpad logging ") + (gndDebug ? "on" : "off"));
+            return true;
+        }
+        if (_strnicmp(s.c_str(), ".delivery hoppie ", 17) == 0) {
+            std::string code = s.substr(17);
+            SaveDataToSettings("HoppieLogon", "Delivery: Hoppie logon code", code.c_str());
+            { std::lock_guard<std::mutex> l(hmu); hoppieLogon = code; }
+            Log("Hoppie logon code stored (save the settings to keep it)");
+            return true;
+        }
+        if (_strnicmp(s.c_str(), ".delivery dcl ", 14) == 0) {
+            std::string arg = s.substr(14);
+            std::lock_guard<std::mutex> l(hmu);
+            if (arg == "on") { hoppieOn = true; hoppieNextPoll = GetTickCount(); }
+            else if (arg == "off") hoppieOn = false;
+            else if (_strnicmp(arg.c_str(), "station ", 8) == 0 && arg.size() > 8) {
+                hoppieStation = arg.substr(8);
+                SaveDataToSettings("HoppieStation", "Delivery: Hoppie station", hoppieStation.c_str());
+            }
+            Log("DCL " + std::string(hoppieOn ? "on" : "off") + ", station " + hoppieStation);
+            return true;
+        }
         if (_strnicmp(s.c_str(), ".delivery readonly", 18) != 0) return false;
         std::string arg = s.size() > 19 ? s.substr(19) : "";
         if (arg == "on") forceReadOnly = true;
@@ -337,10 +790,20 @@ public:
         for (auto& c : cmds) Exec(c);
         if (hWs && !alive) {
             DWORD e = rxErr;
-            Log(e >= 100000 ? "closed by server " + std::to_string(e - 100000) : "connection lost, error " + std::to_string(e));
+            if (e == 100000 + 4401) { Log("backend refused the plugin token: create a new one in the web UI, then .delivery token <token>"); authFailed = true; }
+            else if (e == 100000 + 4409) Log("backend closed the connection: the airport is worked by another controller, or a newer connection of yours took over");
+            else Log(e >= 100000 ? "closed by server " + std::to_string(e - 100000) : "connection lost, error " + std::to_string(e));
             Disconnect();
         }
-        if (!hWs && counter % 10 == 0) Connect();
+        if (!hWs && !authFailed && counter % 10 == 0) Connect();
+        if (alive && MyCallsign() != helloCallsign) SendHello();
+        std::vector<std::string> hoppieFrames;
+        {
+            std::lock_guard<std::mutex> l(hmu);
+            hoppieMayPoll = alive && WriteBlocked().empty(); // a poll consumes messages: only when we can act on them
+            hoppieFrames.swap(hoppieOutbox);
+        }
+        for (auto& f : hoppieFrames) Send(f);
         if (!alive) return;
         if (!sidsSent) SendSids();
         if (!cmds.empty() || counter % 5 == 0) SendSnapshot();

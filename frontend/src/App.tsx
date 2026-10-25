@@ -7,10 +7,12 @@ import { HelpDialog } from '@/components/help-dialog';
 import { JumpDialog } from '@/components/jump-dialog';
 import { SHORTCUTS } from '@/components/shortcuts';
 import { RwyPicker, SidPicker } from '@/components/sid-picker';
+import { TokenDialog } from '@/components/token-dialog';
 import { TopBar } from '@/components/top-bar';
 import { Kbd } from '@/components/ui/kbd';
 import { useAirport } from '@/hooks/use-airport';
-import { type Row, formatAltitude, parseAltitude, splitRows, toRow } from '@/lib/flight-status';
+import type { User } from '@/lib/auth';
+import { type Row, awaitsStartup, formatAltitude, parseAltitude, splitRows, toRow } from '@/lib/flight-status';
 import type { UiRequest } from '@/lib/protocol';
 
 const airport = (new URLSearchParams(location.search).get('airport') ?? 'EDDF').toUpperCase();
@@ -35,15 +37,15 @@ function useNow() {
   return now;
 }
 
-export default function App() {
+export default function App({ user, onUserChanged }: { user: User; onUserChanged(): void }) {
   const { state, connected, request } = useAirport(airport);
   const now = useNow();
   const transAlt = state?.airportInfo.transAlt ?? 0;
   const allRows = useMemo(() => (state?.flights ?? []).map(toRow), [state]);
-  const { open, cleared } = useMemo(() => splitRows(allRows, now), [allRows, now]);
+  const { awaiting, open, cleared } = useMemo(() => splitRows(allRows, now), [allRows, now]);
 
   const [showCleared, setShowCleared] = useState(loadShowCleared);
-  const visible = useMemo(() => (showCleared ? [...open, ...cleared] : open), [open, cleared, showCleared]);
+  const visible = useMemo(() => [...awaiting, ...open, ...(showCleared ? cleared : [])], [awaiting, open, cleared, showCleared]);
 
   // Selection and focused field also live in refs: key repeat and fast typing outrun React renders,
   // so the key handler must see each change immediately, not on the next render.
@@ -67,8 +69,9 @@ export default function App() {
   const [sidPicker, setSidPicker] = useState<{ row: Row; rwy: string }>();
   const [clearance, setClearance] = useState<Row>();
   const [help, setHelp] = useState(false);
+  const [tokenOpen, setTokenOpen] = useState(false);
   const [jump, setJump] = useState(false);
-  const dialogOpen = !!rwyPicker || !!sidPicker || !!clearance || help || jump;
+  const dialogOpen = !!rwyPicker || !!sidPicker || !!clearance || help || jump || tokenOpen;
 
   // Keep a valid selection: first visible flight when nothing (or a vanished/hidden flight) is selected.
   useEffect(() => {
@@ -128,9 +131,13 @@ export default function App() {
   );
 
   const commit = useCallback(
-    (row: Row, c: 'cfl' | 'sqk', value: string): string | undefined => {
+    (row: Row, c: Editing['col'], value: string): string | undefined => {
       const cs = row.flight.callsign;
-      if (c === 'cfl') {
+      if (c === 'tobt') {
+        const v = value.trim();
+        if (!/^(([01]\d|2[0-3])[0-5]\d)?$/.test(v)) return 'HHMM (UTC), or empty to remove the TOBT';
+        run(cs, v ? `TOBT ${v}` : 'TOBT removed', { type: 'cdm', callsign: cs, action: 'setTobt', tobt: v });
+      } else if (c === 'cfl') {
         const p = parseAltitude(value, transAlt);
         if ('error' in p) return p.error;
         run(cs, `CFL ${formatAltitude(p.ft, transAlt)}`, { type: 'setClearedAlt', callsign: cs, altitude: p.ft });
@@ -159,7 +166,7 @@ export default function App() {
 
   /** Writes whatever is still missing (route, climb), then the clearance flag; selection moves on to the next open flight. */
   const confirmClearance = useCallback(
-    async (row: Row) => {
+    async (row: Row, startup: boolean, dcl: boolean) => {
       setClearance(undefined);
       const cs = row.flight.callsign;
       if (row.status === 'cleared') {
@@ -180,9 +187,31 @@ export default function App() {
       } else if (row.flight.clearedAlt !== plan.initial) {
         if (!(await run(cs, `CFL ${formatAltitude(plan.initial, transAlt)}`, { type: 'setClearedAlt', callsign: cs, altitude: plan.initial }))) return;
       }
-      run(cs, 'clearance', { type: 'setCleared', callsign: cs, cleared: true });
+      // By datalink the flag follows the pilot's WILCO (backend); by voice it is set right away.
+      if (dcl) run(cs, 'DCL sent', { type: 'sendDcl', callsign: cs, sid: plan.sid, rwy: plan.rwy, startup });
+      else run(cs, startup ? 'clearance + start-up' : 'clearance', { type: 'setCleared', callsign: cs, cleared: true, startup });
     },
     [assign, open, run, setSelected, setCol, transAlt],
+  );
+
+  /** Datalink request answered with "revert to voice"; the flight stays open for a voice clearance. */
+  const rejectDcl = useCallback(
+    (row: Row) => {
+      setClearance(undefined);
+      const cs = row.flight.callsign;
+      run(cs, 'DCL → voice', { type: 'rejectDcl', callsign: cs });
+    },
+    [run],
+  );
+
+  /** Start-up for a flight that already has its clearance; the row moves to the bottom group with the next update. */
+  const startup = useCallback(
+    (row: Row) => {
+      const cs = row.flight.callsign;
+      if (!awaitsStartup(row)) return setMessage({ text: `${cs}: start-up only for cleared flights before start-up`, error: true });
+      run(cs, 'start-up', { type: 'startup', callsign: cs });
+    },
+    [run],
   );
 
   const settings = useCallback(
@@ -245,6 +274,8 @@ export default function App() {
         case 'F2':
           if (e.repeat || !current) break;
           if (col) editCell(current, col);
+          // cleared, start-up still open: Enter gives start-up; revoke stays on C
+          else if (awaitsStartup(current)) startup(current);
           else openClearance(current);
           break;
         case 'c':
@@ -261,6 +292,24 @@ export default function App() {
           break;
         case 'q':
           if (current) editCell(current, 'sqk');
+          break;
+        case 'b':
+          if (current) flushSync(() => setEditing({ callsign: current.flight.callsign, col: 'tobt' }));
+          break;
+        case 't':
+          if (!e.repeat && current) run(current.flight.callsign, 'TOBT now', { type: 'cdm', callsign: current.flight.callsign, action: 'readyTobt' });
+          break;
+        case 'e':
+          if (!e.repeat && current) run(current.flight.callsign, 'ASRT + REA', { type: 'cdm', callsign: current.flight.callsign, action: 'asrtRea' });
+          break;
+        case 'n':
+          if (!e.repeat && current) {
+            const remove = e.shiftKey;
+            run(current.flight.callsign, remove ? 'REA removed' : 'REA', { type: 'cdm', callsign: current.flight.callsign, action: remove ? 'removeRea' : 'setRea' });
+          }
+          break;
+        case 'u':
+          if (!e.repeat && current) startup(current);
           break;
         case 'x':
           toggleCleared();
@@ -282,15 +331,24 @@ export default function App() {
     };
     window.addEventListener('keydown', onKey);
     return () => window.removeEventListener('keydown', onKey);
-  }, [dialogOpen, editing, editCell, openClearance, toggleCleared, settings, setSelected, setCol]);
+  }, [dialogOpen, editing, editCell, openClearance, startup, toggleCleared, settings, setSelected, setCol, run]);
 
   return (
     <div className="flex h-screen flex-col">
-      <TopBar state={state} connected={connected} rows={allRows} onSettings={settings} onHelp={() => setHelp(true)} />
+      <TopBar
+        state={state}
+        connected={connected}
+        rows={allRows}
+        user={user}
+        onSettings={settings}
+        onHelp={() => setHelp(true)}
+        onToken={() => setTokenOpen(true)}
+      />
 
       <main className="min-h-0 flex-1 overflow-auto">
         {state ? (
           <FlightTable
+            awaiting={awaiting}
             open={open}
             cleared={cleared}
             showCleared={showCleared}
@@ -309,6 +367,7 @@ export default function App() {
             onCommit={commit}
             onCancelEdit={() => setEditing(undefined)}
             onClearance={openClearance}
+            onStartup={startup}
           />
         ) : (
           <p className="p-6 text-muted-foreground">{connected ? 'Waiting for data …' : 'Connecting to backend …'}</p>
@@ -360,11 +419,12 @@ export default function App() {
           setSidPicker(undefined);
         }}
       />
-      <ClearanceDialog row={clearance} transAlt={transAlt} onClose={() => setClearance(undefined)} onConfirm={confirmClearance} />
+      <ClearanceDialog row={clearance} transAlt={transAlt} onClose={() => setClearance(undefined)} onConfirm={confirmClearance} onRejectDcl={rejectDcl} />
       <HelpDialog open={help} onClose={() => setHelp(false)} />
+      <TokenDialog open={tokenOpen} user={user} onClose={() => setTokenOpen(false)} onChanged={onUserChanged} />
       <JumpDialog
         open={jump}
-        rows={[...open, ...cleared]}
+        rows={[...awaiting, ...open, ...cleared]}
         onClose={() => setJump(false)}
         onJump={(cs) => {
           if (cleared.some((r) => r.flight.callsign === cs) && !showCleared) toggleCleared();

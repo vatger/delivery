@@ -1,8 +1,9 @@
-import { useRef } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import { TriangleAlert } from 'lucide-react';
 import { Button } from '@/components/ui/button';
 import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle } from '@/components/ui/dialog';
 import { Kbd } from '@/components/ui/kbd';
+import { Switch } from '@/components/ui/switch';
 import { type Row, formatAltitude } from '@/lib/flight-status';
 import { cn } from '@/lib/utils';
 
@@ -10,17 +11,34 @@ interface Props {
   row?: Row;
   transAlt: number;
   onClose(): void;
-  onConfirm(row: Row): void;
+  /** startup: also approve start-up (ground state ST-UP); dcl: answer the pilot's datalink request */
+  onConfirm(row: Row, startup: boolean, dcl: boolean): void;
+  /** datalink request answered with "revert to voice" */
+  onRejectDcl(row: Row): void;
 }
 
 /**
  * Last look before the clearance goes out (or, on a cleared flight, before it is revoked).
- * Enter confirms (held-down Enter from the list is ignored), Esc goes back.
+ * Enter confirms (held-down Enter from the list is ignored), U toggles start-up, Esc goes back.
+ * With an open DCL request, Enter sends the clearance by datalink and V sends the pilot back to voice.
  */
-export function ClearanceDialog({ row, transAlt, onClose, onConfirm }: Props) {
+export function ClearanceDialog({ row, transAlt, onClose, onConfirm, onRejectDcl }: Props) {
   const content = useRef<HTMLDivElement>(null);
   const f = row?.flight;
   const revoke = row?.status === 'cleared';
+  // offered while the flight has not started up yet; the backend decides the default
+  const startupOffered = !revoke && !!f?.startup;
+  const [startup, setStartup] = useState(false);
+  useEffect(() => setStartup(!!row?.flight.startup?.approved), [row]);
+  const dcl = !revoke && f?.dcl?.status === 'RCD' ? f.dcl : undefined;
+  const confirm = () => row && onConfirm(row, startupOffered && startup, !!dcl);
+  // ES' SID/runway is what the preview was built with; it only matches once the plan is written
+  const preview =
+    dcl?.preview && row?.plan && row.current?.sid === row.plan.sid && row.current?.rwy === row.plan.rwy
+      ? startupOffered && startup
+        ? dcl.preview.startup
+        : dcl.preview.noStartup
+      : undefined;
   // A cleared flight shows what ES has; an open one what the clearance will contain.
   const plan = revoke && row?.current ? { ...row.current, initial: f!.clearedAlt } : row?.plan;
   const canConfirm = !!row && (revoke || !!plan);
@@ -30,7 +48,9 @@ export function ClearanceDialog({ row, transAlt, onClose, onConfirm }: Props) {
   if (row && plan && !revoke) {
     if (row.current?.sid !== plan.sid || row.current?.rwy !== plan.rwy || !row.explicit) changes.push(`route → ${plan.sid}/${plan.rwy}`);
     if (f && f.clearedAlt !== plan.initial) changes.push(`cleared altitude → ${formatAltitude(plan.initial, transAlt)}`);
-    changes.push('clearance flag');
+    if (dcl) changes.push('DCL to the pilot; after WILCO the clearance flag');
+    else changes.push('clearance flag');
+    if (startupOffered && startup) changes.push('ground state START UP');
     if (f && !f.squawk) warnings.push('No squawk assigned.');
     if (row.best && (row.best.sid !== plan.sid || row.best.rwy !== plan.rwy)) warnings.push(`Differs from the suggestion ${row.best.sid}/${row.best.rwy}.`);
     const candidate = f?.suggestion.candidates.find((c) => c.sid === plan.sid && c.rwy === plan.rwy);
@@ -51,7 +71,13 @@ export function ClearanceDialog({ row, transAlt, onClose, onConfirm }: Props) {
           if (e.key === 'Enter') {
             e.preventDefault();
             e.stopPropagation();
-            if (!e.repeat && row && canConfirm) onConfirm(row);
+            if (!e.repeat && canConfirm) confirm();
+          } else if (e.key.toLowerCase() === 'u' && startupOffered) {
+            e.preventDefault();
+            setStartup((v) => !v);
+          } else if (e.key.toLowerCase() === 'v' && dcl && row) {
+            e.preventDefault();
+            onRejectDcl(row);
           }
         }}
       >
@@ -75,9 +101,40 @@ export function ClearanceDialog({ row, transAlt, onClose, onConfirm }: Props) {
             ) : (
               <Field label="EOBT" value={f.eobt ? `${f.eobt}Z` : '–'} />
             )}
+            <Field
+              label={f.apron ? `Next: ${f.apron.name}` : 'Next frequency'}
+              value={f.apron?.frequency ?? (f.stand ? `stand ${f.stand}` : '–')}
+              title={f.apron ? `Stand ${f.stand}` : f.stand ? 'No apron frequency configured for this stand' : 'No stand known (no position, or not on a GRP stand)'}
+            />
           </dl>
         ) : (
           !revoke && <p className="text-sm text-red-300">No SID for this flight yet – pick one first (S).</p>
+        )}
+
+        {dcl && (
+          <div className="space-y-2 rounded-lg border border-amber-400/40 bg-amber-400/5 p-3 text-sm">
+            <div className="flex flex-wrap gap-x-4 gap-y-1">
+              <span className="font-semibold text-amber-300">DCL request</span>
+              <span className="text-muted-foreground">received {dcl.receivedAt.slice(11, 16)}Z</span>
+              {dcl.atis && <span>ATIS {dcl.atis}</span>}
+              {dcl.stand && <span>Stand {dcl.stand}</span>}
+            </div>
+            {dcl.remarks && <p className="text-amber-200">“{dcl.remarks}”</p>}
+            <p className="font-mono text-xs leading-relaxed text-muted-foreground">
+              {preview ?? 'The clearance text is built with the route when it is sent.'}
+            </p>
+          </div>
+        )}
+
+        {startupOffered && (
+          <label className="flex items-center gap-3 rounded-lg border p-3 text-sm">
+            <Switch checked={startup} onCheckedChange={setStartup} />
+            <span className={startup ? 'font-medium text-emerald-300' : 'text-muted-foreground'}>
+              {startup ? 'Start-up approved' : 'Start-up not approved'}
+            </span>
+            <span className="text-xs text-muted-foreground">default: {f!.startup!.approved ? 'approved' : 'hold'} ({f!.startup!.reason})</span>
+            <Kbd className="ml-auto">U</Kbd>
+          </label>
         )}
 
         {warnings.length > 0 && (
@@ -97,12 +154,17 @@ export function ClearanceDialog({ row, transAlt, onClose, onConfirm }: Props) {
           <Button variant="ghost" onClick={onClose} className="gap-2">
             Cancel <Kbd>Esc</Kbd>
           </Button>
+          {dcl && (
+            <Button variant="outline" onClick={() => row && onRejectDcl(row)} className="gap-2" title="Reject the datalink request: revert to voice">
+              Voice (R/T) <Kbd>V</Kbd>
+            </Button>
+          )}
           <Button
             disabled={!canConfirm}
-            onClick={() => row && onConfirm(row)}
+            onClick={confirm}
             className={cn('gap-2 text-white', revoke ? 'bg-red-600 hover:bg-red-500' : 'bg-emerald-600 hover:bg-emerald-500')}
           >
-            {revoke ? 'Revoke clearance' : 'Confirm clearance'} <Kbd className="bg-white/20 text-white">⏎</Kbd>
+            {revoke ? 'Revoke clearance' : dcl ? 'Send DCL' : 'Confirm clearance'} <Kbd className="bg-white/20 text-white">⏎</Kbd>
           </Button>
         </DialogFooter>
       </DialogContent>
@@ -110,9 +172,9 @@ export function ClearanceDialog({ row, transAlt, onClose, onConfirm }: Props) {
   );
 }
 
-function Field({ label, value, warn }: { label: string; value: string; warn?: boolean }) {
+function Field({ label, value, warn, title }: { label: string; value: string; warn?: boolean; title?: string }) {
   return (
-    <div>
+    <div title={title}>
       <dt className="text-xs text-muted-foreground">{label}</dt>
       <dd className={warn ? 'font-mono text-lg text-amber-300' : 'font-mono text-lg font-semibold'}>{value}</dd>
     </div>

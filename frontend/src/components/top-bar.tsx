@@ -1,9 +1,10 @@
 import type { ReactNode } from 'react';
-import { CircleHelp } from 'lucide-react';
+import { CircleHelp, KeyRound, LogOut, Settings } from 'lucide-react';
 import { Button } from '@/components/ui/button';
 import { Kbd } from '@/components/ui/kbd';
 import { Switch } from '@/components/ui/switch';
-import { type Row, STATUS_COLOR, STATUS_LABEL, type Status } from '@/lib/flight-status';
+import { type User, logout } from '@/lib/auth';
+import type { Row } from '@/lib/flight-status';
 import type { StateMessage, UiRequest } from '@/lib/protocol';
 import { cn } from '@/lib/utils';
 
@@ -11,13 +12,26 @@ interface Props {
   state?: StateMessage;
   connected: boolean;
   rows: Row[];
+  user: User;
   onSettings(patch: Omit<Extract<UiRequest, { type: 'settings' }>, 'type'>): void;
   onHelp(): void;
+  onToken(): void;
 }
 
-const COUNTED: Status[] = ['nosid', 'todo', 'ready', 'cleared'];
+// from start-up until line-up, i.e. on the way to the holding point
+const TOWARDS_HOLDING: string[] = ['ST-UP', 'PUSH', 'TAXI', 'DE-ICE'];
 
-export function TopBar({ state, connected, rows, onSettings, onHelp }: Props) {
+/** flights towards the holding point per runway; active DEP runways always show, even at 0 */
+function perRunway(rows: Row[], depRwys: string[] = []) {
+  const counts: Record<string, number> = Object.fromEntries(depRwys.map((r) => [r, 0]));
+  for (const r of rows) {
+    const rwy = r.current?.rwy || r.flight.rwy;
+    if (rwy && TOWARDS_HOLDING.includes(r.flight.groundState)) counts[rwy] = (counts[rwy] ?? 0) + 1;
+  }
+  return counts;
+}
+
+export function TopBar({ state, connected, rows, user, onSettings, onHelp, onToken }: Props) {
   const s = state?.settings;
   return (
     <header className="flex flex-wrap items-center gap-x-6 gap-y-2 border-b px-4 py-2.5">
@@ -31,10 +45,38 @@ export function TopBar({ state, connected, rows, onSettings, onHelp }: Props) {
         <Link ok={!!state?.pluginConnected} label="EuroScope" />
         {state?.pluginConnected && state.readOnly && (
           <span
-            title={`${state.readOnly}. Nothing is written to EuroScope; switch with .delivery readonly on/off`}
+            title={`${state.readOnly}. Nothing is written to EuroScope.`}
             className="rounded-md bg-sky-500/15 px-2 py-0.5 font-semibold tracking-wide text-sky-300 ring-1 ring-sky-500/40 ring-inset"
           >
             READ-ONLY
+          </span>
+        )}
+        {state && (
+          <span
+            title={
+              state.config.source === 'vsid'
+                ? `SID rules from the vSID config in EuroScope: ${state.config.detail}`
+                : `SID rules from the server config, version ${state.config.detail}${state.config.problem ? ` – ${state.config.problem}` : ''}`
+            }
+            className={cn(state.config.problem ? 'font-medium text-amber-300' : 'text-muted-foreground')}
+          >
+            CFG {state.config.source === 'vsid' ? 'vSID' : 'server'}
+            {state.config.problem && ' !'}
+          </span>
+        )}
+        {state?.pluginConnected && state.stands.problem && (
+          <span title={`Apron labels need GRP stands: ${state.stands.problem}`} className="font-medium text-amber-300">
+            Stands !
+          </span>
+        )}
+        {state?.pluginConnected && state.datalink?.enabled && (
+          <span
+            title={`Hoppie DCL station ${state.datalink.station}: ${state.datalink.status}. Switch with .delivery dcl on/off`}
+            className={cn('flex items-center gap-1.5', state.datalink.status === 'online' ? 'text-muted-foreground' : 'font-medium text-amber-300')}
+          >
+            <span className={cn('size-2 rounded-full', state.datalink.status === 'online' ? 'bg-emerald-500' : 'bg-amber-400')} />
+            DCL {state.datalink.station}
+            {state.datalink.status !== 'online' && ` – ${state.datalink.status}`}
           </span>
         )}
       </div>
@@ -44,18 +86,15 @@ export function TopBar({ state, connected, rows, onSettings, onHelp }: Props) {
         <Runways label="ARR" rwys={s?.arrRwys} className="text-muted-foreground" />
       </div>
 
-      <div className="flex items-center gap-2" aria-label="Counters">
-        {COUNTED.map((st) => {
-          const n = rows.filter((r) => r.status === st).length;
-          return (
-            <span
-              key={st}
-              className={cn('rounded-md px-2 py-0.5 text-xs font-medium tabular-nums ring-1 ring-inset', STATUS_COLOR[st].chip, n === 0 && 'opacity-40')}
-            >
-              {n} {STATUS_LABEL[st]}
-            </span>
-          );
-        })}
+      <div className="flex items-center gap-2" aria-label="Departures per runway" title="Start-up given until line-up, per runway">
+        {Object.entries(perRunway(rows, s?.depRwys)).map(([rwy, n]) => (
+          <span
+            key={rwy}
+            className={cn('rounded-md bg-muted px-2 py-0.5 font-mono text-xs font-medium tabular-nums ring-1 ring-border ring-inset', n === 0 && 'opacity-40')}
+          >
+            {rwy} <span className="text-foreground">{n}</span>
+          </span>
+        ))}
       </div>
 
       <div className="ml-auto flex flex-wrap items-center gap-x-5 gap-y-2 text-sm">
@@ -96,6 +135,22 @@ export function TopBar({ state, connected, rows, onSettings, onHelp }: Props) {
         <Button variant="ghost" size="sm" onClick={onHelp} className="gap-2">
           <CircleHelp className="size-4" /> Help <Kbd>?</Kbd>
         </Button>
+        <span className="flex items-center gap-1 border-l pl-4 text-xs text-muted-foreground">
+          <span title={`CID ${user.cid}`}>{user.name}</span>
+          <Button variant="ghost" size="icon" onClick={onToken} title={user.tokenCreatedAt ? 'Plugin token' : 'Plugin token – none yet, the plugin cannot connect'}>
+            <KeyRound className={cn('size-4', !user.tokenCreatedAt && 'text-amber-300')} />
+          </Button>
+          {user.admin && (
+            <Button variant="ghost" size="icon" asChild title="Admin: airport configs">
+              <a href="/admin">
+                <Settings className="size-4" />
+              </a>
+            </Button>
+          )}
+          <Button variant="ghost" size="icon" onClick={logout} title="Log out">
+            <LogOut className="size-4" />
+          </Button>
+        </span>
       </div>
     </header>
   );

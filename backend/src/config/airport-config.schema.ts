@@ -1,8 +1,8 @@
 import { z } from 'zod';
 
-// Schema for the existing plugin's airport config (docs/eddf.json), loaded 1:1.
-// SIDs nest three levels: SID base name -> designator letter -> numbered variant.
-// Conditions may sit on any level and are inherited downwards (see normalize.ts).
+// Schema for vSID airport configs (github.com/Gameagle/vSID, configparser.cpp), loaded 1:1.
+// SIDs nest four levels: sids (whole airport) -> SID waypoint/base -> designator -> id.
+// Conditions may sit on any level and are inherited downwards (see airport.ts).
 
 const boolMap = z.record(z.boolean());
 
@@ -14,30 +14,40 @@ const routeFilter = z
 const rwyList = z.object({ any: z.string().optional(), all: z.string().optional() }).strict();
 const rwyFilter = z.object({ allow: rwyList.optional(), deny: rwyList.optional() }).strict();
 
-export const conditionsSchema = z
-  .object({
-    rwy: z.string().optional(),
-    prio: z.number().optional(),
-    initial: z.number().optional(),
-    wtc: z.string().optional(),
-    engineCount: z.number().optional(),
-    engineType: z.string().optional(),
-    acftType: boolMap.optional(),
-    dest: boolMap.optional(),
-    equip: boolMap.optional(),
-    route: routeFilter.optional(),
-    area: z.string().optional(),
-    arrAsDep: z.boolean().optional(),
-    actArrRwy: rwyFilter.optional(),
-    customRule: z.string().optional(),
-    lvp: z.number().optional(),
-    pilotfiled: z.boolean().optional(),
-    timeFrom: z.number().optional(),
-    timeTo: z.number().optional(),
-  });
+export const conditionsSchema = z.object({
+  rwy: z.string().optional(),
+  prio: z.number().optional(),
+  initial: z.number().optional(),
+  climbvia: z.boolean().optional(),
+  /** route waypoint the SID starts at; "XXX" = any route */
+  wpt: z.string().optional(),
+  wtc: z.string().optional(),
+  engineCount: z.number().optional(),
+  engineType: z.string().optional(),
+  /** max take-off mass in kg the aircraft type may have */
+  mtow: z.number().optional(),
+  acftType: boolMap.optional(),
+  dest: boolMap.optional(),
+  equip: boolMap.optional(),
+  route: routeFilter.optional(),
+  area: z.string().optional(),
+  /** not read by vSID on SID level (only on areas); accepted so such configs load, without effect */
+  arrAsDep: z.boolean().optional(),
+  actArrRwy: rwyFilter.optional(),
+  actDepRwy: rwyFilter.optional(),
+  customRule: z.string().optional(),
+  lvp: z.union([z.number(), z.boolean()]).optional(),
+  pilotfiled: z.boolean().optional(),
+  timeFrom: z.number().optional(),
+  timeTo: z.number().optional(),
+  /** vSID display options, no effect here */
+  sidHighlight: z.boolean().optional(),
+  clmbHighlight: z.boolean().optional(),
+});
 
 // Unknown keys on a level must be the next level down; anything else fails validation.
-const designatorSchema = conditionsSchema.catchall(conditionsSchema.strict());
+const idSchema = conditionsSchema.strict();
+const designatorSchema = conditionsSchema.catchall(idSchema);
 const sidSchema = conditionsSchema.catchall(designatorSchema);
 
 const pointSchema = z.object({ lat: z.string(), lon: z.string() }).strict();
@@ -57,8 +67,7 @@ export const airportSchema = z
     timezone: z.string().default('UTC'),
     appSI: z.string().optional(),
     autoHandoff: z.boolean().optional(),
-    // climbvia is the only flag among the SIDs; a union would hide the exact path of nested errors
-    sids: z.object({ climbvia: z.boolean().optional() }).catchall(sidSchema),
+    sids: conditionsSchema.catchall(sidSchema),
     areas: z.record(areaSchema).default({}),
   })
   .strict();

@@ -74,10 +74,22 @@ export function sortByEobt(rows: Row[], now: Date): Row[] {
   return [...rows].sort((a, b) => key(a) - key(b) || a.flight.callsign.localeCompare(b.flight.callsign));
 }
 
-export function splitRows(rows: Row[], now: Date): { open: Row[]; cleared: Row[] } {
+/** Ground states before start-up (as backend canStartUp): a cleared flight here still waits for start-up. */
+const BEFORE_STARTUP = ['', 'ONFREQ', 'DE-ICE'];
+
+/** Cleared, start-up can still be given. */
+export function awaitsStartup(r: Row): boolean {
+  return r.status === 'cleared' && BEFORE_STARTUP.includes(r.flight.groundState);
+}
+
+/** awaiting: cleared, no start-up yet (top); open: not cleared; cleared: cleared with start-up or later (bottom). */
+export function splitRows(rows: Row[], now: Date): { awaiting: Row[]; open: Row[]; cleared: Row[] } {
+  const cleared = rows.filter((r) => r.status === 'cleared');
+  const waits = awaitsStartup;
   return {
+    awaiting: sortByEobt(cleared.filter(waits), now),
     open: sortByEobt(rows.filter((r) => r.status !== 'cleared'), now),
-    cleared: sortByEobt(rows.filter((r) => r.status === 'cleared'), now),
+    cleared: sortByEobt(cleared.filter((r) => !waits(r)), now),
   };
 }
 

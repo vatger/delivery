@@ -13,11 +13,17 @@ export interface Flight {
   engineCount: number;
   /** J = jet, T = turboprop, P = piston */
   engineType: string;
+  /** vSID's RNAV check passed (shown in the UI) */
   rnav: boolean;
+  /** item 10a equipment as vSID derives it, and PBN from the remarks; without them only rnav counts */
+  equip?: string;
+  pbn?: string;
   /** filed route, may start with "SID/RWY" or "EDDF/RWY" tokens */
   route: string;
-  /** SID the pilot filed, if any (e.g. "MARUN7W") */
+  /** SID as ES has it (filed or assigned), e.g. "MARUN7W" */
   filedSid?: string;
+  /** max take-off mass in kg of the aircraft type (vSID's ICAO_Aircraft.json); unknown fails mtow rules */
+  mtow?: number;
   position?: LatLon;
 }
 

@@ -36,7 +36,26 @@ export interface FlightView {
   clearedAlt: number;
   rfl: number;
   cleared: boolean;
+  /** ES state (ST-UP, PUSH, TAXI, DEPA) or a Ground Radar plugin state (ONFREQ, DE-ICE, LINEUP); "" = none */
   groundState: string;
+  /** default for "start-up approved" with the clearance; missing once past start-up */
+  startup?: { approved: boolean; reason: string };
+  /** GRP stand from the aircraft position */
+  stand?: string;
+  /** apron frequency the flight is handed to, by its stand */
+  apron?: { name: string; frequency: string };
+  /** datalink clearance (Hoppie DCL) request and its progress */
+  dcl?: {
+    status: 'RCD' | 'SENT' | 'DONE' | 'FAIL' | 'VOICE' | 'TIMEOUT';
+    atis?: string;
+    stand?: string;
+    remarks?: string;
+    receivedAt: string;
+    /** the clearance as sent */
+    text?: string;
+    /** status RCD: the clearance with ES' current SID/runway, with and without start-up */
+    preview?: { startup: string; noStartup: string };
+  };
   /** "HHMM" UTC as filed */
   eobt?: string;
   /** times from the CDM plugin, "HHMM" UTC */
@@ -62,7 +81,7 @@ export interface StateMessage {
   airport: string;
   airportInfo: { elevation: number; transAlt: number; maxInitialClimb: number; runways: string[] };
   pluginConnected: boolean;
-  /** reason the plugin refuses writes (e.g. observer), null when writes are allowed */
+  /** reason writes are refused (observer, another controller works the airport …), null when this user may write */
   readOnly: string | null;
   settings: {
     depRwys: string[];
@@ -76,7 +95,13 @@ export interface StateMessage {
   /** loaded code providers ("ccams", "topsky") and whether new flights get a code automatically */
   squawk: { providers: string[]; auto: boolean };
   /** the best SID is written into ES automatically */
+  /** where the airport config comes from: the owner's vSID folder (live) or the stored server version */
+  config: { source: 'vsid' | 'server'; detail: string; problem: string | null };
   autoSid: boolean;
+  /** Hoppie DCL station run by the plugin; null before plugin 0.10 */
+  datalink: { station: string; enabled: boolean; status: string } | null;
+  /** GRP stands known (from the plugin), why none, and whether an apron config exists */
+  stands: { count: number; problem: string | null; aprons: boolean };
   flights: FlightView[];
   allSids: { sid: string; rwys: string[]; initial: number }[];
 }
@@ -85,8 +110,13 @@ export type UiRequest =
   | { type: 'assign'; callsign: string; sid: string; rwy: string; initial?: number }
   | { type: 'setSquawk'; callsign: string; squawk: string }
   | { type: 'setClearedAlt'; callsign: string; altitude: number }
-  | { type: 'setCleared'; callsign: string; cleared: boolean }
+  | { type: 'setCleared'; callsign: string; cleared: boolean; startup?: boolean }
   | { type: 'assignSquawk'; callsign: string }
+  | { type: 'sendDcl'; callsign: string; sid: string; rwy: string; startup: boolean; remarks?: string }
+  | { type: 'rejectDcl'; callsign: string }
+  /** runs the CDM plugin's own function; setTobt with tobt '' removes the TOBT */
+  | { type: 'startup'; callsign: string }
+  | { type: 'cdm'; callsign: string; action: 'readyTobt' | 'asrtRea' | 'setRea' | 'removeRea' | 'setTobt'; tobt?: string }
   | { type: 'settings'; lvp?: boolean; autoSquawk?: boolean; autoSid?: boolean; areas?: Record<string, boolean>; customRules?: Record<string, boolean> };
 
 export interface CmdResult {

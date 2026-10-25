@@ -1,6 +1,6 @@
 import { resolve } from 'path';
-import { loadAirportsFromFile } from '../config/airport-config.service';
-import { allSids, findSidBase, suggest } from './engine';
+import { loadAirports, loadAirportsFromFile } from '../config/airport-config.service';
+import { allSids, findSidWpt, suggest } from './engine';
 import { Flight, Situation } from './types';
 
 const eddf = loadAirportsFromFile(resolve(__dirname, '../../../docs/eddf.json')).get('EDDF')!;
@@ -17,6 +17,7 @@ const POS = {
 };
 
 const OPS25: Situation = { depRwys: ['25C', '18'], arrRwys: ['25R', '25L'], lvp: false, now: DAY };
+const ONLY25C: Situation = { depRwys: ['25C'], arrRwys: ['25R', '25L'], lvp: false, now: DAY };
 const OPS07: Situation = { depRwys: ['07C', '18'], arrRwys: ['07R', '07L'], lvp: false, now: DAY };
 
 const A320 = { acftType: 'A320', wtc: 'M', engineCount: 2, engineType: 'J', rnav: true };
@@ -34,11 +35,72 @@ function best(flight: Flight, s: Situation = OPS25): string | undefined {
   return b && `${b.variantId} @${b.rwy}`;
 }
 
+/** Small vSID-style airport for rules EDDF does not use. */
+const test = loadAirports({
+  EDDF: {
+    elevation: 364,
+    runways: '25C,25L,18',
+    transAlt: 5000,
+    maxInitialClimb: 7000,
+    sids: {
+      ALPHA: { A: { 1: { rwy: '25C', prio: 5 } }, B: { 1: { rwy: '25C', prio: 5 } }, C: { 1: { rwy: '25C', prio: 6 } } },
+      BRAVO: { A: { 1: { rwy: '25C', prio: 99 } } },
+      CHARLIE: { A: { 1: { rwy: '25C', prio: 10 } }, Z: { 1: { rwy: '25C', prio: 0, wtc: 'M' } } },
+      DELTA: { initial: 5000, climbvia: true, A: { 1: { rwy: '25C', prio: 1, mtow: 80000 }, 2: { rwy: '25C', prio: 2 } } },
+      ECHO: { A: { 1: { rwy: '25C', prio: 1, actDepRwy: { allow: { any: '18' } } }, 2: { rwy: '25C', prio: 2 } } },
+      NG81: { 1: { 1: { wpt: 'ZELTI', rwy: '25C', prio: 1 } } },
+      FOXTR: { A: { 1: { rwy: '25C', prio: 1, route: { allow: { 1: 'FOXTR,...,KILO' }, deny: { 1: 'FOXTR,LIMA' } } } } },
+      XRAY: { wpt: 'XXX', A: { 1: { rwy: '18', prio: 50 } } },
+      GOLF: { A: { 1: { rwy: '25C', prio: 1, equip: { 'NON-RNAV': true } } }, B: { 1: { rwy: '25C', prio: 2 } } },
+    },
+  },
+}).get('EDDF')!;
+
+describe('vSID fields', () => {
+  it('mtow: only aircraft up to the limit; unknown mass fails', () => {
+    const delta = (mtow?: number) => suggest(test, { ...fl('X', 'EDDM', 'DELTA Y1'), mtow }, OPS25).best?.variantId;
+    expect(delta(78000)).toBe('DELTA A 1');
+    expect(delta(351500)).toBe('DELTA A 2');
+    expect(delta(undefined)).toBe('DELTA A 2');
+  });
+
+  it('actDepRwy: needs one of the runways active for departure', () => {
+    expect(suggest(test, fl('X', 'EDDM', 'ECHO Y1'), OPS25).best?.variantId).toBe('ECHO A 1');
+    expect(suggest(test, fl('X', 'EDDM', 'ECHO Y1'), { ...OPS25, depRwys: ['25C'] }).best?.variantId).toBe('ECHO A 2');
+  });
+
+  it('wpt: a fixed-number SID found by its waypoint, "XXX" fits any route', () => {
+    const r = suggest(test, fl('X', 'ETNG', 'ZELTI Y1'), OPS25);
+    expect(r.best).toMatchObject({ sid: 'NG81', variantId: 'NG81 1 1' });
+    expect(r.candidates.map((c) => c.variantId)).toEqual(['NG81 1 1', 'XRAY A 1']);
+  });
+
+  it('route: "..." skips waypoints, otherwise the next one must follow; deny matches consecutively too', () => {
+    const foxtr = (route: string) => suggest(test, fl('X', 'EDDM', route), OPS25).rejected.find((x) => x.variantId === 'FOXTR A 1')?.reasons;
+    expect(foxtr('FOXTR DCT MIKE NOVEM KILO')).toBeUndefined();
+    expect(foxtr('FOXTR MIKE')).toEqual(['route.allow']);
+    expect(foxtr('FOXTR LIMA KILO')).toEqual(['route.deny']);
+  });
+
+  it('equip: NON-RNAV needs known equipment without G, R, I and no PBN; others the RNAV check', () => {
+    const golf = (equip: string, pbn = '') => suggest(test, { ...fl('X', 'EDDM', 'GOLF Y1'), equip, pbn, rnav: !(equip.length > 1 && !/[ABGRI]/.test(equip) && !pbn) }, ONLY25C).best?.variantId;
+    expect(golf('SDFHY')).toBe('GOLF A 1');
+    expect(golf('SDFGY')).toBe('GOLF B 1');
+    expect(golf('SDFHY', 'D1')).toBe('GOLF B 1');
+    expect(golf('')).toBe('GOLF B 1'); // unknown equipment: RNAV check passes, NON-RNAV fails
+  });
+
+  it('climbvia and initial inherit from the SID level', () => {
+    expect(suggest(test, fl('X', 'EDDM', 'DELTA Y1'), OPS25).best).toMatchObject({ initial: 5000, climbVia: true });
+    expect(suggest(test, fl('X', 'EDDM', 'ALPHA Y1'), OPS25).best).toMatchObject({ initial: 7000, climbVia: false });
+  });
+});
+
 describe('SID base from route', () => {
   it('takes the first configured SID point', () => {
-    expect(findSidBase(eddf, fl('X', 'EDDM', 'CINDY Z74 HAREM'))).toBe('CINDY');
-    expect(findSidBase(eddf, fl('X', 'EDDM', 'EDDF/25C CINDY8S/18 CINDY Z74'))).toBe('CINDY');
-    expect(findSidBase(eddf, fl('X', 'EDDM', 'DCT HAREM'))).toBeUndefined();
+    expect(findSidWpt(eddf, fl('X', 'EDDM', 'CINDY Z74 HAREM'))).toBe('CINDY');
+    expect(findSidWpt(eddf, fl('X', 'EDDM', 'EDDF/25C CINDY8S/18 CINDY Z74'))).toBe('CINDY');
+    expect(findSidWpt(eddf, fl('X', 'EDDM', 'DCT HAREM'))).toBeUndefined();
   });
 });
 
@@ -92,10 +154,17 @@ describe('prio and area', () => {
     expect(r.candidates.map((c) => c.variantId)).toEqual(['CINDY F 2', 'CINDY S 1', 'CINDY F 1', 'CINDY L 1']);
   });
 
-  it('equal prio keeps config order', () => {
-    const nonRnav = fl('X', 'EDDM', 'MARUN Y150', { ...A320, rnav: false });
-    const r = suggest(eddf, nonRnav, { ...OPS25, depRwys: ['25C', '18'] });
-    expect(r.candidates.filter((c) => c.equipOk).map((c) => c.variantId)).toEqual(['FKS B 1', 'FKS Q 1']);
+  it('equal prio: the later variant in the config wins (as in vSID)', () => {
+    const r = suggest(test, fl('X', 'EDDM', 'ALPHA Y1'), { ...OPS25, depRwys: ['25C'] });
+    expect(r.candidates.map((c) => c.variantId)).toEqual(['ALPHA B 1', 'ALPHA A 1', 'ALPHA C 1']);
+    expect(r.best?.variantId).toBe('ALPHA B 1');
+  });
+
+  it('prio 99 is offered, never suggested; a matching prio 0 means no automatic SID', () => {
+    expect(suggest(test, fl('X', 'EDDM', 'BRAVO Y1'), ONLY25C).best).toBeUndefined();
+    expect(suggest(test, fl('X', 'EDDM', 'BRAVO Y1'), ONLY25C).candidates.map((c) => c.variantId)).toEqual(['BRAVO A 1']);
+    expect(suggest(test, fl('X', 'EDDM', 'CHARLIE Y1'), ONLY25C).best).toBeUndefined();
+    expect(suggest(test, fl('X', 'EDDM', 'CHARLIE Y1', B77W), ONLY25C).best?.variantId).toBe('CHARLIE A 1');
   });
 });
 
@@ -155,16 +224,14 @@ describe('aircraft conditions', () => {
     expect(r.rejected.find((x) => x.variantId === 'OBOKA G 1')?.reasons).toEqual(['acftType']);
   });
 
-  it('equip: non-RNAV aircraft get FKS suggested, RNAV SIDs still offered behind it', () => {
+  it('equip: non-RNAV aircraft get no automatic SID (vSID shows EQUIP), RNAV SIDs offered; FKS is prio 99, manual only', () => {
     const r = suggest(eddf, fl('X', 'EKCH', 'MARUN Y150', { ...A320, rnav: false }), OPS25);
-    expect(r.best?.variantId).toBe('FKS B 1');
+    expect(r.best).toBeUndefined();
     expect(r.candidates.map((c) => `${c.variantId} ${c.equipOk}`)).toEqual([
-      'FKS B 1 true',
-      'FKS Q 1 true',
       'MARUN M 1 false',
       'MARUN S 1 false',
+      'MARUN T 1 false', // same prio as G, later in the config
       'MARUN G 1 false',
-      'MARUN T 1 false',
     ]);
   });
 
@@ -172,7 +239,6 @@ describe('aircraft conditions', () => {
     // DEFRA from the ES scenario: C172/L-VGD/C, route "VFR", dest ZZZZ
     const defra = { ...fl('DEFRA', 'ZZZZ', 'VFR', { acftType: 'C172', wtc: 'L', engineCount: 1, engineType: 'P', rnav: false }), vfr: true };
     expect(suggest(eddf, defra, OPS25)).toEqual({ candidates: [], rejected: [] });
-    expect(best({ ...defra, vfr: false })).toBe('FKS B 1 @18'); // what it got before plan types were known
   });
 
   it('equip: RNAV aircraft never get FKS', () => {
@@ -211,7 +277,7 @@ describe('route and filing', () => {
 
   it('pilotfiled: filed W variant beats M', () => {
     expect(best({ ...fl('X', 'EKCH', 'MARUN Y150'), filedSid: 'MARUN7W' })).toBe('MARUN W 1 @25C');
-    expect(best(fl('X', 'EKCH', 'MARUN7W/25C MARUN Y150'))).toBe('MARUN W 1 @25C');
+    expect(best(fl('X', 'EKCH', 'MARUN7W/25C MARUN Y150'))).toBe('MARUN M 1 @25C'); // only ES' SID field counts
     expect(best({ ...fl('X', 'EKCH', 'MARUN Y150'), filedSid: 'MARUN7M' })).toBe('MARUN M 1 @25C');
   });
 });

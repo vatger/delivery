@@ -1,4 +1,6 @@
 import { Injectable } from '@nestjs/common';
+import { Subject } from 'rxjs';
+import { Airport } from '../config/airport';
 import { AirportConfigService } from '../config/airport-config.service';
 import { allSids, suggest } from './engine';
 import { Flight, Situation, Suggestion } from './types';
@@ -9,8 +11,33 @@ export type AirportSettings = Omit<Situation, 'now'>;
 @Injectable()
 export class RulesService {
   private readonly settings = new Map<string, AirportSettings>();
+  /** emits the ICAO code when another config version became active */
+  readonly changes = new Subject<string>();
 
-  constructor(private readonly config: AirportConfigService) {}
+  constructor(private readonly config: AirportConfigService) {
+    config.changes.subscribe((icao) => {
+      this.dropUnknownToggles(icao);
+      this.changes.next(icao);
+    });
+  }
+
+  /** A new config version may rename or drop areas and custom rules; overrides for those are forgotten. */
+  private dropUnknownToggles(icao: string) {
+    const s = this.settings.get(icao);
+    if (!s) return;
+    const airport = this.config.get(icao);
+    const keep = (o: Record<string, boolean> | undefined, known: object) => o && Object.fromEntries(Object.entries(o).filter(([k]) => k in known));
+    this.settings.set(icao, { ...s, areas: keep(s.areas, airport.areas), customRules: keep(s.customRules, airport.customRules) });
+  }
+
+  /** The owner's vSID config while their plugin is connected; undefined returns to the stored versions. */
+  useLiveConfig(icao: string, live?: { airport: Airport; source: string }) {
+    this.config.setLive(icao, live);
+  }
+
+  configSource(icao: string) {
+    return this.config.source(icao);
+  }
 
   getSettings(icao: string): AirportSettings {
     return this.settings.get(icao) ?? { depRwys: [], arrRwys: [], lvp: false };

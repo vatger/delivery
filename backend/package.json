@@ -7,6 +7,7 @@
     "build": "nest build",
     "start": "nest start",
     "start:dev": "nest start --watch",
+    "start:local": "nest build && node --env-file=.env dist/main.js",
     "test": "jest",
     "test:watch": "jest --watch"
   },
@@ -37,6 +38,7 @@
   "devDependencies": {
     "@nestjs/cli": "^11.0.24",
     "@nestjs/testing": "^11.2.8",
+    "@types/express": "^5.0.6",
     "@types/jest": "^29.5.14",
     "@types/node": "^20.19.43",
     "@types/ws": "^8.18.2",

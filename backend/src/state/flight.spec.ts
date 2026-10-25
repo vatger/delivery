@@ -1,5 +1,20 @@
 import { PluginFlight } from '../gateway/protocol';
-import { buildRoute, deriveRnav, parseCdm, toEngineFlight } from './flight';
+import { buildRoute, equipment, minutesUntil, rnavCapable, parseCdm, startupDefault, toEngineFlight } from './flight';
+
+describe('startupDefault', () => {
+  const now = new Date('2026-10-25T23:58:00Z');
+
+  it('approves without TSAT and inside the TSAT window', () => {
+    expect(startupDefault(undefined, now).approved).toBe(true);
+    expect(startupDefault({ tsat: '0003' }, now).approved).toBe(true); // 5 min, across midnight
+    expect(startupDefault({ tsat: '2340' }, now).approved).toBe(true); // overdue
+  });
+
+  it('holds start-up while the TSAT is further away', () => {
+    expect(startupDefault({ tsat: '0004' }, now)).toEqual({ approved: false, reason: 'TSAT 0004 in 6 min' });
+    expect(minutesUntil('2350', now)).toBe(-8);
+  });
+});
 
 describe('parseCdm', () => {
   it('reads the CDM plugin annotation ASRT/TSAC/TOBT/TSAT/TTOT/deIce/ecfmpId/manualCtot/CTOC/setBy', () => {
@@ -37,21 +52,26 @@ describe('toEngineFlight', () => {
   });
 });
 
-describe('deriveRnav', () => {
-  it('uses the PBN letter of ICAO equipment', () => {
-    expect(deriveRnav('?', 'A320/M-SDE2E3FGHIJ1RWXY/LB1')).toBe(true);
-    expect(deriveRnav('?', 'C172/L-SDFGY/S')).toBe(false);
+describe('equipment and RNAV (as vSID)', () => {
+  const acft = (acftType: string, capabilities: string, acftInfo: string) => ({ acftType, capabilities, acftInfo });
+
+  it('reads item 10a of ICAO plans; any of A, B, G, R, I counts as RNAV', () => {
+    expect(equipment(acft('A320', '?', 'A320/M-SDE2E3FGHIJ1RWXY/LB1'))).toBe('SDE2E3FGHIJ1RWXY');
+    expect(rnavCapable(equipment(acft('C172', '?', 'C172/L-SDFGY/S')), '')).toBe(true); // G
+    expect(rnavCapable('SDFHY', '')).toBe(false);
+    expect(rnavCapable('SDFHY', 'D1')).toBe(true); // PBN in the remarks
   });
 
-  it('falls back to the FAA capability letter', () => {
-    expect(deriveRnav('L', 'B738')).toBe(false);
-    expect(deriveRnav('G', 'B738')).toBe(true);
-    expect(deriveRnav('A', 'H/B744/A')).toBe(false);
+  it('falls back to the FAA capability letter, unknown letters count as fully equipped', () => {
+    expect(equipment(acft('B744', 'A', 'H/B744/A'))).toBe('SDF');
+    expect(rnavCapable(equipment(acft('B744', 'A', 'H/B744/A')), '')).toBe(false);
+    expect(equipment(acft('B738', 'L', 'B738'))).toBe('SDE2E3FGIJ1RWY');
+    expect(equipment(acft('B738', 'Q', 'B738'))).toBe('SDE2E3FGIJ1RWY');
   });
 
-  it('treats unknown as RNAV', () => {
-    expect(deriveRnav('?', '')).toBe(true);
-    expect(deriveRnav('', 'A320')).toBe(true);
+  it('types on the RNAV list are RNAV whatever they file; unknown equipment passes the RNAV check', () => {
+    expect(equipment(acft('B738', 'A', 'B738/M-SDFHY/S'), new Set(['B738']))).toBe('SDE2E3FGIJ1RWY');
+    expect(rnavCapable(equipment(acft('A320', '?', '')), '')).toBe(true);
   });
 });
 

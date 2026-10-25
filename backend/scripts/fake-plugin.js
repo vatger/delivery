@@ -1,6 +1,10 @@
 // Stands in for EuroScope + DeliveryPlugin: replays the EDDF scenario of 2026-10-24 and executes commands on it.
-// node scripts/fake-plugin.js [port]
+// node scripts/fake-plugin.js [port]   TOKEN=<plugin token> (default dev-1000001, accepted with DEV_LOGIN=1), CALLSIGN=EDDF_DEL
+// VSID_DIR=<vSID airport config folder> [VSID_AIRCRAFT=<ICAO_Aircraft.json>] sends them like plugin 0.13
+// GRP_STANDS=<GRpluginStands.txt> sends the EDDF stands like plugin 0.14 and parks every flight on one of them
 const WebSocket = require('ws');
+const fs = require('fs');
+const path = require('path');
 const eddf = require('../../docs/eddf.json').EDDF;
 
 const port = process.argv[2] || process.env.PORT || 8080;
@@ -73,7 +77,27 @@ const runways = { dep: ['25C', '18'], arr: ['25R', '25L'] };
 // READONLY=1 plays an observer connection: the plugin refuses every command.
 const readOnly = process.env.READONLY === '1';
 const readOnlyReason = readOnly ? 'read-only: not connected as controller (observer)' : '';
-const snapshot = () => JSON.stringify({ type: 'snapshot', airport: 'EDDF', runways, readOnly, readOnlyReason, flights });
+const datalink = { station: 'EDDF', enabled: true, status: 'online' };
+const snapshot = () =>
+  JSON.stringify({ type: 'snapshot', airport: 'EDDF', runways, readOnly, readOnlyReason, frequency: '121.900', datalink, flights });
+
+// Fake Hoppie pilots: DCL requests a few seconds after connecting (classic and ARINC format);
+// a CPDLC clearance is answered with WILCO, a telex clearance with CDA (except UAL961: UNABLE).
+const DCL_REQUESTS = [
+  ['KAL530', 'REQUEST PREDEP CLEARANCE KAL530 B748 TO RKSI AT EDDF STAND F232 ATIS K'],
+  ['DLH4HK', 'RCD 000\r\nDLH4HK-EDDF-GATE A26-EKCH\r\nATIS K\r\n-TYP/A320\r\n-RMK/READY IN 5'],
+  ['UAL961', 'REQUEST PREDEP CLEARANCE UAL961 B78X TO KEWR AT EDDF STAND V159 ATIS K'],
+];
+const hoppie = (from, type, packet) => JSON.stringify({ type: 'hoppie', raw: `ok {${from} ${type} {${packet}}}` });
+function pilotAnswer(ws, cmd) {
+  const cld = cmd.value.includes('CLD ');
+  if (!cld) return;
+  const cpdlc = /^\/data2\/(\d+)\//.exec(cmd.value);
+  const answer = cpdlc
+    ? hoppie(cmd.callsign, 'cpdlc', `/data2/90/${cpdlc[1]}/N/${cmd.callsign === 'UAL961' ? 'UNABLE' : 'WILCO'}`)
+    : hoppie(cmd.callsign, 'telex', `CDA${cmd.value.slice(3).split('\r\n')[0]}`);
+  setTimeout(() => ws.readyState === WebSocket.OPEN && ws.send(answer), 3000);
+}
 
 let code = 0o2501;
 function nextCode() {
@@ -96,24 +120,67 @@ function execute(cmd) {
     case 'setSquawk': fp.squawk = cmd.value; return;
     case 'setClearedAlt': fp.clearedAlt = Number(cmd.value); return;
     case 'setCleared': fp.cleared = cmd.value !== '0'; return;
+    case 'hoppieSend': return; // answered by pilotAnswer
+    case 'setGroundState': fp.groundState = { STUP: 'ST-UP', NSTS: '' }[cmd.value] ?? cmd.value; return;
     case 'assignSquawk': fp.squawk = cmd.value === 'vfr' ? '7000' : nextCode(); return; // pretends to be CCAMS
+    case 'cdm': return; // the CDM plugin gives no feedback either
     default: return `unknown action ${cmd.action}`;
   }
 }
 
+// The plugin sends file bytes with each non-ASCII byte escaped on its own, i.e. as latin1 text.
+const asPluginText = (file) => fs.readFileSync(file).toString('latin1');
+function vsidMessage(dir, aircraft) {
+  const files = fs.readdirSync(dir).filter((f) => f.endsWith('.json')).map((name) => ({ name, content: asPluginText(path.join(dir, name)) }));
+  const rnavList = aircraft && path.join(path.dirname(aircraft), 'RNAV_List.json');
+  return { type: 'vsid', path: dir, files, aircraft: aircraft ? asPluginText(aircraft) : '', rnavList: rnavList && fs.existsSync(rnavList) ? asPluginText(rnavList) : '', error: '' };
+}
+
+// "N050.02.56.972" -> degrees
+const coord = (c) => {
+  const [, h, d, m, sec, ms] = /^([NSEW])(\d{3})\.(\d{2})\.(\d{2})\.(\d{3})$/.exec(c);
+  const v = +d + +m / 60 + (+sec + +ms / 1000) / 3600;
+  return h === 'S' || h === 'W' ? -v : v;
+};
+// like plugin 0.14: the EDDF STAND lines plus the COORD lines of polygon stands
+const standLines = [];
+const standPositions = []; // centre of each stand, to park the flights on
+let own = false;
+for (const line of process.env.GRP_STANDS ? fs.readFileSync(process.env.GRP_STANDS, 'latin1').split(/\r?\n/) : []) {
+  const p = line.split(':');
+  if (p[0] === 'STAND') {
+    own = p[1] === 'EDDF';
+    if (!own) continue;
+    standLines.push(line);
+    standPositions.push(p.length >= 6 ? { lat: coord(p[3]), lon: coord(p[4]) } : { coords: [] });
+  } else if (own && p[0] === 'COORD') {
+    standLines.push(line);
+    standPositions[standPositions.length - 1].coords?.push({ lat: coord(p[1]), lon: coord(p[2]) });
+  }
+}
+const centre = (s) => (s.coords ? { lat: s.coords.reduce((a, c) => a + c.lat, 0) / s.coords.length, lon: s.coords.reduce((a, c) => a + c.lon, 0) / s.coords.length } : s);
+// every 7th stand, so the flights spread over the aprons
+flights.forEach((fl, i) => {
+  if (standPositions.length) fl.position = centre(standPositions[(i * 7) % standPositions.length]);
+});
+
 function connect() {
-  const ws = new WebSocket(`ws://localhost:${port}/plugin`);
+  const ws = new WebSocket(`ws://localhost:${port}/plugin`, { headers: { Authorization: `Bearer ${process.env.TOKEN ?? 'dev-1000001'}` } });
   let timer;
   ws.on('open', () => {
     console.log('connected');
-    ws.send(JSON.stringify({ type: 'hello', airport: 'EDDF', version: 'fake', squawkProviders: ['ccams'] }));
+    ws.send(JSON.stringify({ type: 'hello', airport: 'EDDF', version: 'fake', squawkProviders: ['ccams'], callsign: process.env.CALLSIGN ?? 'EDDF_DEL' }));
+    if (process.env.VSID_DIR) ws.send(JSON.stringify(vsidMessage(process.env.VSID_DIR, process.env.VSID_AIRCRAFT)));
+    if (standLines.length) ws.send(JSON.stringify({ type: 'stands', path: process.env.GRP_STANDS, content: standLines.join('\n'), error: '' }));
     ws.send(JSON.stringify({ type: 'sids', airport: 'EDDF', sids }));
     ws.send(snapshot());
     timer = setInterval(() => ws.send(snapshot()), 5000);
+    DCL_REQUESTS.forEach(([cs, packet], i) => setTimeout(() => ws.readyState === WebSocket.OPEN && ws.send(hoppie(cs, 'telex', packet)), 4000 + i * 1500));
   });
   ws.on('message', (m) => {
     const cmd = JSON.parse(m.toString());
     const error = execute(cmd);
+    if (!error && cmd.action === 'hoppieSend') pilotAnswer(ws, cmd);
     console.log(cmd.callsign, cmd.action, cmd.value, error ? `-> ${error}` : '-> ok');
     ws.send(JSON.stringify({ type: 'result', id: cmd.id, ok: !error, ...(error && { error }) }));
     setTimeout(() => ws.send(snapshot()), 300); // ES reflects changes a moment later

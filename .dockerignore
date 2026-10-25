@@ -1,0 +1,9 @@
+**/node_modules
+**/dist
+**/dist-test
+**/.env
+backend/data
+plugin
+devserver
+.git
+.claude

@@ -34,12 +34,15 @@ export const pluginFlightSchema = z.object({
   clearedAlt: z.number(),
   rfl: z.number(),
   cleared: z.boolean(),
+  /** ES state (ST-UP, PUSH, TAXI, DEPA, TXIN, PARK) or a Ground Radar plugin state (ONFREQ, DE-ICE, LINEUP, plugin 0.9); "" = none */
   groundState: z.string(),
   /** pilot's EOBT as filed, normally "HHMM" UTC; missing before plugin 0.4 */
   eobt: z.string().optional(),
   /** raw flight strip annotation 0 as written by the CDM plugin; missing before plugin 0.6 */
   cdm: z.string().optional(),
   position: position.optional(),
+  /** PBN codes from the remarks ("PBN/A1B1C1D1" -> "A1B1C1D1"), "" if none; missing before plugin 0.13 */
+  pbn: z.string().optional(),
 });
 
 export const pluginMessageSchema = z.discriminatedUnion('type', [
@@ -49,6 +52,8 @@ export const pluginMessageSchema = z.discriminatedUnion('type', [
     version: z.string(),
     /** loaded plugins that can assign squawks ("ccams", "topsky"); missing before plugin 0.5 */
     squawkProviders: z.array(z.string()).default([]),
+    /** controller's ES callsign, e.g. "EDDF_DEL", checked against the VATSIM feed; missing before plugin 0.12 */
+    callsign: z.string().optional(),
   }),
   z.object({
     type: z.literal('sids'),
@@ -62,16 +67,48 @@ export const pluginMessageSchema = z.discriminatedUnion('type', [
     /** plugin refuses writes (observer, playback or ".delivery readonly on"); missing before plugin 0.7 */
     readOnly: z.boolean().optional(),
     readOnlyReason: z.string().optional(),
+    /** controller's primary frequency, e.g. "121.900"; "" when none (plugin 0.10) */
+    frequency: z.string().optional(),
+    /** Hoppie DCL station as run by the plugin (plugin 0.10) */
+    datalink: z.object({ station: z.string(), enabled: z.boolean(), status: z.string() }).optional(),
     flights: z.array(pluginFlightSchema),
   }),
   z.object({ type: z.literal('result'), id: z.string(), ok: z.boolean(), error: z.string().optional() }),
+  /** raw answer of a Hoppie poll that contained messages (plugin 0.10) */
+  z.object({ type: z.literal('hoppie'), raw: z.string() }),
+  /**
+   * The controller's local vSID airport configs (plugin 0.13), sent after hello. File contents are the raw bytes
+   * with every non-ASCII byte escaped as \u00XX (JStr), so they decode via latin1 -> utf8. aircraft is vSID's
+   * ICAO_Aircraft.json (MTOW per type), "" if not found.
+   */
+  /**
+   * The STAND lines for this airport from GRP's GRpluginStands.txt (plugin 0.14), sent after hello; content "" and
+   * error set when the file was not found.
+   */
+  z.object({ type: z.literal('stands'), path: z.string(), content: z.string(), error: z.string().default('') }),
+  z.object({
+    type: z.literal('vsid'),
+    path: z.string(),
+    files: z.array(z.object({ name: z.string(), content: z.string() })),
+    aircraft: z.string().default(''),
+    /** vSID's RNAV_List.json, "" if not found */
+    rnavList: z.string().default(''),
+    /** why no folder was found, "" when path is set */
+    error: z.string().default(''),
+  }),
 ]);
 
 export type PluginFlight = z.infer<typeof pluginFlightSchema>;
 export type PluginMessage = z.infer<typeof pluginMessageSchema>;
 
-/** setCleared: value "1" sets, "0" revokes. assignSquawk: value "ifr" / "vfr", done by CCAMS or TopSky. */
-export type PluginAction = 'setRoute' | 'setSquawk' | 'setClearedAlt' | 'setCleared' | 'assignSquawk';
+/**
+ * setCleared: value "1" sets, "0" revokes. assignSquawk: value "ifr" / "vfr", done by CCAMS or TopSky.
+ * setGroundState: value is a Ground Radar plugin broadcast code, e.g. "ST-UP" (plugin 0.9).
+ * hoppieSend: value is the Hoppie packet for callsign, msgType "telex" or "cpdlc" (plugin 0.10).
+ * cdm: value is a CDM plugin function, "setTobt:HHMM" with the time (plugin 0.11). The CDM plugin gives no
+ * feedback; "ok" means the function was started, not that CDM accepted it.
+ */
+export type PluginAction = 'setRoute' | 'setSquawk' | 'setClearedAlt' | 'setCleared' | 'assignSquawk' | 'setGroundState' | 'hoppieSend' | 'cdm';
 
 /** Kept flat with a string value so the plugin can parse it without a JSON library. */
 export interface PluginCommand {
@@ -80,6 +117,7 @@ export interface PluginCommand {
   action: PluginAction;
   callsign: string;
   value: string;
+  msgType?: 'telex' | 'cpdlc';
 }
 
 export const uiMessageSchema = z.discriminatedUnion('type', [
@@ -92,9 +130,30 @@ export const uiMessageSchema = z.discriminatedUnion('type', [
   }),
   z.object({ type: z.literal('setSquawk'), callsign: z.string(), squawk: z.string().regex(/^[0-7]{4}$/) }),
   z.object({ type: z.literal('setClearedAlt'), callsign: z.string(), altitude: z.number().int().positive() }),
-  z.object({ type: z.literal('setCleared'), callsign: z.string(), cleared: z.boolean().default(true) }),
+  /** startup: with the clearance, also approve start-up (ground state ST-UP) */
+  z.object({ type: z.literal('setCleared'), callsign: z.string(), cleared: z.boolean().default(true), startup: z.boolean().optional() }),
+  /** start-up approved (ground state ST-UP) for a flight that already has its clearance */
+  z.object({ type: z.literal('startup'), callsign: z.string() }),
   /** new code from CCAMS / TopSky */
   z.object({ type: z.literal('assignSquawk'), callsign: z.string() }),
+  /** answers a DCL request; sid/rwy as just assigned, ES may not report them yet */
+  z.object({
+    type: z.literal('sendDcl'),
+    callsign: z.string(),
+    sid: z.string(),
+    rwy: z.string(),
+    startup: z.boolean(),
+    remarks: z.string().max(100).optional(),
+  }),
+  /** DCL request answered with "revert to voice" */
+  z.object({ type: z.literal('rejectDcl'), callsign: z.string() }),
+  /** CDM plugin functions; readyTobt = "TOBT now", setTobt with an empty tobt removes it */
+  z.object({
+    type: z.literal('cdm'),
+    callsign: z.string(),
+    action: z.enum(['readyTobt', 'asrtRea', 'setRea', 'removeRea', 'setTobt']),
+    tobt: z.string().regex(/^(([01]\d|2[0-3])[0-5]\d)?$/).optional(),
+  }),
   z.object({
     type: z.literal('settings'),
     lvp: z.boolean().optional(),

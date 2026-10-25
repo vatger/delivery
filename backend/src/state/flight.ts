@@ -1,22 +1,45 @@
 import { PluginFlight } from '../gateway/protocol';
 import { Flight } from '../rules/types';
 
-// FAA capability letters that mean RNAV (see GetCapibilities in EuroScopePlugIn.h).
-const RNAV_CAPABILITIES = new Set(['Y', 'C', 'I', 'E', 'F', 'G', 'R', 'W', 'Q']);
+// vSID's FAA capability -> ICAO equipment table (fplnManager getEquip); unknown letters count as L.
+const FAA_TO_ICAO: Record<string, string> = {
+  D: 'SDF', B: 'SDF', A: 'SDF',
+  M: 'DFILTUV', N: 'DFILTUV', P: 'DFILTUV',
+  Y: 'SDFIRY', C: 'SDFIRY', I: 'SDFIRY',
+  V: 'SDFGRY', S: 'SDFGRY', G: 'SDFGRY',
+  W: 'SDFWY',
+  Z: 'SDE2E3FIJ1RWY',
+  L: 'SDE2E3FGIJ1RWY',
+};
+const FULL_EQUIPMENT = FAA_TO_ICAO.L;
 
-/**
- * RNAV capability from ES data. ICAO plans ("A320/M-SDE2E3FGHIJ1RWXY/LB1") are decided by the PBN
- * letter R in item 10a; otherwise the FAA capability letter. Unknown counts as RNAV, as nearly all
- * VATSIM traffic is, so missing data never forces the non-RNAV SID.
- */
-export function deriveRnav(capabilities: string, acftInfo: string): boolean {
-  const icao = /^[A-Z0-9]{2,4}\/[LMHJ]-([A-Z0-9]+)\//.exec(acftInfo.toUpperCase());
-  if (icao) return icao[1].includes('R');
-  if (capabilities && capabilities !== '?') return RNAV_CAPABILITIES.has(capabilities.toUpperCase());
-  return true;
+/** Aircraft data from the owner's vSID folder: MTOW (ICAO_Aircraft.json) and RNAV types (RNAV_List.json). */
+export interface AircraftData {
+  mtow?: Map<string, number>;
+  rnavTypes?: Set<string>;
 }
 
-export function toEngineFlight(f: PluginFlight): Flight {
+/**
+ * Item 10a equipment as vSID sees it: types on vSID's RNAV list count as fully equipped; otherwise the ICAO
+ * equipment ("A320/M-SDE2E3FGHIJ1RWXY/LB1" -> "SDE2E3FGHIJ1RWXY"), else the FAA capability letter mapped; "" unknown.
+ */
+export function equipment(f: Pick<PluginFlight, 'acftType' | 'capabilities' | 'acftInfo'>, rnavTypes?: Set<string>): string {
+  if (rnavTypes?.has(f.acftType.toUpperCase())) return FULL_EQUIPMENT;
+  const parts = f.acftInfo.toUpperCase().split('-');
+  if (parts.length >= 2) return parts[1].split('/')[0];
+  const cap = f.capabilities.trim().toUpperCase();
+  return cap && cap !== '?' ? (FAA_TO_ICAO[cap] ?? FULL_EQUIPMENT) : '';
+}
+
+/** vSID's RNAV check: fails only for known equipment without A, B, G, R or I and no PBN. */
+export function rnavCapable(equip: string, pbn: string): boolean {
+  return !(equip.length > 1 && !/[ABGRI]/.test(equip) && !pbn);
+}
+
+/** aircraft: MTOW and RNAV types from the plugin's vSID folder; without them mtow rules never match. */
+export function toEngineFlight(f: PluginFlight, aircraft: AircraftData = {}): Flight {
+  const equip = equipment(f, aircraft.rnavTypes);
+  const pbn = f.pbn ?? '';
   return {
     callsign: f.callsign,
     vfr: f.planType?.toUpperCase() === 'V',
@@ -25,8 +48,12 @@ export function toEngineFlight(f: PluginFlight): Flight {
     wtc: f.wtc,
     engineCount: f.engineCount,
     engineType: f.engineType,
-    rnav: deriveRnav(f.capabilities, f.acftInfo),
+    rnav: rnavCapable(equip, pbn),
+    equip,
+    pbn,
     route: f.route,
+    filedSid: f.sid || undefined,
+    mtow: aircraft.mtow?.get(f.acftType.toUpperCase()),
     position: f.position,
   };
 }
@@ -76,7 +103,34 @@ export function parseCdm(annotation: string | undefined): CdmTimes | undefined {
   return Object.keys(defined).length ? defined : undefined;
 }
 
-const SID_TOKEN = /^[A-Z]{2,5}\d[A-Z]$/;
+/** Minutes from now until "HHMM" UTC, wrapped to ±12 h so times past midnight work both ways. */
+export function minutesUntil(hhmm: string, now: Date): number {
+  const t = Number(hhmm.slice(0, 2)) * 60 + Number(hhmm.slice(2, 4));
+  const diff = t - (now.getUTCHours() * 60 + now.getUTCMinutes());
+  return ((diff + 720 + 1440) % 1440) - 720;
+}
+
+/** A TSAT this close (or already past) allows start-up with the clearance. */
+const STARTUP_TSAT_WINDOW_MIN = 5;
+
+/**
+ * Whether the clearance comes with start-up approved by default; the controller can always switch it.
+ * shortcut: only the TSAT window counts so far; stand, de-icing, traffic and CTOT rules are still to be defined.
+ */
+export function startupDefault(cdm: CdmTimes | undefined, now: Date): { approved: boolean; reason: string } {
+  if (!cdm?.tsat) return { approved: true, reason: 'no TSAT' };
+  const inMin = minutesUntil(cdm.tsat, now);
+  if (inMin <= STARTUP_TSAT_WINDOW_MIN) return { approved: true, reason: `TSAT ${cdm.tsat}` };
+  return { approved: false, reason: `TSAT ${cdm.tsat} in ${inMin} min` };
+}
+
+/** Ground states from which start-up still makes sense; later ones (PUSH, TAXI, ...) are never set back. */
+export function canStartUp(groundState: string): boolean {
+  return ['', 'ONFREQ', 'DE-ICE'].includes(groundState);
+}
+
+// "CINDY8S", or a military SID with fixed number and no letter like "NG81"
+const SID_TOKEN = /^(?:[A-Z]{2,5}\d[A-Z]|[A-Z]{2}\d{2,4})$/;
 const RWY = /^\d{2}[LCR]?$/;
 
 /** "SID/RWY" if the route starts with an explicitly assigned departure, e.g. "CINDY8S/18". */

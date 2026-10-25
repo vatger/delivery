@@ -2,23 +2,46 @@ import { Logger } from '@nestjs/common';
 import { OnGatewayConnection, WebSocketGateway } from '@nestjs/websockets';
 import { IncomingMessage } from 'http';
 import { WebSocket } from 'ws';
+import { DEV_LOGIN } from '../auth/auth.controller';
+import { TokenStore } from '../auth/token-store';
 import { AirportStateService, PluginLink } from '../state/airport-state.service';
 import { pluginMessageSchema } from './protocol';
 
+/** Close codes the plugin logs: bad token, airport worked by someone else. */
+export const CLOSE_UNAUTHORIZED = 4401;
+export const CLOSE_TAKEN = 4409;
+
 /**
  * ES plugin connection. The plugin opens it outbound, so nothing is listening on the controller's PC.
+ * It authenticates with the controller's plugin token ("Authorization: Bearer …"), which ties it to a CID.
  * Raw frames instead of @SubscribeMessage: the plugin speaks {type: ...}, not Nest's {event, data}.
  */
 @WebSocketGateway({ path: '/plugin' })
 export class PluginGateway implements OnGatewayConnection {
   private readonly log = new Logger(PluginGateway.name);
 
-  constructor(private readonly state: AirportStateService) {}
+  constructor(
+    private readonly state: AirportStateService,
+    private readonly tokens: TokenStore,
+  ) {}
+
+  private cidOf(req: IncomingMessage): string | undefined {
+    const token = /^Bearer (\S+)$/.exec(req.headers.authorization ?? '')?.[1];
+    if (!token) return undefined;
+    if (DEV_LOGIN && /^dev-\d+$/.test(token)) return token.slice(4);
+    return this.tokens.cidFor(token);
+  }
 
   handleConnection(ws: WebSocket, req: IncomingMessage) {
-    this.log.log(`plugin connected from ${req.socket.remoteAddress}`);
+    const cid = this.cidOf(req);
+    if (!cid) {
+      this.log.warn(`plugin from ${req.socket.remoteAddress} refused: missing or unknown token`);
+      ws.close(CLOSE_UNAUTHORIZED, 'invalid plugin token');
+      return;
+    }
+    this.log.log(`plugin of CID ${cid} connected from ${req.socket.remoteAddress}`);
     let airport: string | undefined;
-    const link: PluginLink = { send: (cmd) => ws.send(JSON.stringify(cmd)) };
+    const link: PluginLink = { send: (cmd) => ws.send(JSON.stringify(cmd)), close: (reason) => ws.close(CLOSE_TAKEN, reason) };
 
     ws.on('message', (data) => {
       let parsed;
@@ -34,9 +57,15 @@ export class PluginGateway implements OnGatewayConnection {
       }
       const msg = parsed.data;
       if (msg.type === 'hello') {
-        airport = msg.airport.toUpperCase();
-        this.log.log(`plugin ${msg.version} serves ${airport}`);
-        this.state.pluginConnected(airport, link);
+        const icao = msg.airport.toUpperCase();
+        const refused = this.state.pluginConnected(icao, link, { cid, callsign: msg.callsign?.toUpperCase() });
+        if (refused) {
+          this.log.warn(`plugin of CID ${cid} (${msg.callsign ?? '?'}) refused: ${refused}`);
+          ws.close(CLOSE_TAKEN, refused.slice(0, 120));
+          return;
+        }
+        airport = icao;
+        this.log.log(`plugin ${msg.version} of CID ${cid} (${msg.callsign ?? '?'}) serves ${airport}`);
       }
       if (!airport) {
         this.log.warn(`plugin sent ${msg.type} before hello`);
