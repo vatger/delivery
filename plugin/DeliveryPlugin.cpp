@@ -1,4 +1,4 @@
-// Delivery plugin: reports departures of HOME_AIRPORT to the backend over WebSocket and executes its commands in ES.
+// Delivery plugin: reports departures of its airport (see DetectAirport) to the backend over WebSocket and executes its commands in ES.
 // Protocol: one JSON object per text frame, see backend/src/gateway/protocol.ts.
 //   plugin -> server: hello, sids (sector file SIDs, once per connection), snapshot (every 5 s and after commands), result
 //   server -> plugin: {"type":"cmd","id":..,"action":"setRoute|setSquawk|setClearedAlt|setCleared|assignSquawk|setGroundState|hoppieSend|cdm","callsign":..,"value":..}
@@ -24,8 +24,7 @@ using namespace EuroScopePlugIn;
 
 // Backend URL, changed with ".delivery server <url>" (saved in the ES settings).
 static const char* DEFAULT_SERVER = "ws://localhost:8080";
-static const char* HOME_AIRPORT = "EDDF";
-static const char* VERSION = "0.15";
+static const char* VERSION = "0.16";
 // Departures beyond this are no longer sent to the backend (see StillOnGround).
 static const int MAX_GROUND_SPEED_KT = 50;
 static const double MAX_DISTANCE_NM = 5.0;
@@ -232,6 +231,8 @@ class CDeliveryPlugin : public CPlugIn {
     std::string helloCallsign;  // callsign sent with the last hello; a new one (after logging in) re-sends hello
     std::string vsidFolder;     // ".delivery vsid <folder>": vSID airport config folder, overrides the search
     std::string grpStandsFile;  // ".delivery grp <file>": GRP's GRpluginStands.txt, overrides the search
+    std::string airport;        // the airport served, "" until known (see DetectAirport)
+    std::string airportSetting; // ".delivery airport <ICAO>": fixed airport, overrides the detection
     bool authFailed = false;    // backend refused the token: no reconnects until a new token is entered
     bool forceReadOnly = false; // ".delivery readonly on"
     bool gndDebug = false;      // ".delivery gnd"
@@ -382,7 +383,7 @@ class CDeliveryPlugin : public CPlugIn {
     void SendStands() {
         std::string error;
         std::string file = FindGrpStands(error);
-        std::string lines, prefix = std::string("STAND:") + HOME_AIRPORT + ":";
+        std::string lines, prefix = std::string("STAND:") + airport + ":";
         int n = 0;
         if (!file.empty()) {
             std::istringstream in(ReadFile(file));
@@ -400,6 +401,46 @@ class CDeliveryPlugin : public CPlugIn {
         Log(n > 0 ? "sent " + std::to_string(n) + " stands from " + file : "stands: " + error);
     }
 
+    // The airport to serve: the one set with ".delivery airport <ICAO>"; else the callsign's prefix if it is an airport
+    // of the sector file (EDDK_DEL -> EDDK, but not EDGG_CTR); else the first airport with an active departure runway
+    // in ES' runway dialog; else the one served so far.
+    std::string DetectAirport() {
+        if (!airportSetting.empty()) return airportSetting;
+        std::string cs = MyCallsign();
+        if (cs.size() > 5 && cs[4] == '_') {
+            std::string prefix = cs.substr(0, 4);
+            for (CSectorElement e = SectorFileElementSelectFirst(SECTOR_ELEMENT_AIRPORT); e.IsValid();
+                 e = SectorFileElementSelectNext(e, SECTOR_ELEMENT_AIRPORT)) {
+                if (_strnicmp(e.GetName(), prefix.c_str(), 4) == 0) return Upper(prefix);
+            }
+        }
+        for (CSectorElement e = SectorFileElementSelectFirst(SECTOR_ELEMENT_RUNWAY); e.IsValid();
+             e = SectorFileElementSelectNext(e, SECTOR_ELEMENT_RUNWAY)) {
+            if ((e.IsElementActive(true, 0) || e.IsElementActive(true, 1)) && strlen(e.GetAirportName()) >= 4)
+                return Upper(std::string(e.GetAirportName()).substr(0, 4));
+        }
+        return airport;
+    }
+
+    static std::string Upper(std::string s) {
+        for (auto& c : s) c = (char)toupper((unsigned char)c);
+        return s;
+    }
+
+    // A new airport: the backend gets a new hello and everything that belongs to the airport again.
+    void CheckAirport() {
+        std::string a = DetectAirport();
+        if (a.empty() || a == airport) return;
+        Log("airport " + (airport.empty() ? std::string("") : airport + " -> ") + a);
+        airport = a;
+        HoppieLoadSettings(); // the DCL station defaults to the airport
+        if (!alive) return;
+        SendHello();
+        SendVsid();
+        SendStands();
+        sidsSent = false;
+    }
+
     std::string MyCallsign() {
         CController me = ControllerMyself();
         return me.IsValid() ? me.GetCallsign() : "";
@@ -411,7 +452,7 @@ class CDeliveryPlugin : public CPlugIn {
         if (GetModuleHandleA("CCAMS.dll")) providers += JStr("ccams");
         if (GetModuleHandleA("TopSky.dll")) providers += std::string(providers.empty() ? "" : ",") + JStr("topsky");
         helloCallsign = MyCallsign();
-        Send(std::string("{\"type\":\"hello\",\"airport\":") + JStr(HOME_AIRPORT) + ",\"version\":" + JStr(VERSION)
+        Send(std::string("{\"type\":\"hello\",\"airport\":") + JStr(airport) + ",\"version\":" + JStr(VERSION)
             + ",\"squawkProviders\":[" + providers + "],\"callsign\":" + JStr(helloCallsign) + "}");
     }
 
@@ -536,20 +577,20 @@ class CDeliveryPlugin : public CPlugIn {
         std::string list; int n = 0;
         for (CSectorElement e = SectorFileElementSelectFirst(SECTOR_ELEMENT_SIDS_STARS); e.IsValid();
              e = SectorFileElementSelectNext(e, SECTOR_ELEMENT_SIDS_STARS)) {
-            if (_strnicmp(e.GetAirportName(), HOME_AIRPORT, 4) != 0) continue;
+            if (_strnicmp(e.GetAirportName(), airport.c_str(), 4) != 0) continue;
             list += std::string(n++ ? "," : "") + "{\"name\":" + JStr(e.GetName()) + ",\"rwy\":" + JStr(e.GetRunwayName(0)) + "}";
         }
         if (n == 0) return; // sector file not loaded yet, retry on the next tick
-        Send(std::string("{\"type\":\"sids\",\"airport\":") + JStr(HOME_AIRPORT) + ",\"sids\":[" + list + "]}");
+        Send(std::string("{\"type\":\"sids\",\"airport\":") + JStr(airport) + ",\"sids\":[" + list + "]}");
         sidsSent = true;
-        Log("sent " + std::to_string(n) + " SIDs/STARs of " + HOME_AIRPORT);
+        Log("sent " + std::to_string(n) + " SIDs/STARs of " + airport);
     }
 
     std::string ActiveRunways() {
         std::string dep, arr;
         for (CSectorElement e = SectorFileElementSelectFirst(SECTOR_ELEMENT_RUNWAY); e.IsValid();
              e = SectorFileElementSelectNext(e, SECTOR_ELEMENT_RUNWAY)) {
-            if (_strnicmp(e.GetAirportName(), HOME_AIRPORT, 4) != 0) continue;
+            if (_strnicmp(e.GetAirportName(), airport.c_str(), 4) != 0) continue;
             for (int i = 0; i < 2; i++) {
                 std::string name = JStr(e.GetRunwayName(i));
                 if (e.IsElementActive(true, i)) dep += (dep.empty() ? "" : ",") + name;
@@ -626,7 +667,7 @@ class CDeliveryPlugin : public CPlugIn {
         const char* station = GetDataFromSettings("HoppieStation");
         std::lock_guard<std::mutex> l(hmu);
         hoppieLogon = logon ? logon : "";
-        hoppieStation = station && *station ? station : HOME_AIRPORT;
+        hoppieStation = station && *station ? station : airport;
     }
 
     // A broadcast code arrived (or was sent by us): GRP-only states are remembered, any other state ends them.
@@ -651,7 +692,7 @@ class CDeliveryPlugin : public CPlugIn {
         return g->second.state;
     }
 
-    // Delivery only cares about departures still on the ground at HOME_AIRPORT. Flights without a radar
+    // Delivery only cares about departures still on the ground at airport. Flights without a radar
     // target (filed, pilot not connected yet) stay in.
     static bool StillOnGround(CFlightPlan& fp) {
         if (_stricmp(fp.GetGroundState(), "DEPA") == 0) return false;
@@ -665,7 +706,7 @@ class CDeliveryPlugin : public CPlugIn {
     void SendSnapshot() {
         std::string flights; int n = 0;
         for (CFlightPlan fp = FlightPlanSelectFirst(); fp.IsValid(); fp = FlightPlanSelectNext(fp)) {
-            if (_stricmp(fp.GetFlightPlanData().GetOrigin(), HOME_AIRPORT) != 0) continue;
+            if (_stricmp(fp.GetFlightPlanData().GetOrigin(), airport.c_str()) != 0) continue;
             if (!StillOnGround(fp)) continue;
             flights += (n++ ? "," : "") + FlightJson(fp);
         }
@@ -680,7 +721,7 @@ class CDeliveryPlugin : public CPlugIn {
         double freq = me.IsValid() ? me.GetPrimaryFrequency() : 0;
         char freqStr[16] = "";
         if (freq > 100 && freq < 200) snprintf(freqStr, sizeof freqStr, "%.3f", freq);
-        Send(std::string("{\"type\":\"snapshot\",\"airport\":") + JStr(HOME_AIRPORT) + ",\"runways\":" + ActiveRunways()
+        Send(std::string("{\"type\":\"snapshot\",\"airport\":") + JStr(airport) + ",\"runways\":" + ActiveRunways()
             + ",\"readOnly\":" + (blocked.empty() ? "false" : "true") + ",\"readOnlyReason\":" + JStr(blocked)
             + ",\"frequency\":" + JStr(freqStr) + ",\"datalink\":" + datalink
             + ",\"flights\":[" + flights + "]}");
@@ -694,9 +735,12 @@ public:
         vsidFolder = vf ? vf : "";
         const char* gs = GetDataFromSettings("GrpStands");
         grpStandsFile = gs ? gs : "";
+        const char* ap = GetDataFromSettings("Airport");
+        airportSetting = ap ? ap : "";
+        airport = DetectAirport();
         token = t ? t : "";
         server = srv && *srv ? srv : DEFAULT_SERVER;
-        Connect();
+        if (!airport.empty()) Connect();
         HoppieLoadSettings();
         hoppieThread = std::thread([this] { HoppieLoop(); });
     }
@@ -723,6 +767,7 @@ public:
     // ".delivery server <ws(s)://host[:port]>": backend to connect to.
     // ".delivery vsid [<folder>|auto]": sends the vSID configs again; with a folder uses that one, "auto" searches again.
     // ".delivery grp [<file>|auto]": same for GRP's GRpluginStands.txt.
+    // ".delivery airport [<ICAO>|auto]": serves that airport; "auto" detects it again (callsign, active runways).
     bool OnCompileCommand(const char* line) override {
         std::string s(line);
         if (_strnicmp(s.c_str(), ".delivery vsid", 14) == 0 && (s.size() == 14 || s[14] == ' ')) {
@@ -733,6 +778,16 @@ public:
             }
             if (alive) SendVsid();
             else Log("not connected; the vSID configs are sent when the backend connection is up");
+            return true;
+        }
+        if (_strnicmp(s.c_str(), ".delivery airport", 17) == 0 && (s.size() == 17 || s[17] == ' ')) {
+            std::string arg = s.size() > 18 ? Upper(s.substr(18)) : "";
+            if (!arg.empty()) {
+                airportSetting = arg == "AUTO" ? "" : arg.substr(0, 4);
+                SaveDataToSettings("Airport", "Delivery: airport", airportSetting.c_str());
+            }
+            CheckAirport();
+            Log("airport " + (airport.empty() ? std::string("unknown") : airport) + (airportSetting.empty() ? " (detected)" : " (set)"));
             return true;
         }
         if (_strnicmp(s.c_str(), ".delivery grp", 13) == 0 && (s.size() == 13 || s[13] == ' ')) {
@@ -759,7 +814,7 @@ public:
         }
         if (_stricmp(s.c_str(), ".delivery gnd") == 0) {
             for (CFlightPlan fp = FlightPlanSelectFirst(); fp.IsValid(); fp = FlightPlanSelectNext(fp)) {
-                if (_stricmp(fp.GetFlightPlanData().GetOrigin(), HOME_AIRPORT) != 0) continue;
+                if (_stricmp(fp.GetFlightPlanData().GetOrigin(), airport.c_str()) != 0) continue;
                 Log(std::string(fp.GetCallsign()) + ": ES '" + fp.GetGroundState() + "', reported '" + GroundState(fp) + "'");
             }
             gndDebug = !gndDebug;
@@ -806,7 +861,8 @@ public:
             else Log(e >= 100000 ? "closed by server " + std::to_string(e - 100000) : "connection lost, error " + std::to_string(e));
             Disconnect();
         }
-        if (!hWs && !authFailed && counter % 10 == 0) Connect();
+        CheckAirport();
+        if (!hWs && !authFailed && counter % 10 == 0 && !airport.empty()) Connect();
         if (alive && MyCallsign() != helloCallsign) SendHello();
         std::vector<std::string> hoppieFrames;
         {

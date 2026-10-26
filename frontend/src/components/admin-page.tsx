@@ -19,7 +19,7 @@ interface Airac {
 }
 
 interface ListResponse {
-  airports: Record<string, { activeId: string | null; versions: VersionInfo[] }>;
+  airports: Record<string, { activeId: string | null; versions: VersionInfo[]; live: { source: string } | null }>;
   apron: Record<string, { updatedBy: string; updatedAt: string } | null>;
   airac: { current: Airac; next: Airac[] };
 }
@@ -35,6 +35,9 @@ interface Draft {
   text: string;
 }
 
+/** Smallest valid airport config, the start for an airport without any version. */
+const TEMPLATE = { elevation: 0, runways: '', transAlt: 5000, maxInitialClimb: 5000, sids: {} };
+
 const input = 'rounded-md border bg-transparent px-2 py-1 text-sm focus:outline-none focus:ring-2 focus:ring-ring';
 const fmt = (iso: string) => iso.replace('T', ' ').slice(0, 16) + 'Z';
 
@@ -44,6 +47,9 @@ export function AdminPage({ user }: { user: User }) {
   const [draft, setDraft] = useState<Draft>();
   const [message, setMessage] = useState<{ text: string; error?: boolean }>();
   const [loadError, setLoadError] = useState<string>();
+  /** airports added here that have nothing stored yet */
+  const [added, setAdded] = useState<string[]>([]);
+  const [newIcao, setNewIcao] = useState('');
 
   const reload = useCallback(
     () =>
@@ -72,9 +78,29 @@ export function AdminPage({ user }: { user: User }) {
       })
       .catch((e) => setMessage({ text: e.message, error: true }));
 
+  /** WEF for a new version: now for an airport without versions (it applies right away), else the next AIRAC. */
+  const newWef = (icao: string) =>
+    list?.airports[icao]?.versions.length ? `${list.airac.next[0].date}T00:00:00.000Z` : new Date().toISOString();
+
+  const newSid = (icao: string) => {
+    setDraft({ kind: 'sid', icao, wef: newWef(icao), comment: 'new airport', text: JSON.stringify(TEMPLATE, null, 2) });
+    setMessage({ text: 'Template for a new airport. Paste a whole vSID file instead if you have one – the airport is taken out of it.' });
+  };
+
+  const takeLive = (icao: string) =>
+    api<{ source: string; config: unknown }>(`/api/admin/configs/live/${icao}`)
+      .then((v) => {
+        setDraft({ kind: 'sid', icao, wef: newWef(icao), comment: `from vSID ${v.source}`, text: JSON.stringify(v.config, null, 2) });
+        setMessage({ text: 'The vSID config a plugin sends right now. Check the WEF, then save it as a version.' });
+      })
+      .catch((e) => setMessage({ text: e.message, error: true }));
+
   const parse = (): unknown => {
     try {
-      return JSON.parse(draft!.text);
+      const json = JSON.parse(draft!.text);
+      // a whole vSID file { "EDDK": { ... } } was pasted: take the airport out of it
+      if (draft!.kind === 'sid' && json && typeof json === 'object' && Object.keys(json).length === 1 && draft!.icao in json) return json[draft!.icao];
+      return json;
     } catch (e) {
       setMessage({ text: `Not valid JSON: ${(e as Error).message}`, error: true });
       return undefined;
@@ -157,10 +183,45 @@ export function AdminPage({ user }: { user: User }) {
 
       <div className="flex min-h-0 flex-1">
         <nav className="w-80 shrink-0 overflow-auto border-r p-3 text-sm">
+          <form
+            className="mb-4 flex gap-2"
+            onSubmit={(e) => {
+              e.preventDefault();
+              const icao = newIcao.trim().toUpperCase();
+              if (!/^[A-Z]{4}$/.test(icao)) return setMessage({ text: 'ICAO must be four letters.', error: true });
+              if (!list?.airports[icao] && !added.includes(icao)) setAdded([...added, icao]);
+              setNewIcao('');
+            }}
+          >
+            <input className={cn(input, 'w-24 font-mono uppercase')} placeholder="ICAO" maxLength={4} value={newIcao} onChange={(e) => setNewIcao(e.target.value)} aria-label="ICAO of the airport to add" />
+            <Button type="submit" variant="outline" size="sm">
+              Add airport
+            </Button>
+          </form>
           {list &&
-            Object.entries(list.airports).map(([icao, a]) => (
+            [...Object.entries(list.airports), ...added.filter((i) => !list.airports[i]).map((i) => [i, { activeId: null, versions: [], live: null }] as const)].map(([icao, a]) => (
               <section key={icao} className="mb-4">
-                <h2 className="mb-1 font-mono font-semibold">{icao}</h2>
+                <h2 className="mb-1 flex items-baseline gap-2 font-mono font-semibold">
+                  {icao}
+                  <span className="font-sans text-xs font-normal text-muted-foreground">
+                    {a.activeId ? 'server config' : a.live ? 'live vSID only' : 'no SID config'}
+                  </span>
+                </h2>
+                {a.live && (
+                  <button onClick={() => takeLive(icao)} className="mb-1 w-full rounded-md px-2 py-1.5 text-left text-sky-300 hover:bg-muted" title={a.live.source}>
+                    Take over live vSID config
+                    <span className="block truncate text-xs text-muted-foreground">sent by a plugin right now</span>
+                  </button>
+                )}
+                {a.versions.length === 0 && (
+                  <button
+                    onClick={() => newSid(icao)}
+                    className={cn('mb-1 w-full rounded-md px-2 py-1.5 text-left hover:bg-muted', draft?.kind === 'sid' && draft.icao === icao && !draft.id && 'bg-muted ring-1 ring-border')}
+                  >
+                    New SID config
+                    <span className="block truncate text-xs text-muted-foreground">template or pasted vSID file</span>
+                  </button>
+                )}
                 <ul className="space-y-1">
                   {[...a.versions].reverse().map((v) => {
                     const future = Date.parse(v.wef) > Date.now();
@@ -203,7 +264,7 @@ export function AdminPage({ user }: { user: User }) {
 
         <main className="flex min-w-0 flex-1 flex-col gap-3 p-4">
           {!draft ? (
-            <p className="text-muted-foreground">Pick a version on the left. To prepare a future AIRAC, open the active version and use “New version from this”.</p>
+            <p className="text-muted-foreground">Pick a version on the left. To prepare a future AIRAC, open the active version and use “New version from this”. For a new airport use “Add airport”, then “New SID config” (or take over the live vSID config a plugin sends) and “Apron frequencies”.</p>
           ) : draft.kind === 'apron' ? (
             <>
               <div className="flex flex-wrap items-center gap-3 text-sm">

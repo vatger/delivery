@@ -1,7 +1,6 @@
 import { Logger } from '@nestjs/common';
 import { OnGatewayConnection, WebSocketGateway } from '@nestjs/websockets';
 import { IncomingMessage } from 'http';
-import { filter } from 'rxjs';
 import { WebSocket } from 'ws';
 import { sessionOf } from '../auth/session';
 import { AirportStateService } from '../state/airport-state.service';
@@ -25,9 +24,26 @@ export class UiGateway implements OnGatewayConnection {
       ws.close(CLOSE_UNAUTHORIZED, 'not logged in');
       return;
     }
-    const airport = (new URL(req.url ?? '', 'http://x').searchParams.get('airport') ?? 'EDDF').toUpperCase();
-    const push = () => ws.readyState === WebSocket.OPEN && ws.send(JSON.stringify(this.state.view(airport, user.cid)));
-    const sub = this.state.changes.pipe(filter((icao) => icao === airport)).subscribe(push);
+    const fixed = new URL(req.url ?? '', 'http://x').searchParams.get('airport')?.toUpperCase() || undefined;
+    // without ?airport= the list follows the airport the viewer's own plugin serves, also when it switches
+    const current = () => fixed ?? this.state.airportOf(user.cid);
+    let shown: string | undefined | null = null;
+    const push = (changed?: string) => {
+      const airport = current();
+      if (airport === shown && changed !== undefined && changed !== airport) return;
+      shown = airport;
+      if (ws.readyState !== WebSocket.OPEN) return;
+      let msg: object = { type: 'noAirport', airport: null, reason: 'your EuroScope plugin is not connected' };
+      if (airport) {
+        try {
+          msg = this.state.view(airport, user.cid);
+        } catch (e) {
+          msg = { type: 'noAirport', airport, reason: (e as Error).message };
+        }
+      }
+      ws.send(JSON.stringify(msg));
+    };
+    const sub = this.state.changes.subscribe(push);
     push();
 
     ws.on('message', async (data) => {
@@ -48,12 +64,13 @@ export class UiGateway implements OnGatewayConnection {
       }
       const msg = parsed.data;
       let result;
-      const blocked = this.state.viewerBlocked(airport, user.cid);
+      const airport = current();
+      const blocked = airport ? this.state.viewerBlocked(airport, user.cid) : 'no airport: your EuroScope plugin is not connected';
       // settings too: LVP, areas and rules move the automatic SIDs in ES
       if (blocked) result = { ok: false, error: blocked };
       else {
         try {
-          result = await this.state.handleUiMessage(airport, msg);
+          result = await this.state.handleUiMessage(airport!, msg);
         } catch (e) {
           this.log.error(e);
           result = { ok: false, error: 'internal error' };

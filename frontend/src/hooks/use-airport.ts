@@ -3,9 +3,14 @@ import type { CmdResult, StateMessage, UiRequest } from '@/lib/protocol';
 
 const TIMEOUT_MS = 15_000;
 
-/** Live airport state from the backend (/ui WebSocket) plus a request function that resolves with the cmdResult. */
-export function useAirport(airport: string) {
+/**
+ * Live airport state from the backend (/ui WebSocket) plus a request function that resolves with the cmdResult.
+ * Without an airport the backend sends the one the user's own plugin serves, and follows it when it changes.
+ */
+export function useAirport(airport?: string) {
   const [state, setState] = useState<StateMessage>();
+  /** why there is no airport to show (own plugin not connected, no config), from the backend */
+  const [noAirport, setNoAirport] = useState<string>();
   const [connected, setConnected] = useState(false);
   const ws = useRef<WebSocket>(undefined);
   const pending = useRef(new Map<string, (r: CmdResult) => void>());
@@ -16,12 +21,18 @@ export function useAirport(airport: string) {
 
     const connect = () => {
       const proto = location.protocol === 'https:' ? 'wss' : 'ws';
-      const socket = new WebSocket(`${proto}://${location.host}/ui?airport=${airport}`);
+      const socket = new WebSocket(`${proto}://${location.host}/ui${airport ? `?airport=${airport}` : ''}`);
       ws.current = socket;
       socket.onopen = () => setConnected(true);
       socket.onmessage = (e) => {
         const msg = JSON.parse(e.data);
-        if (msg.type === 'state') setState(msg);
+        if (msg.type === 'state') {
+          setState(msg);
+          setNoAirport(undefined);
+        } else if (msg.type === 'noAirport') {
+          setState(undefined);
+          setNoAirport(msg.airport ? `${msg.airport}: ${msg.reason}` : msg.reason);
+        }
         else if (msg.type === 'cmdResult' && msg.id) {
           pending.current.get(msg.id)?.(msg);
           pending.current.delete(msg.id);
@@ -62,5 +73,5 @@ export function useAirport(airport: string) {
     });
   }, []);
 
-  return { state, connected, request };
+  return { state, noAirport, connected, request };
 }

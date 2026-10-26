@@ -1,5 +1,5 @@
 import { type ReactNode, useEffect, useState } from 'react';
-import { CircleHelp, KeyRound, LogOut, Settings } from 'lucide-react';
+import { CircleHelp, KeyRound, LogOut, Plug, Settings } from 'lucide-react';
 import { Button } from '@/components/ui/button';
 import { Kbd } from '@/components/ui/kbd';
 import { Switch } from '@/components/ui/switch';
@@ -16,6 +16,7 @@ interface Props {
   onSettings(patch: Omit<Extract<UiRequest, { type: 'settings' }>, 'type'>): void;
   onHelp(): void;
   onToken(): void;
+  onPluginHelp(): void;
 }
 
 // from start-up until line-up, i.e. on the way to the holding point
@@ -31,7 +32,7 @@ function perRunway(rows: Row[], depRwys: string[] = []) {
   return counts;
 }
 
-export function TopBar({ state, connected, rows, user, onSettings, onHelp, onToken }: Props) {
+export function TopBar({ state, connected, rows, user, onSettings, onHelp, onToken, onPluginHelp }: Props) {
   const s = state?.settings;
   return (
     <header className="flex flex-wrap items-center gap-x-6 gap-y-2 border-b px-4 py-2.5">
@@ -135,6 +136,9 @@ export function TopBar({ state, connected, rows, user, onSettings, onHelp, onTok
         )}
         <Button variant="ghost" size="sm" onClick={onHelp} className="gap-2">
           <CircleHelp className="size-4" /> Help <Kbd>?</Kbd>
+        </Button>
+        <Button variant="ghost" size="sm" onClick={onPluginHelp} className="gap-2" title="EuroScope plugin: setup and commands">
+          <Plug className="size-4" /> Plugin
         </Button>
         <span className="flex items-center gap-1 border-l pl-4 text-xs text-muted-foreground">
           <span title={`CID ${user.cid}`}>{user.name}</span>

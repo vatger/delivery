@@ -492,6 +492,15 @@ describe('AirportStateService owner', () => {
 
   const link = (sent: PluginCommand[] = []): PluginLink => ({ send: (cmd) => sent.push(cmd) });
 
+  it('knows which airport the plugin of a controller serves', () => {
+    const l = link();
+    state.pluginConnected('EDDF', l, { cid: '111', callsign: 'EDDF_DEL' });
+    expect(state.airportOf('111')).toBe('EDDF');
+    expect(state.airportOf('222')).toBeUndefined();
+    state.pluginDisconnected('EDDF', l);
+    expect(state.airportOf('111')).toBeUndefined();
+  });
+
   it('lets only the owner act, others see read-only', () => {
     expect(state.pluginConnected('EDDF', link(), { cid: '111', callsign: 'EDDF_DEL' })).toBeUndefined();
     expect(state.viewerBlocked('EDDF', '111')).toBeUndefined();
@@ -597,5 +606,20 @@ describe('AirportStateService apron frequency', () => {
     expect(v.flights[0]).toMatchObject({ stand: 'A1', apron: { name: 'Apron North', frequency: '121.855' } });
     expect(v.flights[1].stand).toBeUndefined();
     expect(v.stands).toEqual({ count: 1, problem: null, aprons: true });
+  });
+});
+
+describe('AirportStateService airport without config', () => {
+  it('takes snapshots and loses its vSID config without throwing', () => {
+    const state = new AirportStateService(new RulesService(testConfigs()), new CdmServerService());
+    const link: PluginLink = { send: () => undefined };
+    state.pluginConnected('EDDK', link, { cid: '111', callsign: 'EDDK_DEL' });
+    expect(() =>
+      state.handlePluginMessage('EDDK', { type: 'snapshot', airport: 'EDDK', runways: { dep: ['14L'], arr: [] }, flights: [{ ...DLH8EE, origin: 'EDDK' }] }),
+    ).not.toThrow();
+    const eddf = JSON.parse(readFileSync(join(__dirname, '../../../docs/eddf.json'), 'utf8')).EDDF;
+    state.handlePluginMessage('EDDK', { type: 'vsid', path: 'x', files: [{ name: 'eddk.json', content: JSON.stringify({ EDDK: eddf }) }], aircraft: '', rnavList: '', error: '' });
+    expect(state.view('EDDK').config.source).toBe('vsid');
+    expect(() => state.pluginDisconnected('EDDK', link)).not.toThrow();
   });
 });

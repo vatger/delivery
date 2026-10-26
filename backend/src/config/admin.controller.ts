@@ -26,16 +26,19 @@ export class AdminController {
   list(@Req() req: Request) {
     requireAdmin(req);
     const store = this.configs.store;
+    // every airport anything is known for: stored SID versions, an apron config, or a plugin's live vSID config
+    const icaos = [...new Set([...store.airports(), ...this.aprons.airports(), ...this.configs.liveAirports()])].sort();
     const airports = Object.fromEntries(
-      store.airports().map((icao) => [
+      icaos.map((icao) => [
         icao,
         {
           activeId: this.configs.activeId(icao) ?? null,
           versions: store.versions(icao).map(({ id, version: { wef, updatedBy, updatedAt, comment } }) => ({ id, wef, airac: airacAt(Date.parse(wef)).ident, updatedBy, updatedAt, comment })),
+          live: this.configs.liveConfig(icao) ? { source: this.configs.liveConfig(icao)!.source } : null,
         },
       ]),
     );
-    const apron = Object.fromEntries([...new Set([...store.airports(), ...this.aprons.airports()])].map((icao) => [icao, this.aprons.meta(icao) ?? null]));
+    const apron = Object.fromEntries(icaos.map((icao) => [icao, this.aprons.meta(icao) ?? null]));
     return { airports, apron, airac: { current: airacAt(Date.now()), next: nextAiracs(Date.now(), 6) } };
   }
 
@@ -54,6 +57,15 @@ export class AdminController {
     if (errors.length) throw new BadRequestException(errors);
     this.aprons.save(icaoParam(icao), body.config as ApronConfig, user.cid);
     return { ok: true, errors: [] };
+  }
+
+  /** The vSID config a connected plugin sends for the airport, to take over as a stored version. */
+  @Get('live/:icao')
+  getLive(@Param('icao') icao: string, @Req() req: Request) {
+    requireAdmin(req);
+    const live = this.configs.liveConfig(icaoParam(icao));
+    if (!live) throw new NotFoundException(`no plugin sends a vSID config for ${icao} right now`);
+    return { source: live.source, config: live.raw };
   }
 
   @Get(':icao/:id')

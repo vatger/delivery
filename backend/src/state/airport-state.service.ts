@@ -182,6 +182,12 @@ export class AirportStateService {
     return s.readOnly ?? (s.owner && this.feed?.blockReason(s.owner.cid, s.owner.callsign));
   }
 
+  /** The airport this controller's plugin serves right now, if it is connected. */
+  airportOf(cid: string): string | undefined {
+    for (const [icao, s] of this.airports) if (s.plugin && s.owner?.cid === cid) return icao;
+    return undefined;
+  }
+
   /** Why this viewer may not act on the airport, undefined if they may (only the plugin owner writes). */
   viewerBlocked(icao: string, cid: string): string | undefined {
     const s = this.state(icao);
@@ -220,7 +226,7 @@ export class AirportStateService {
    */
   private autoAssignSids(icao: string) {
     const s = this.state(icao);
-    if (!s.autoSid || !s.plugin || this.writeBlocked(s) || s.sidBusy) return;
+    if (!s.autoSid || !s.plugin || this.writeBlocked(s) || s.sidBusy || !this.rules.hasConfig(icao)) return;
     const now = new Date();
     for (const f of s.flights) {
       if (f.cleared || f.planType?.toUpperCase() === 'V') continue;
@@ -450,7 +456,7 @@ export class AirportStateService {
     const r = airportFromVsidFiles(icao, msg.files);
     s.vsidProblem = r.airport ? undefined : `vSID config not used: ${r.errors.slice(0, 3).join('; ')}`;
     if (s.vsidProblem) this.log.warn(`${icao} ${s.vsidProblem}`);
-    this.rules.useLiveConfig(icao, r.airport && { airport: r.airport, source: `${msg.path}\\${r.file}` });
+    this.rules.useLiveConfig(icao, r.airport && { airport: r.airport, raw: r.raw, source: `${msg.path}\\${r.file}` });
   }
 
   /** Stand from the aircraft position and the apron its stand belongs to. */

@@ -1,7 +1,6 @@
 import { Injectable } from '@nestjs/common';
 import { Subject } from 'rxjs';
-import { Airport } from '../config/airport';
-import { AirportConfigService } from '../config/airport-config.service';
+import { AirportConfigService, LiveConfig } from '../config/airport-config.service';
 import { allSids, suggest } from './engine';
 import { Flight, Situation, Suggestion } from './types';
 
@@ -24,15 +23,20 @@ export class RulesService {
   /** A new config version may rename or drop areas and custom rules; overrides for those are forgotten. */
   private dropUnknownToggles(icao: string) {
     const s = this.settings.get(icao);
-    if (!s) return;
+    if (!s || !this.config.has(icao)) return;
     const airport = this.config.get(icao);
     const keep = (o: Record<string, boolean> | undefined, known: object) => o && Object.fromEntries(Object.entries(o).filter(([k]) => k in known));
     this.settings.set(icao, { ...s, areas: keep(s.areas, airport.areas), customRules: keep(s.customRules, airport.customRules) });
   }
 
   /** The owner's vSID config while their plugin is connected; undefined returns to the stored versions. */
-  useLiveConfig(icao: string, live?: { airport: Airport; source: string }) {
+  useLiveConfig(icao: string, live?: LiveConfig) {
     this.config.setLive(icao, live);
+  }
+
+  /** Whether SID rules exist for the airport (a plugin may serve one without any config). */
+  hasConfig(icao: string): boolean {
+    return this.config.has(icao);
   }
 
   configSource(icao: string) {

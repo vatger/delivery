@@ -5,6 +5,7 @@ import { ClearanceDialog } from '@/components/clearance-dialog';
 import { DetailPanel } from '@/components/detail-panel';
 import { COLUMNS, type Column, type Editing, FlightTable, type RowState } from '@/components/flight-table';
 import { HelpDialog } from '@/components/help-dialog';
+import { PluginDialog } from '@/components/plugin-dialog';
 import { JumpDialog } from '@/components/jump-dialog';
 import { SHORTCUTS } from '@/components/shortcuts';
 import { RwyPicker, SidPicker } from '@/components/sid-picker';
@@ -16,7 +17,8 @@ import type { User } from '@/lib/auth';
 import { type Row, awaitsStartup, formatAltitude, parseAltitude, splitRows, toRow } from '@/lib/flight-status';
 import type { UiRequest } from '@/lib/protocol';
 
-const airport = (new URLSearchParams(location.search).get('airport') ?? 'EDDF').toUpperCase();
+// ?airport=EDDK shows that airport; without it the list follows the airport of the user's own plugin
+const airport = new URLSearchParams(location.search).get('airport')?.toUpperCase() || undefined;
 const ERROR_VISIBLE_MS = 6000;
 const SHOW_CLEARED_KEY = 'delivery.showCleared';
 
@@ -39,7 +41,10 @@ function useNow() {
 }
 
 export default function App({ user, onUserChanged }: { user: User; onUserChanged(): void }) {
-  const { state, connected, request } = useAirport(airport);
+  const { state, noAirport, connected, request } = useAirport(airport);
+  useEffect(() => {
+    document.title = `Delivery ${state?.airport ?? ''}`.trim();
+  }, [state?.airport]);
   const now = useNow();
   const transAlt = state?.airportInfo.transAlt ?? 0;
   const allRows = useMemo(() => (state?.flights ?? []).map(toRow), [state]);
@@ -72,8 +77,9 @@ export default function App({ user, onUserChanged }: { user: User; onUserChanged
   const [help, setHelp] = useState(false);
   const [tokenOpen, setTokenOpen] = useState(false);
   const [cdmMenu, setCdmMenu] = useState<Row>();
+  const [pluginHelp, setPluginHelp] = useState(false);
   const [jump, setJump] = useState(false);
-  const dialogOpen = !!rwyPicker || !!sidPicker || !!clearance || help || jump || tokenOpen || !!cdmMenu;
+  const dialogOpen = !!rwyPicker || !!sidPicker || !!clearance || help || jump || tokenOpen || !!cdmMenu || pluginHelp;
 
   // Keep a valid selection: first visible flight when nothing (or a vanished/hidden flight) is selected.
   useEffect(() => {
@@ -348,6 +354,7 @@ export default function App({ user, onUserChanged }: { user: User; onUserChanged
         onSettings={settings}
         onHelp={() => setHelp(true)}
         onToken={() => setTokenOpen(true)}
+        onPluginHelp={() => setPluginHelp(true)}
       />
 
       <main className="min-h-0 flex-1 overflow-auto">
@@ -375,7 +382,13 @@ export default function App({ user, onUserChanged }: { user: User; onUserChanged
             onStartup={startup}
           />
         ) : (
-          <p className="p-6 text-muted-foreground">{connected ? 'Waiting for data …' : 'Connecting to backend …'}</p>
+          <p className="p-6 text-muted-foreground">
+            {!connected
+              ? 'Connecting to backend …'
+              : noAirport
+                ? `No airport to show – ${noAirport}. Connect the EuroScope plugin, or open a fixed airport with ?airport=ICAO.`
+                : 'Waiting for data …'}
+          </p>
         )}
       </main>
 
@@ -435,6 +448,7 @@ export default function App({ user, onUserChanged }: { user: User; onUserChanged
         }}
       />
       <HelpDialog open={help} onClose={() => setHelp(false)} />
+      <PluginDialog open={pluginHelp} onClose={() => setPluginHelp(false)} />
       <TokenDialog open={tokenOpen} user={user} onClose={() => setTokenOpen(false)} onChanged={onUserChanged} />
       <JumpDialog
         open={jump}

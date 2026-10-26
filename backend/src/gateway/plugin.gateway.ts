@@ -58,6 +58,11 @@ export class PluginGateway implements OnGatewayConnection {
       const msg = parsed.data;
       if (msg.type === 'hello') {
         const icao = msg.airport.toUpperCase();
+        // the controller switched airports in ES: the old one is free again
+        if (airport && airport !== icao) {
+          this.state.pluginDisconnected(airport, link);
+          airport = undefined;
+        }
         const refused = this.state.pluginConnected(icao, link, { cid, callsign: msg.callsign?.toUpperCase() });
         if (refused) {
           this.log.warn(`plugin of CID ${cid} (${msg.callsign ?? '?'}) refused: ${refused}`);
@@ -71,7 +76,12 @@ export class PluginGateway implements OnGatewayConnection {
         this.log.warn(`plugin sent ${msg.type} before hello`);
         return;
       }
-      this.state.handlePluginMessage(airport, msg);
+      try {
+        this.state.handlePluginMessage(airport, msg);
+      } catch (e) {
+        // one bad message (or an airport without config) must not take the server down
+        this.log.error(`plugin message ${msg.type} for ${airport} failed: ${(e as Error).message}`);
+      }
     });
 
     ws.on('close', (code) => {

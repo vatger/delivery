@@ -39,7 +39,7 @@ export function decodePluginFile(content: string): string {
  * The config for icao among vSID's airport config files. Like vSID, a later file containing the airport wins.
  * Returns the loaded airport, or the reason it cannot be used.
  */
-export function airportFromVsidFiles(icao: string, files: { name: string; content: string }[]): { airport?: Airport; file?: string; errors: string[] } {
+export function airportFromVsidFiles(icao: string, files: { name: string; content: string }[]): { airport?: Airport; raw?: unknown; file?: string; errors: string[] } {
   let found: { name: string; config: unknown } | undefined;
   for (const f of files) {
     try {
@@ -52,7 +52,7 @@ export function airportFromVsidFiles(icao: string, files: { name: string; conten
   if (!found) return { errors: [`no vSID config for ${icao} in ${files.length} files`] };
   const errors = validateAirport(icao, found.config);
   if (errors.length) return { file: found.name, errors };
-  return { airport: loadAirports({ [icao]: found.config }).get(icao)!, file: found.name, errors: [] };
+  return { airport: loadAirports({ [icao]: found.config }).get(icao)!, raw: found.config, file: found.name, errors: [] };
 }
 
 /** MTOW in kg per ICAO type from vSID's ICAO_Aircraft.json; empty when missing or unreadable. */
@@ -73,6 +73,13 @@ export function rnavTypes(content: string): Set<string> {
   } catch {
     return new Set();
   }
+}
+
+/** A controller's vSID config in use for an airport; raw is the config as in the vSID file, for admins to take over. */
+export interface LiveConfig {
+  airport: Airport;
+  source: string;
+  raw: unknown;
 }
 
 interface LoadedVersion {
@@ -96,7 +103,7 @@ export class AirportConfigService implements OnModuleInit, OnModuleDestroy {
   readonly store: ConfigStore;
   private versions = new Map<string, LoadedVersion[]>();
   private activeIds = new Map<string, string>();
-  private live = new Map<string, { airport: Airport; source: string }>();
+  private live = new Map<string, LiveConfig>();
   private timer?: ReturnType<typeof setInterval>;
   /** emits the ICAO code when another version became active (WEF passed or the active one was edited) */
   readonly changes = new Subject<string>();
@@ -167,7 +174,7 @@ export class AirportConfigService implements OnModuleInit, OnModuleDestroy {
    * Config from the owner's vSID folder; it applies instead of the stored versions while that plugin is connected.
    * undefined goes back to the stored versions.
    */
-  setLive(icao: string, live?: { airport: Airport; source: string }) {
+  setLive(icao: string, live?: LiveConfig) {
     if (live) this.live.set(icao, live);
     else if (!this.live.delete(icao)) return;
     this.log.log(`${icao} now uses ${live ? `the vSID config ${live.source}` : `config version ${this.activeId(icao) ?? 'none'}`}`);
@@ -186,6 +193,20 @@ export class AirportConfigService implements OnModuleInit, OnModuleDestroy {
     const v = this.active(icao);
     if (!v) throw new NotFoundException(`no config for ${icao}`);
     return v.airport;
+  }
+
+  liveConfig(icao: string): LiveConfig | undefined {
+    return this.live.get(icao.toUpperCase());
+  }
+
+  /** Airports with a live vSID config right now. */
+  liveAirports(): string[] {
+    return [...this.live.keys()];
+  }
+
+  /** A config applies (stored version in effect or live vSID config); get() throws otherwise. */
+  has(icao: string): boolean {
+    return this.live.has(icao.toUpperCase()) || !!this.active(icao);
   }
 
   activeId(icao: string): string | undefined {
