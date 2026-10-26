@@ -599,8 +599,10 @@ export class AirportStateService {
       case 'rejectDcl':
         return this.rejectDcl(icao, msg.callsign);
       case 'cdm':
-        if (msg.action === 'setTobt' && msg.tobt === undefined) return { ok: false, error: 'setTobt needs a tobt' };
-        return this.send(icao, 'cdm', msg.callsign, msg.action === 'setTobt' ? `setTobt:${msg.tobt}` : msg.action);
+        if (!msg.action.startsWith('set') || msg.action === 'setRea') return this.send(icao, 'cdm', msg.callsign, msg.action);
+        // only the TOBT can be removed with an empty time
+        if (msg.time === undefined || (msg.time === '' && msg.action !== 'setTobt')) return { ok: false, error: `${msg.action} needs a time (HHMM)` };
+        return this.send(icao, 'cdm', msg.callsign, `${msg.action}:${msg.time}`);
     }
   }
 

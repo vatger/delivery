@@ -1,0 +1,26 @@
+# docker compose up -d   (pulls the image from GHCR; without registry access it builds from the Dockerfile)
+services:
+  delivery:
+    image: ghcr.io/frenkii/delivery:latest
+    build: .
+    restart: unless-stopped
+    # same uid as Arcane, so both can read and write ./data
+    user: "65532:65532"
+    ports:
+      - "8080:8080"
+    environment:
+      # any long random string, e.g. `openssl rand -hex 32`; without it every restart logs everyone out
+      SESSION_SECRET: change-me-to-a-long-random-string
+      # CIDs that may edit airport configs on /admin, comma separated
+      ADMIN_CIDS: ""
+      # VATSIM Connect; sandbox for tests: https://auth-dev.vatsim.net
+      VATSIM_AUTH_URL: https://auth.vatsim.net
+      VATSIM_CLIENT_ID: ""
+      VATSIM_CLIENT_SECRET: ""
+      # must match the redirect URL registered at VATSIM
+      VATSIM_REDIRECT_URI: https://delivery.example.com/auth/callback
+      # off for sweatbox/scenario connections, otherwise everything stays read-only
+      VATSIM_FEED_CHECK: "on"
+    volumes:
+      # config versions, apron config and plugin token hashes; folder must be writable by uid 65532
+      - ./data:/data

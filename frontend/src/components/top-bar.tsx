@@ -1,4 +1,4 @@
-import type { ReactNode } from 'react';
+import { type ReactNode, useEffect, useState } from 'react';
 import { CircleHelp, KeyRound, LogOut, Settings } from 'lucide-react';
 import { Button } from '@/components/ui/button';
 import { Kbd } from '@/components/ui/kbd';
@@ -38,6 +38,7 @@ export function TopBar({ state, connected, rows, user, onSettings, onHelp, onTok
       <div className="flex items-baseline gap-2">
         <h1 className="font-mono text-lg font-semibold tracking-wider">{state?.airport ?? '····'}</h1>
         <span className="text-sm text-muted-foreground">Delivery</span>
+        <UtcClock />
       </div>
 
       <div className="flex items-center gap-3 text-xs">
@@ -153,6 +154,20 @@ export function TopBar({ state, connected, rows, user, onSettings, onHelp, onTok
         </span>
       </div>
     </header>
+  );
+}
+
+/** Own one-second tick, so the rest of the page keeps its slower update. */
+function UtcClock() {
+  const [now, setNow] = useState(() => new Date());
+  useEffect(() => {
+    const t = setInterval(() => setNow(new Date()), 1000);
+    return () => clearInterval(t);
+  }, []);
+  return (
+    <time className="ml-2 font-mono text-lg tabular-nums" dateTime={now.toISOString()} title="UTC">
+      {now.toISOString().slice(11, 19)}Z
+    </time>
   );
 }
 

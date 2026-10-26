@@ -25,7 +25,7 @@ using namespace EuroScopePlugIn;
 // Backend URL, changed with ".delivery server <url>" (saved in the ES settings).
 static const char* DEFAULT_SERVER = "ws://localhost:8080";
 static const char* HOME_AIRPORT = "EDDF";
-static const char* VERSION = "0.14";
+static const char* VERSION = "0.15";
 // Departures beyond this are no longer sent to the backend (see StillOnGround).
 static const int MAX_GROUND_SPEED_KT = 50;
 static const double MAX_DISTANCE_NM = 5.0;
@@ -40,8 +40,19 @@ static const int TOPSKY_ASSIGN_SQUAWK = 667;
 // CDM actions run the CDM plugin's own tag functions (rpuig2001/CDM, src/models/Constant.hpp), so its master logic,
 // strip annotation and vIFF server sync stay in charge. It acts on the ASEL flight and only for "AtcMe" positions.
 static const char* CDM_PLUGIN = "CDM Plugin";
+// The set* functions are the receivers of the CDM plugin's edit popups and take the time (HHMM) as ItemString.
 static const std::map<std::string, int> CDM_FUNCTIONS = {
     { "readyTobt", 114 }, { "asrtRea", 155 }, { "setRea", 139 }, { "removeRea", 138 }, { "setTobt", 116 },
+    { "toggleAsrt", 107 }, // same as "Toggle Ready Start-up" (106) in the CDM plugin
+    { "readyEobt", 163 }, { "setEobt", 101 }, { "eobtToTobt", 117 },
+    { "addTsac", 103 }, { "setTsac", 105 }, { "removeTsac", 156 },
+    { "deiceNone", 142 }, { "deiceStand", 143 },
+    { "deiceRemote1", 146 }, { "deiceRemote2", 147 }, { "deiceRemote3", 148 }, { "deiceRemote4", 149 }, { "deiceRemote5", 150 },
+    { "removeCtot", 109 }, { "disableCtot", 135 }, { "enableCtot", 136 },
+    { "setManualCtot", 131 }, { "removeManualCtot", 124 },
+    { "evSlotToTobt", 157 }, { "evSlotToCtot", 129 },
+    { "addCtoc", 158 }, { "setCtoc", 162 }, { "removeCtoc", 159 },
+    { "setCdt", 132 },
 };
 
 // Ground states travel as scratchpad broadcasts (set the code, then restore the old text), see the Ground Radar
@@ -504,7 +515,7 @@ class CDeliveryPlugin : public CPlugIn {
             else error = "neither CCAMS nor TopSky is loaded";
         }
         else if (action == "cdm") {
-            // value "readyTobt" | "asrtRea" | "setRea" | "removeRea" | "setTobt:HHMM" (empty HHMM removes the TOBT)
+            // value "<function>" or "<function>:HHMM" (CDM_FUNCTIONS); for setTobt an empty HHMM removes the TOBT
             size_t colon = value.find(':');
             std::string fn = value.substr(0, colon);
             std::string arg = colon == std::string::npos ? cs : value.substr(colon + 1);

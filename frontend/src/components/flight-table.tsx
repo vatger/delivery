@@ -118,11 +118,15 @@ function SectionHeader({ children }: { children: ReactNode }) {
   );
 }
 
-/** TSAT relative to now: start-up window (−5…+5 min) green, overdue red, far ahead muted. */
+/**
+ * TSAT relative to now: inside the start-up window (−5…+5 min) a green box that pulses in its last two minutes,
+ * overdue red, far ahead muted.
+ */
 function tsatColor(minutes: number | undefined): string {
   if (minutes === undefined) return 'text-muted-foreground';
   if (minutes < -5) return 'text-red-400';
-  if (minutes <= 5) return 'font-semibold text-emerald-300';
+  if (minutes <= 5)
+    return cn('rounded bg-emerald-500/20 px-1 font-semibold text-emerald-300 ring-1 ring-emerald-500/50 ring-inset', minutes <= -4 && 'motion-safe:animate-pulse');
   if (minutes > 30) return 'text-muted-foreground';
   return 'text-foreground';
 }
@@ -177,6 +181,8 @@ function FlightRow({
   const state = rowState[f.callsign];
   const color = STATUS_COLOR[status];
   const done = status === 'cleared' || status === 'vfr';
+  // CDM times stay coloured until start-up is given, also for cleared flights
+  const timesLive = !done || awaitsStartup(row);
   const editingHere = editing?.callsign === f.callsign ? editing : undefined;
 
   useEffect(() => {
@@ -236,21 +242,21 @@ function FlightRow({
         />
       ) : (
         <span
-          className={cn(!tobt && 'text-muted-foreground italic', tobtIn !== undefined && tobtIn < 0 && !done && 'text-orange-300')}
+          className={cn(!tobt && 'text-muted-foreground italic', tobtIn !== undefined && tobtIn < 0 && timesLive && 'text-orange-300')}
           title={tobt ? 'TOBT (UTC) – T: TOBT now, B: edit' : 'EOBT (UTC) – no CDM data'}
         >
           {tobt ?? (f.eobt || '–')}
         </span>
       )}
-      <span className={cn(!done && tsatColor(tsatIn))} title="TSAT (UTC)">
+      <span className={cn('justify-self-start', timesLive && tsatColor(tsatIn))} title="TSAT (UTC), start-up window ±5 min">
         {f.cdm?.tsat ?? '–'}
       </span>
       {/* ASRT: the pilot called ready – highlighted while the flight is still waiting */}
-      <span className={cn(f.cdm?.asrt ? !done && 'font-semibold text-sky-300' : 'text-muted-foreground')} title="ASRT (UTC)">
+      <span className={cn(f.cdm?.asrt ? timesLive && 'font-semibold text-sky-300' : 'text-muted-foreground')} title="ASRT (UTC)">
         {f.cdm?.asrt ?? '–'}
       </span>
       <span
-        className={cn(f.cdm?.ctot ? !done && 'font-semibold text-fuchsia-300' : 'text-muted-foreground')}
+        className={cn(f.cdm?.ctot ? timesLive && 'font-semibold text-fuchsia-300' : 'text-muted-foreground')}
         title={f.cdm?.regulation ? `CTOT (UTC) – regulation ${f.cdm.regulation}` : 'CTOT (UTC)'}
       >
         {f.cdm?.ctot ?? '–'}

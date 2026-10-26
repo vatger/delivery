@@ -206,13 +206,20 @@ describe('AirportStateService', () => {
   it('CDM functions go to the plugin, setTobt with the time', async () => {
     const plugin = connect();
     await state.handleUiMessage('EDDF', { type: 'cdm', callsign: 'DLH8EE', action: 'readyTobt' });
-    await state.handleUiMessage('EDDF', { type: 'cdm', callsign: 'DLH8EE', action: 'setTobt', tobt: '1435' });
-    await state.handleUiMessage('EDDF', { type: 'cdm', callsign: 'DLH8EE', action: 'setTobt', tobt: '' });
+    await state.handleUiMessage('EDDF', { type: 'cdm', callsign: 'DLH8EE', action: 'setTobt', time: '1435' });
+    await state.handleUiMessage('EDDF', { type: 'cdm', callsign: 'DLH8EE', action: 'setTobt', time: '' });
     expect((await state.handleUiMessage('EDDF', { type: 'cdm', callsign: 'DLH8EE', action: 'setTobt' })).ok).toBe(false);
+    await state.handleUiMessage('EDDF', { type: 'cdm', callsign: 'DLH8EE', action: 'setRea' });
+    await state.handleUiMessage('EDDF', { type: 'cdm', callsign: 'DLH8EE', action: 'deiceRemote2' });
+    await state.handleUiMessage('EDDF', { type: 'cdm', callsign: 'DLH8EE', action: 'setCtoc', time: '1510' });
+    expect((await state.handleUiMessage('EDDF', { type: 'cdm', callsign: 'DLH8EE', action: 'setTsac', time: '' })).error).toMatch(/needs a time/);
     expect(plugin.sent.map((c) => [c.action, c.value])).toEqual([
       ['cdm', 'readyTobt'],
       ['cdm', 'setTobt:1435'],
       ['cdm', 'setTobt:'],
+      ['cdm', 'setRea'],
+      ['cdm', 'deiceRemote2'],
+      ['cdm', 'setCtoc:1510'],
     ]);
   });
 

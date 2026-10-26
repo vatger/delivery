@@ -12,6 +12,7 @@ export const SHORTCUTS: { keys: string[]; label: string; footer?: string }[] = [
   { keys: ['C'], label: 'Clearance / revoke', footer: 'Clearance' },
   { keys: ['U'], label: 'Start-up approved for a cleared flight; in the clearance: start-up on / off', footer: 'Start-up' },
   { keys: ['V'], label: 'In the clearance, on a DCL request: send the pilot back to voice (R/T)' },
+  { keys: ['M'], label: 'CDM menu: all CDM plugin functions (TSAC, de-icing, CTOT, CTOC …)', footer: 'CDM' },
   { keys: ['T'], label: 'CDM: TOBT now (Ready TOBT)', footer: 'TOBT now' },
   { keys: ['B'], label: 'CDM: edit TOBT (HHMM, empty removes it)' },
   { keys: ['E'], label: 'CDM: ASRT + REA on / off' },

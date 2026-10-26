@@ -106,6 +106,14 @@ export interface StateMessage {
   allSids: { sid: string; rwys: string[]; initial: number }[];
 }
 
+/** CDM plugin functions the backend knows (backend CDM_ACTIONS). */
+export type CdmAction =
+  | 'readyTobt' | 'asrtRea' | 'setRea' | 'removeRea' | 'setTobt'
+  | 'toggleAsrt' | 'readyEobt' | 'setEobt' | 'eobtToTobt' | 'addTsac' | 'setTsac' | 'removeTsac'
+  | 'deiceNone' | 'deiceStand' | 'deiceRemote1' | 'deiceRemote2' | 'deiceRemote3' | 'deiceRemote4' | 'deiceRemote5'
+  | 'removeCtot' | 'disableCtot' | 'enableCtot' | 'setManualCtot' | 'removeManualCtot' | 'evSlotToTobt' | 'evSlotToCtot'
+  | 'addCtoc' | 'setCtoc' | 'removeCtoc' | 'setCdt';
+
 export type UiRequest =
   | { type: 'assign'; callsign: string; sid: string; rwy: string; initial?: number }
   | { type: 'setSquawk'; callsign: string; squawk: string }
@@ -114,9 +122,9 @@ export type UiRequest =
   | { type: 'assignSquawk'; callsign: string }
   | { type: 'sendDcl'; callsign: string; sid: string; rwy: string; startup: boolean; remarks?: string }
   | { type: 'rejectDcl'; callsign: string }
-  /** runs the CDM plugin's own function; setTobt with tobt '' removes the TOBT */
   | { type: 'startup'; callsign: string }
-  | { type: 'cdm'; callsign: string; action: 'readyTobt' | 'asrtRea' | 'setRea' | 'removeRea' | 'setTobt'; tobt?: string }
+  /** runs the CDM plugin's own function; set* take a time HHMM, setTobt with '' removes the TOBT */
+  | { type: 'cdm'; callsign: string; action: CdmAction; time?: string }
   | { type: 'settings'; lvp?: boolean; autoSquawk?: boolean; autoSid?: boolean; areas?: Record<string, boolean>; customRules?: Record<string, boolean> };
 
 export interface CmdResult {

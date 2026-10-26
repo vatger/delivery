@@ -1,5 +1,6 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { flushSync } from 'react-dom';
+import { CdmMenu } from '@/components/cdm-menu';
 import { ClearanceDialog } from '@/components/clearance-dialog';
 import { DetailPanel } from '@/components/detail-panel';
 import { COLUMNS, type Column, type Editing, FlightTable, type RowState } from '@/components/flight-table';
@@ -70,8 +71,9 @@ export default function App({ user, onUserChanged }: { user: User; onUserChanged
   const [clearance, setClearance] = useState<Row>();
   const [help, setHelp] = useState(false);
   const [tokenOpen, setTokenOpen] = useState(false);
+  const [cdmMenu, setCdmMenu] = useState<Row>();
   const [jump, setJump] = useState(false);
-  const dialogOpen = !!rwyPicker || !!sidPicker || !!clearance || help || jump || tokenOpen;
+  const dialogOpen = !!rwyPicker || !!sidPicker || !!clearance || help || jump || tokenOpen || !!cdmMenu;
 
   // Keep a valid selection: first visible flight when nothing (or a vanished/hidden flight) is selected.
   useEffect(() => {
@@ -136,7 +138,7 @@ export default function App({ user, onUserChanged }: { user: User; onUserChanged
       if (c === 'tobt') {
         const v = value.trim();
         if (!/^(([01]\d|2[0-3])[0-5]\d)?$/.test(v)) return 'HHMM (UTC), or empty to remove the TOBT';
-        run(cs, v ? `TOBT ${v}` : 'TOBT removed', { type: 'cdm', callsign: cs, action: 'setTobt', tobt: v });
+        run(cs, v ? `TOBT ${v}` : 'TOBT removed', { type: 'cdm', callsign: cs, action: 'setTobt', time: v });
       } else if (c === 'cfl') {
         const p = parseAltitude(value, transAlt);
         if ('error' in p) return p.error;
@@ -308,6 +310,9 @@ export default function App({ user, onUserChanged }: { user: User; onUserChanged
             run(current.flight.callsign, remove ? 'REA removed' : 'REA', { type: 'cdm', callsign: current.flight.callsign, action: remove ? 'removeRea' : 'setRea' });
           }
           break;
+        case 'm':
+          if (!e.repeat && current) setCdmMenu(current);
+          break;
         case 'u':
           if (!e.repeat && current) startup(current);
           break;
@@ -420,6 +425,15 @@ export default function App({ user, onUserChanged }: { user: User; onUserChanged
         }}
       />
       <ClearanceDialog row={clearance} transAlt={transAlt} onClose={() => setClearance(undefined)} onConfirm={confirmClearance} onRejectDcl={rejectDcl} />
+      <CdmMenu
+        row={cdmMenu}
+        onClose={() => setCdmMenu(undefined)}
+        onRun={(action, label, time) => {
+          const cs = cdmMenu!.flight.callsign;
+          setCdmMenu(undefined);
+          run(cs, label, { type: 'cdm', callsign: cs, action, time });
+        }}
+      />
       <HelpDialog open={help} onClose={() => setHelp(false)} />
       <TokenDialog open={tokenOpen} user={user} onClose={() => setTokenOpen(false)} onChanged={onUserChanged} />
       <JumpDialog

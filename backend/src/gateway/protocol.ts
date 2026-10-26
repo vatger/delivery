@@ -120,6 +120,14 @@ export interface PluginCommand {
   msgType?: 'telex' | 'cpdlc';
 }
 
+export const CDM_ACTIONS = [
+  'readyTobt', 'asrtRea', 'setRea', 'removeRea', 'setTobt',
+  'toggleAsrt', 'readyEobt', 'setEobt', 'eobtToTobt', 'addTsac', 'setTsac', 'removeTsac',
+  'deiceNone', 'deiceStand', 'deiceRemote1', 'deiceRemote2', 'deiceRemote3', 'deiceRemote4', 'deiceRemote5',
+  'removeCtot', 'disableCtot', 'enableCtot', 'setManualCtot', 'removeManualCtot', 'evSlotToTobt', 'evSlotToCtot',
+  'addCtoc', 'setCtoc', 'removeCtoc', 'setCdt',
+] as const;
+
 export const uiMessageSchema = z.discriminatedUnion('type', [
   z.object({
     type: z.literal('assign'),
@@ -147,12 +155,15 @@ export const uiMessageSchema = z.discriminatedUnion('type', [
   }),
   /** DCL request answered with "revert to voice" */
   z.object({ type: z.literal('rejectDcl'), callsign: z.string() }),
-  /** CDM plugin functions; readyTobt = "TOBT now", setTobt with an empty tobt removes it */
+  /**
+   * CDM plugin functions (plugin CDM_FUNCTIONS). The set* actions take a time HHMM; setTobt with an empty time
+   * removes the TOBT. readyTobt = "TOBT now". The actions after setTobt need plugin 0.15.
+   */
   z.object({
     type: z.literal('cdm'),
     callsign: z.string(),
-    action: z.enum(['readyTobt', 'asrtRea', 'setRea', 'removeRea', 'setTobt']),
-    tobt: z.string().regex(/^(([01]\d|2[0-3])[0-5]\d)?$/).optional(),
+    action: z.enum(CDM_ACTIONS),
+    time: z.string().regex(/^(([01]\d|2[0-3])[0-5]\d)?$/).optional(),
   }),
   z.object({
     type: z.literal('settings'),
