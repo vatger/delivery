@@ -24,8 +24,8 @@ using namespace EuroScopePlugIn;
 
 // Backend URL, changed with ".delivery server <url>" (saved in the ES settings).
 static const char* DEFAULT_SERVER = "ws://localhost:8080";
-static const char* VERSION = "0.16";
-// Departures beyond this are no longer sent to the backend (see StillOnGround).
+static const char* VERSION = "0.17";
+// Departures beyond this are no longer sent to the backend (see GoneReason).
 static const int MAX_GROUND_SPEED_KT = 50;
 static const double MAX_DISTANCE_NM = 5.0;
 
@@ -692,22 +692,23 @@ class CDeliveryPlugin : public CPlugIn {
         return g->second.state;
     }
 
-    // Delivery only cares about departures still on the ground at airport. Flights without a radar
-    // target (filed, pilot not connected yet) stay in.
-    static bool StillOnGround(CFlightPlan& fp) {
-        if (_stricmp(fp.GetGroundState(), "DEPA") == 0) return false;
+    // Why a flight is not a departure waiting on the ground, "" if it is. Like ES' departure list: the pilot is
+    // connected (radar target) and on the ground at the airport. Flight plans without a radar target (prefiles, or
+    // flights long gone that ES knows from the statistics data) stay out.
+    static std::string GoneReason(CFlightPlan& fp) {
         CRadarTarget rt = fp.GetCorrelatedRadarTarget();
-        if (!rt.IsValid() || !rt.GetPosition().IsValid()) return true;
-        if (rt.GetPosition().GetReportedGS() >= MAX_GROUND_SPEED_KT) return false; // take-off roll or airborne
-        if (fp.GetDistanceFromOrigin() > MAX_DISTANCE_NM) return false;          // gone, or connected elsewhere
-        return true;
+        if (!rt.IsValid() || !rt.GetPosition().IsValid()) return "no radar target";
+        if (_stricmp(fp.GetGroundState(), "DEPA") == 0) return "DEPA";
+        if (rt.GetPosition().GetReportedGS() >= MAX_GROUND_SPEED_KT) return "airborne"; // or take-off roll
+        if (fp.GetDistanceFromOrigin() > MAX_DISTANCE_NM) return "away from origin";     // gone, or connected elsewhere
+        return "";
     }
 
     void SendSnapshot() {
         std::string flights; int n = 0;
         for (CFlightPlan fp = FlightPlanSelectFirst(); fp.IsValid(); fp = FlightPlanSelectNext(fp)) {
             if (_stricmp(fp.GetFlightPlanData().GetOrigin(), airport.c_str()) != 0) continue;
-            if (!StillOnGround(fp)) continue;
+            if (!GoneReason(fp).empty()) continue;
             flights += (n++ ? "," : "") + FlightJson(fp);
         }
         std::string blocked = WriteBlocked();
@@ -762,7 +763,8 @@ public:
     // ".delivery readonly on|off": blocks all writes regardless of the controller state.
     // ".delivery hoppie <logon>": stores the Hoppie logon code in the ES settings (saved with the profile).
     // ".delivery dcl on|off|station <ICAO>": connects the DCL station; must not run next to TopSky's DCL on the same station.
-    // ".delivery gnd": lists ES' ground state per departure and toggles logging of scratchpad broadcasts (diagnosis).
+    // ".delivery gnd": lists each flight from the airport with ground state, position and whether it is in the list
+    // (and why not), and toggles logging of scratchpad broadcasts (diagnosis).
     // ".delivery token <token>": plugin token from the web UI, ties this plugin to the logged-in controller.
     // ".delivery server <ws(s)://host[:port]>": backend to connect to.
     // ".delivery vsid [<folder>|auto]": sends the vSID configs again; with a folder uses that one, "auto" searches again.
@@ -815,7 +817,13 @@ public:
         if (_stricmp(s.c_str(), ".delivery gnd") == 0) {
             for (CFlightPlan fp = FlightPlanSelectFirst(); fp.IsValid(); fp = FlightPlanSelectNext(fp)) {
                 if (_stricmp(fp.GetFlightPlanData().GetOrigin(), airport.c_str()) != 0) continue;
-                Log(std::string(fp.GetCallsign()) + ": ES '" + fp.GetGroundState() + "', reported '" + GroundState(fp) + "'");
+                CRadarTarget rt = fp.GetCorrelatedRadarTarget();
+                bool seen = rt.IsValid() && rt.GetPosition().IsValid();
+                std::string gone = GoneReason(fp);
+                char pos[64] = "no radar target";
+                if (seen) snprintf(pos, sizeof pos, "GS %d kt, %.1f NM from origin", rt.GetPosition().GetReportedGS(), fp.GetDistanceFromOrigin());
+                Log(std::string(fp.GetCallsign()) + ": ES '" + fp.GetGroundState() + "', reported '" + GroundState(fp) + "', " + pos
+                    + (gone.empty() ? " -> in the list" : " -> left out: " + gone));
             }
             gndDebug = !gndDebug;
             Log(std::string("scratchpad logging ") + (gndDebug ? "on" : "off"));

@@ -11,7 +11,7 @@ const COMMANDS: { cmd: string; text: string }[] = [
   { cmd: '.delivery dcl on | off', text: 'DCL station on / off. Not together with TopSky’s DCL on the same station.' },
   { cmd: '.delivery dcl station <ICAO>', text: 'Hoppie station name, default the airport.' },
   { cmd: '.delivery readonly on | off', text: 'Blocks every write to EuroScope (observer stays read-only anyway).' },
-  { cmd: '.delivery gnd', text: 'Diagnosis: lists ground states and logs Ground Radar broadcasts.' },
+  { cmd: '.delivery gnd', text: 'Diagnosis: lists each flight with ground state, position and why it is (not) in the list; toggles logging of Ground Radar broadcasts.' },
 ];
 
 const STEPS = [
