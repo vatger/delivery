@@ -1,5 +1,5 @@
 // Stands in for EuroScope + DeliveryPlugin: replays the EDDF scenario of 2026-10-24 and executes commands on it.
-// node scripts/fake-plugin.js [port]   TOKEN=<plugin token> (default dev-1000001, accepted with DEV_LOGIN=1), CALLSIGN=EDDF_DEL
+// node scripts/fake-plugin.js [port]   TOKEN=<plugin token> (default dev-1000001, accepted with DEV_LOGIN=1), CALLSIGN=EDDF_DEL, VERSION=<plugin version> (default: the one in DeliveryPlugin.cpp)
 // VSID_DIR=<vSID airport config folder> [VSID_AIRCRAFT=<ICAO_Aircraft.json>] sends them like plugin 0.13
 // GRP_STANDS=<GRpluginStands.txt> sends the EDDF stands like plugin 0.14 and parks every flight on one of them
 const WebSocket = require('ws');
@@ -170,7 +170,7 @@ function connect() {
   let timer;
   ws.on('open', () => {
     console.log('connected');
-    ws.send(JSON.stringify({ type: 'hello', airport: 'EDDF', version: 'fake', squawkProviders: ['ccams'], callsign: process.env.CALLSIGN ?? 'EDDF_DEL' }));
+    ws.send(JSON.stringify({ type: 'hello', airport: 'EDDF', version: process.env.VERSION ?? /VERSION = "([^"]+)"/.exec(fs.readFileSync(path.join(__dirname, '../../plugin/DeliveryPlugin.cpp'), 'utf8'))[1], squawkProviders: ['ccams'], callsign: process.env.CALLSIGN ?? 'EDDF_DEL' }));
     if (process.env.VSID_DIR) ws.send(JSON.stringify(vsidMessage(process.env.VSID_DIR, process.env.VSID_AIRCRAFT)));
     if (standLines.length) ws.send(JSON.stringify({ type: 'stands', path: process.env.GRP_STANDS, content: standLines.join('\n'), error: '' }));
     ws.send(JSON.stringify({ type: 'sids', airport: 'EDDF', sids }));

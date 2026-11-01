@@ -5,7 +5,7 @@ import { Stand, apronFor, parseStands, standAt } from '../config/apron';
 import { ApronConfigService } from '../config/apron-config.service';
 import { randomUUID } from 'crypto';
 import { Subject } from 'rxjs';
-import { PluginAction, PluginCommand, PluginFlight, PluginMessage, UiMessage } from '../gateway/protocol';
+import { PLUGIN_VERSION, PluginAction, PluginCommand, PluginFlight, PluginMessage, UiMessage } from '../gateway/protocol';
 import { RulesService } from '../rules/rules.service';
 import { Suggestion } from '../rules/types';
 import { CdmServerService } from './cdm-server.service';
@@ -64,6 +64,8 @@ export interface StateMessage {
   /** static airport facts the UI needs, e.g. to show altitude vs flight level */
   airportInfo: ReturnType<RulesService['airportInfo']>;
   pluginConnected: boolean;
+  /** version of the connected plugin (null when none) and the one this backend needs */
+  plugin: { version: string | null; required: string };
   /** who works the airport through the plugin */
   owner: PluginOwner | null;
   /** reason writes are refused (observer, not this viewer's session …), null when this viewer may write */
@@ -101,6 +103,8 @@ interface AirportState {
   owner?: PluginOwner;
   /** why the plugin refuses writes (observer, playback, manual switch); no commands are sent while set */
   readOnly?: string;
+  /** from the plugin's hello; anything but PLUGIN_VERSION blocks writes */
+  pluginVersion?: string;
   flights: PluginFlight[];
   squawkProviders: string[];
   autoSquawk: boolean;
@@ -177,8 +181,10 @@ export class AirportStateService {
     });
   }
 
-  /** Why nothing may be written to ES right now: the plugin's own reason, or the owner failing the VATSIM feed check. */
+  /** Why nothing may be written to ES right now: wrong plugin version, the plugin's own reason, or the owner failing the VATSIM feed check. */
   private writeBlocked(s: AirportState): string | undefined {
+    // the gateway takes nothing from a plugin before its hello, so an unset version only occurs in tests
+    if (s.plugin && s.pluginVersion !== undefined && s.pluginVersion !== PLUGIN_VERSION) return `plugin ${s.pluginVersion} does not match this server, install plugin ${PLUGIN_VERSION}`;
     return s.readOnly ?? (s.owner && this.feed?.blockReason(s.owner.cid, s.owner.callsign));
   }
 
@@ -434,6 +440,7 @@ export class AirportStateService {
     if (s.plugin !== link) {
       // a new connection sends its own vSID folder right after hello; a repeated hello (new callsign) keeps it
       s.aircraft = undefined;
+      s.pluginVersion = undefined;
       s.vsidProblem = undefined;
       this.rules.useLiveConfig(icao);
     }
@@ -483,6 +490,7 @@ export class AirportStateService {
       case 'hello': {
         const s = this.state(icao);
         this.cdm.track(icao);
+        s.pluginVersion = msg.version;
         s.squawkProviders = msg.squawkProviders;
         s.squawkRequested.clear();
         break;
@@ -532,7 +540,8 @@ export class AirportStateService {
       airport: icao,
       airportInfo: this.rules.airportInfo(icao),
       pluginConnected: !!s.plugin,
-      owner: s.owner ?? null,
+      plugin: { version: s.plugin ? s.pluginVersion ?? null : null, required: PLUGIN_VERSION },
+      owner:s.owner ?? null,
       readOnly: (viewerCid ? this.viewerBlocked(icao, viewerCid) : this.writeBlocked(s)) ?? null,
       settings: this.rules.getSettings(icao),
       toggles: this.rules.toggles(icao),

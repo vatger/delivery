@@ -6,7 +6,7 @@ import { ConfigStore } from '../config/config-store';
 import { mtowTable } from '../config/airport-config.service';
 import { ApronConfigService } from '../config/apron-config.service';
 import { AirportConfigService } from '../config/airport-config.service';
-import { PluginCommand, PluginFlight, uiMessageSchema } from '../gateway/protocol';
+import { PLUGIN_VERSION, PluginCommand, PluginFlight, uiMessageSchema } from '../gateway/protocol';
 import { RulesService } from '../rules/rules.service';
 import { AirportStateService, PluginLink } from './airport-state.service';
 import { CdmServerService } from './cdm-server.service';
@@ -137,7 +137,7 @@ describe('AirportStateService', () => {
 
     function withProviders(providers: string[]) {
       const plugin = connect();
-      state.handlePluginMessage('EDDF', { type: 'hello', airport: 'EDDF', version: 'test', squawkProviders: providers });
+      state.handlePluginMessage('EDDF', { type: 'hello', airport: 'EDDF', version: PLUGIN_VERSION, squawkProviders: providers });
       plugin.sent.length = 0;
       return plugin;
     }
@@ -198,7 +198,7 @@ describe('AirportStateService', () => {
       await jest.advanceTimersByTimeAsync(60_000);
       snapshot([DLH8EE]);
       expect(plugin.sent).toHaveLength(1);
-      state.handlePluginMessage('EDDF', { type: 'hello', airport: 'EDDF', version: 'test', squawkProviders: [] });
+      state.handlePluginMessage('EDDF', { type: 'hello', airport: 'EDDF', version: PLUGIN_VERSION, squawkProviders: [] });
       expect((await state.handleUiMessage('EDDF', { type: 'assignSquawk', callsign: 'DLH8EE' })).error).toMatch(/CCAMS nor TopSky/);
     });
   });
@@ -318,7 +318,7 @@ describe('AirportStateService', () => {
 
     it('sends nothing at all, neither automatic nor manual', async () => {
       const plugin = connect();
-      state.handlePluginMessage('EDDF', { type: 'hello', airport: 'EDDF', version: 'test', squawkProviders: ['ccams'] });
+      state.handlePluginMessage('EDDF', { type: 'hello', airport: 'EDDF', version: PLUGIN_VERSION, squawkProviders: ['ccams'] });
       snapshot(true);
       plugin.sent.length = 0;
       await state.handleUiMessage('EDDF', { type: 'settings', autoSid: true });
@@ -384,6 +384,22 @@ describe('AirportStateService', () => {
       ['setCleared', '1'],
       ['setCleared', '1'],
     ]);
+  });
+
+  it('expects the plugin version of plugin/DeliveryPlugin.cpp', () => {
+    const cpp = readFileSync(join(__dirname, '../../../plugin/DeliveryPlugin.cpp'), 'utf8');
+    expect(/VERSION = "([^"]+)"/.exec(cpp)?.[1]).toBe(PLUGIN_VERSION);
+  });
+
+  it('writes nothing to ES while the plugin has another version', async () => {
+    const plugin = connect();
+    state.handlePluginMessage('EDDF', { type: 'hello', airport: 'EDDF', version: '0.1', squawkProviders: [] });
+    const r = await state.handleUiMessage('EDDF', { type: 'setSquawk', callsign: 'DLH8EE', squawk: '1000' });
+    expect(r).toEqual({ ok: false, error: `plugin 0.1 does not match this server, install plugin ${PLUGIN_VERSION}` });
+    expect(state.view('EDDF')).toMatchObject({ plugin: { version: '0.1', required: PLUGIN_VERSION }, readOnly: expect.stringMatching(/^plugin 0.1/) });
+    state.handlePluginMessage('EDDF', { type: 'hello', airport: 'EDDF', version: PLUGIN_VERSION, squawkProviders: [] });
+    expect((await state.handleUiMessage('EDDF', { type: 'setSquawk', callsign: 'DLH8EE', squawk: '1000' })).ok).toBe(true);
+    expect(plugin.sent).toHaveLength(1);
   });
 
   it('sets any ground state and the scratchpad (TopSky RMK) by hand; RMK only in ASCII', async () => {

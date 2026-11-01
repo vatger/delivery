@@ -17,6 +17,7 @@ import { useAirport } from '@/hooks/use-airport';
 import type { User } from '@/lib/auth';
 import { type Row, awaitsStartup, formatAltitude, parseAltitude, splitRows, toRow } from '@/lib/flight-status';
 import type { UiRequest } from '@/lib/protocol';
+import { cn } from '@/lib/utils';
 
 // ?airport=EDDK shows that airport; without it the list follows the airport of the user's own plugin
 const airport = new URLSearchParams(location.search).get('airport')?.toUpperCase() || undefined;
@@ -408,6 +409,15 @@ export default function App({ user, onUserChanged }: { user: User; onUserChanged
       <DetailPanel row={current} transAlt={transAlt} />
 
       <footer className="flex items-center gap-4 border-t bg-muted/30 px-4 py-1.5 text-xs text-muted-foreground">
+        {state && (
+          <span
+            className={cn('font-mono whitespace-nowrap', state.plugin.version && state.plugin.version !== state.plugin.required && 'text-red-300')}
+            title={`Server needs plugin ${state.plugin.required}; ${state.plugin.version ? `EuroScope runs ${state.plugin.version}` : 'no plugin connected'}`}
+          >
+            v{state.plugin.required}
+            {state.plugin.version && state.plugin.version !== state.plugin.required && ` · plugin ${state.plugin.version}`}
+          </span>
+        )}
         {SHORTCUTS.filter((s) => s.footer).map((s) => (
           <span key={s.label} className="flex items-center gap-1 whitespace-nowrap">
             {s.keys.map((k) => (

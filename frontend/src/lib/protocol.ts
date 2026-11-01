@@ -83,6 +83,8 @@ export interface StateMessage {
   airport: string;
   airportInfo: { elevation: number; transAlt: number; maxInitialClimb: number; runways: string[] };
   pluginConnected: boolean;
+  /** version of the connected plugin (null when none) and the one the backend needs; another version blocks writes */
+  plugin: { version: string | null; required: string };
   /** reason writes are refused (observer, another controller works the airport …), null when this user may write */
   readOnly: string | null;
   settings: {

@@ -47,7 +47,10 @@ export const pluginFlightSchema = z.object({
   scratchpad: z.string().optional(),
 });
 
-export const pluginMessageSchema = z.discriminatedUnion('type', [
+/** The plugin version this backend speaks to; keep equal to VERSION in plugin/DeliveryPlugin.cpp (checked by a test). */
+export const PLUGIN_VERSION = '0.18';
+
+export const pluginMessageSchema =z.discriminatedUnion('type', [
   z.object({
     type: z.literal('hello'),
     airport: z.string(),

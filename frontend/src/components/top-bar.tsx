@@ -1,5 +1,6 @@
 import { type ReactNode, useEffect, useState } from 'react';
-import { CircleHelp, KeyRound, LogOut, Plug, Settings } from 'lucide-react';
+import { CircleHelp, KeyRound, LogOut, Plug, Settings, SlidersHorizontal } from 'lucide-react';
+import { Popover } from 'radix-ui';
 import { Button } from '@/components/ui/button';
 import { Kbd } from '@/components/ui/kbd';
 import { Switch } from '@/components/ui/switch';
@@ -45,6 +46,14 @@ export function TopBar({ state, connected, rows, user, onSettings, onHelp, onTok
       <div className="flex items-center gap-3 text-xs">
         <Link ok={connected} label="Backend" />
         <Link ok={!!state?.pluginConnected} label="EuroScope" />
+        {state?.plugin.version && state.plugin.version !== state.plugin.required && (
+          <span
+            title={`EuroScope runs plugin ${state.plugin.version}, this server needs ${state.plugin.required}. Nothing is written to EuroScope until it is updated.`}
+            className="rounded-md bg-red-500/15 px-2 py-0.5 font-semibold tracking-wide text-red-300 ring-1 ring-red-500/40 ring-inset"
+          >
+            UPDATE PLUGIN {state.plugin.version} → {state.plugin.required}
+          </span>
+        )}
         {state?.pluginConnected && state.readOnly && (
           <span
             title={`${state.readOnly}. Nothing is written to EuroScope.`}
@@ -120,20 +129,7 @@ export function TopBar({ state, connected, rows, user, onSettings, onHelp, onTok
             </span>
           </span>
         )}
-        {state && Object.keys(state.toggles.areas).length > 0 && (
-          <Group label="Areas">
-            {Object.entries(state.toggles.areas).map(([name, on]) => (
-              <Toggle key={name} label={name} checked={on} onChange={(v) => onSettings({ areas: { [name]: v } })} />
-            ))}
-          </Group>
-        )}
-        {state && Object.keys(state.toggles.customRules).length > 0 && (
-          <Group label="Rules">
-            {Object.entries(state.toggles.customRules).map(([name, on]) => (
-              <Toggle key={name} label={name} checked={on} onChange={(v) => onSettings({ customRules: { [name]: v } })} />
-            ))}
-          </Group>
-        )}
+        {state && <SidToggles toggles={state.toggles} onSettings={onSettings} />}
         <Button variant="ghost" size="sm" onClick={onHelp} className="gap-2">
           <CircleHelp className="size-4" /> Help <Kbd>?</Kbd>
         </Button>
@@ -194,10 +190,48 @@ function Runways({ label, rwys, className }: { label: string; rwys?: string[]; c
   );
 }
 
+/** vSID areas and custom rules behind one button; the button shows which are on. */
+function SidToggles({ toggles, onSettings }: { toggles: StateMessage['toggles']; onSettings: Props['onSettings'] }) {
+  const areas = Object.entries(toggles.areas);
+  const rules = Object.entries(toggles.customRules);
+  if (!areas.length && !rules.length) return null;
+  const on = [...areas, ...rules].filter(([, v]) => v).map(([n]) => n);
+  return (
+    <Popover.Root>
+      <Popover.Trigger asChild>
+        <Button variant="ghost" size="sm" className="gap-2" title={on.length ? `On: ${on.join(', ')}` : 'All areas and rules off'}>
+          <SlidersHorizontal className="size-4" /> Areas &amp; rules
+          <span className="text-xs text-muted-foreground tabular-nums">
+            {on.length}/{areas.length + rules.length}
+          </span>
+        </Button>
+      </Popover.Trigger>
+      <Popover.Portal>
+        <Popover.Content align="end" sideOffset={6} className="z-50 space-y-3 rounded-md border bg-popover p-3 text-sm text-popover-foreground shadow-md">
+          {areas.length > 0 && (
+            <Group label="Areas">
+              {areas.map(([name, v]) => (
+                <Toggle key={name} label={name} checked={v} onChange={(c) => onSettings({ areas: { [name]: c } })} />
+              ))}
+            </Group>
+          )}
+          {rules.length > 0 && (
+            <Group label="Rules">
+              {rules.map(([name, v]) => (
+                <Toggle key={name} label={name} checked={v} onChange={(c) => onSettings({ customRules: { [name]: c } })} />
+              ))}
+            </Group>
+          )}
+        </Popover.Content>
+      </Popover.Portal>
+    </Popover.Root>
+  );
+}
+
 function Group({ label, children }: { label: string; children: ReactNode }) {
   return (
-    <div className="flex items-center gap-3">
-      <span className="text-xs text-muted-foreground">{label}</span>
+    <div className="space-y-2">
+      <div className="text-xs text-muted-foreground">{label}</div>
       {children}
     </div>
   );
