@@ -6,7 +6,7 @@ import { ConfigStore } from '../config/config-store';
 import { mtowTable } from '../config/airport-config.service';
 import { ApronConfigService } from '../config/apron-config.service';
 import { AirportConfigService } from '../config/airport-config.service';
-import { PluginCommand, PluginFlight } from '../gateway/protocol';
+import { PluginCommand, PluginFlight, uiMessageSchema } from '../gateway/protocol';
 import { RulesService } from '../rules/rules.service';
 import { AirportStateService, PluginLink } from './airport-state.service';
 import { CdmServerService } from './cdm-server.service';
@@ -386,8 +386,20 @@ describe('AirportStateService', () => {
     ]);
   });
 
+  it('sets any ground state and the scratchpad (TopSky RMK) by hand; RMK only in ASCII', async () => {
+    const plugin = connect();
+    await state.handleUiMessage('EDDF', { type: 'setGroundState', callsign: 'DLH8EE', state: 'NSTS' });
+    await state.handleUiMessage('EDDF', { type: 'setScratchpad', callsign: 'DLH8EE', text: 'WAIT FOR TUG' });
+    expect(plugin.sent.map((c) => [c.action, c.value])).toEqual([
+      ['setGroundState', 'NSTS'],
+      ['setScratchpad', 'WAIT FOR TUG'],
+    ]);
+    expect(uiMessageSchema.safeParse({ type: 'setScratchpad', callsign: 'DLH8EE', text: 'Grüße' }).success).toBe(false);
+    expect(uiMessageSchema.safeParse({ type: 'setGroundState', callsign: 'DLH8EE', state: 'TXIN' }).success).toBe(false);
+  });
+
   describe('DCL', () => {
-    const request = (packet: string, from = 'DLH8EE') =>
+    const request =(packet: string, from = 'DLH8EE') =>
       state.handlePluginMessage('EDDF', { type: 'hoppie', raw: `ok {${from} telex {${packet}}}` });
     const flush = () => new Promise((r) => setTimeout(r, 0));
 

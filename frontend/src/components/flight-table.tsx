@@ -7,12 +7,12 @@ import { type Row, REASON_LABEL, awaitsStartup, STATUS_COLOR, STATUS_LABEL, form
 import { cn } from '@/lib/utils';
 
 /** Cells that can be focused with ←/→ and edited with Enter. */
-export const COLUMNS = ['rwy', 'sid', 'cfl', 'sqk'] as const;
+export const COLUMNS = ['rwy', 'sid', 'cfl', 'sqk', 'gnd', 'rmk'] as const;
 export type Column = (typeof COLUMNS)[number];
 
 // One grid for header and rows so every column lines up.
 const GRID =
-  'grid grid-cols-[4px_7.5rem_3.5rem_3.5rem_3.5rem_3.5rem_4.5rem_2rem_4rem_3.5rem_10rem_5.5rem_4.5rem_4.5rem_4.5rem_3rem_minmax(6rem,1fr)_8.5rem] items-center gap-x-3';
+  'grid grid-cols-[4px_7.5rem_3.5rem_3.5rem_3.5rem_3.5rem_4.5rem_2rem_4rem_3.5rem_10rem_5.5rem_4.5rem_5.5rem_7rem_3rem_7rem_minmax(6rem,1fr)_8.5rem] items-center gap-x-3';
 
 export interface RowState {
   pending?: string;
@@ -21,7 +21,7 @@ export interface RowState {
 
 export interface Editing {
   callsign: string;
-  col: 'cfl' | 'sqk' | 'tobt';
+  col: 'cfl' | 'sqk' | 'tobt' | 'rmk';
   /** first typed character when editing started by typing */
   seed?: string;
 }
@@ -51,7 +51,7 @@ interface Props {
 export function FlightTable(props: Props) {
   const { awaiting, open, cleared, showCleared, onToggleCleared } = props;
   return (
-    <div role="grid" aria-label="Departures" className="min-w-[91rem] font-mono text-sm">
+    <div role="grid" aria-label="Departures" className="min-w-[102rem] font-mono text-sm">
       <div
         role="row"
         className={cn(
@@ -75,6 +75,7 @@ export function FlightTable(props: Props) {
         <span role="columnheader" title="Ground state (EuroScope / Ground Radar plugin)">GND</span>
         <span role="columnheader" title="Apron frequency the flight goes to, by its GRP stand (apron config on the admin page)">Apron</span>
         <span role="columnheader" title="Datalink clearance (Hoppie DCL)">DCL</span>
+        <span role="columnheader" title="Remarks: ES scratchpad, TopSky RMK (OP-TEXT2)">RMK</span>
         <span role="columnheader">Notes</span>
         <span role="columnheader" className="text-right">
           Action
@@ -319,12 +320,16 @@ function FlightRow({
         cell('sqk', f.squawk || <span className="text-muted-foreground">····</span>, { title: 'Squawk (Q)' })
       )}
 
-      <span className={cn('truncate font-sans text-xs', GROUND_STATE_COLOR[f.groundState] ?? 'text-muted-foreground')}>
-        {GROUND_STATE_LABEL[f.groundState] ?? (f.groundState || '–')}
-      </span>
+      {cell(
+        'gnd',
+        <span className={cn('truncate font-sans text-xs', GROUND_STATE_COLOR[f.groundState] ?? 'text-muted-foreground')}>
+          {GROUND_STATE_LABEL[f.groundState] ?? (f.groundState || '–')}
+        </span>,
+        { title: 'Ground state (G)' },
+      )}
 
       <span
-        className={cn('truncate text-xs', f.apron ? 'text-foreground' : 'font-sans text-muted-foreground')}
+        className="flex min-w-0 gap-1.5 truncate text-xs"
         title={
           f.apron
             ? `${f.apron.name} ${f.apron.frequency} – stand ${f.stand}`
@@ -333,7 +338,8 @@ function FlightRow({
               : 'No stand: no position yet, or not on a known GRP stand'
         }
       >
-        {f.apron?.frequency ?? (f.stand ? f.stand : '–')}
+        {f.apron && <span className="text-foreground">{f.apron.frequency}</span>}
+        <span className="font-sans text-muted-foreground">{f.stand ?? (f.apron ? '' : '–')}</span>
       </span>
 
       <span
@@ -343,6 +349,20 @@ function FlightRow({
         {f.dcl ? DCL_LABEL[f.dcl.status] : '–'}
         {f.dcl?.remarks && f.dcl.status === 'RCD' && '•'}
       </span>
+
+      {editingHere?.col === 'rmk' ? (
+        <InlineEditor
+          initial={editingHere.seed ?? f.scratchpad ?? ''}
+          seeded={editingHere.seed !== undefined}
+          placeholder="remarks"
+          onCommit={(v) => onCommit(row, 'rmk', v)}
+          onCancel={onCancelEdit}
+        />
+      ) : (
+        cell('rmk', <span className="truncate text-xs">{f.scratchpad || <span className="text-muted-foreground">–</span>}</span>, {
+          title: f.scratchpad ? `RMK: ${f.scratchpad} (P)` : 'RMK – scratchpad (P)',
+        })
+      )}
 
       {/* Notes */}
       <span className="flex min-w-0 items-center gap-1.5 font-sans text-xs">

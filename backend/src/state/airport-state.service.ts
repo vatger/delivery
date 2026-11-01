@@ -592,6 +592,10 @@ export class AirportStateService {
         if (!flight.cleared) return { ok: false, error: 'no clearance yet' };
         if (!canStartUp(flight.groundState)) return { ok: false, error: `already ${flight.groundState}` };
         return this.send(icao, 'setGroundState', msg.callsign, 'ST-UP');
+      case 'setGroundState':
+        return this.send(icao, 'setGroundState', msg.callsign, msg.state);
+      case 'setScratchpad':
+        return this.send(icao, 'setScratchpad', msg.callsign, msg.text);
       case 'assignSquawk': {
         const vfr = flight.planType?.toUpperCase() === 'V';
         const s = this.state(icao);

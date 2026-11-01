@@ -3,6 +3,7 @@ import { flushSync } from 'react-dom';
 import { CdmMenu } from '@/components/cdm-menu';
 import { ClearanceDialog } from '@/components/clearance-dialog';
 import { DetailPanel } from '@/components/detail-panel';
+import { GroundMenu } from '@/components/ground-menu';
 import { COLUMNS, type Column, type Editing, FlightTable, type RowState } from '@/components/flight-table';
 import { HelpDialog } from '@/components/help-dialog';
 import { PluginDialog } from '@/components/plugin-dialog';
@@ -77,9 +78,10 @@ export default function App({ user, onUserChanged }: { user: User; onUserChanged
   const [help, setHelp] = useState(false);
   const [tokenOpen, setTokenOpen] = useState(false);
   const [cdmMenu, setCdmMenu] = useState<Row>();
+  const [groundMenu, setGroundMenu] = useState<Row>();
   const [pluginHelp, setPluginHelp] = useState(false);
   const [jump, setJump] = useState(false);
-  const dialogOpen = !!rwyPicker || !!sidPicker || !!clearance || help || jump || tokenOpen || !!cdmMenu || pluginHelp;
+  const dialogOpen = !!rwyPicker || !!sidPicker || !!clearance || help || jump || tokenOpen || !!cdmMenu || !!groundMenu || pluginHelp;
 
   // Keep a valid selection: first visible flight when nothing (or a vanished/hidden flight) is selected.
   useEffect(() => {
@@ -127,11 +129,12 @@ export default function App({ user, onUserChanged }: { user: User; onUserChanged
 
   const editCell = useCallback(
     (row: Row, c: Column, seed?: string) => {
-      if (row.status === 'vfr' && c !== 'sqk') return;
+      if (row.status === 'vfr' && (c === 'rwy' || c === 'sid' || c === 'cfl')) return;
       setSelected(row.flight.callsign);
       setCol(c);
       if (c === 'rwy') setRwyPicker(row);
       else if (c === 'sid') openSidPicker(row);
+      else if (c === 'gnd') setGroundMenu(row);
       // Render the editor (and focus it) before the next key arrives, or fast typing loses characters.
       else flushSync(() => setEditing({ callsign: row.flight.callsign, col: c, seed }));
     },
@@ -149,6 +152,10 @@ export default function App({ user, onUserChanged }: { user: User; onUserChanged
         const p = parseAltitude(value, transAlt);
         if ('error' in p) return p.error;
         run(cs, `CFL ${formatAltitude(p.ft, transAlt)}`, { type: 'setClearedAlt', callsign: cs, altitude: p.ft });
+      } else if (c === 'rmk') {
+        const v = value.trim();
+        if (!/^[\x20-\x7E]*$/.test(v)) return 'letters, digits and punctuation only (no umlauts)';
+        run(cs, v ? `RMK ${v}` : 'RMK removed', { type: 'setScratchpad', callsign: cs, text: v });
       } else {
         const v = value.trim();
         // Empty means "give me a new code" from CCAMS / TopSky.
@@ -301,6 +308,12 @@ export default function App({ user, onUserChanged }: { user: User; onUserChanged
         case 'q':
           if (current) editCell(current, 'sqk');
           break;
+        case 'g':
+          if (!e.repeat && current) editCell(current, 'gnd');
+          break;
+        case 'p':
+          if (current) editCell(current, 'rmk');
+          break;
         case 'b':
           if (current) flushSync(() => setEditing({ callsign: current.flight.callsign, col: 'tobt' }));
           break;
@@ -445,6 +458,15 @@ export default function App({ user, onUserChanged }: { user: User; onUserChanged
           const cs = cdmMenu!.flight.callsign;
           setCdmMenu(undefined);
           run(cs, label, { type: 'cdm', callsign: cs, action, time });
+        }}
+      />
+      <GroundMenu
+        row={groundMenu}
+        onClose={() => setGroundMenu(undefined)}
+        onPick={(state, label) => {
+          const cs = groundMenu!.flight.callsign;
+          setGroundMenu(undefined);
+          run(cs, label, { type: 'setGroundState', callsign: cs, state });
         }}
       />
       <HelpDialog open={help} onClose={() => setHelp(false)} />

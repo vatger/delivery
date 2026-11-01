@@ -38,6 +38,8 @@ export interface FlightView {
   cleared: boolean;
   /** ES state (ST-UP, PUSH, TAXI, DEPA) or a Ground Radar plugin state (ONFREQ, DE-ICE, LINEUP); "" = none */
   groundState: string;
+  /** ES scratchpad = TopSky RMK (OP-TEXT2, List_OP2); missing before plugin 0.18 */
+  scratchpad?: string;
   /** default for "start-up approved" with the clearance; missing once past start-up */
   startup?: { approved: boolean; reason: string };
   /** GRP stand from the aircraft position */
@@ -114,12 +116,17 @@ export type CdmAction =
   | 'removeCtot' | 'disableCtot' | 'enableCtot' | 'setManualCtot' | 'removeManualCtot' | 'evSlotToTobt' | 'evSlotToCtot'
   | 'addCtoc' | 'setCtoc' | 'removeCtoc' | 'setCdt';
 
+/** Ground Radar plugin broadcast codes the backend accepts (backend GROUND_STATES); NSTS clears the state. */
+export type GroundStateCode = 'NSTS' | 'ONFREQ' | 'DE-ICE' | 'ST-UP' | 'PUSH' | 'TAXI' | 'LINEUP' | 'DEPA';
+
 export type UiRequest =
   | { type: 'assign'; callsign: string; sid: string; rwy: string; initial?: number }
   | { type: 'setSquawk'; callsign: string; squawk: string }
   | { type: 'setClearedAlt'; callsign: string; altitude: number }
   | { type: 'setCleared'; callsign: string; cleared: boolean; startup?: boolean }
   | { type: 'assignSquawk'; callsign: string }
+  | { type: 'setGroundState'; callsign: string; state: GroundStateCode }
+  | { type: 'setScratchpad'; callsign: string; text: string }
   | { type: 'sendDcl'; callsign: string; sid: string; rwy: string; startup: boolean; remarks?: string }
   | { type: 'rejectDcl'; callsign: string }
   | { type: 'startup'; callsign: string }

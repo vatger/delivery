@@ -122,6 +122,7 @@ function execute(cmd) {
     case 'setCleared': fp.cleared = cmd.value !== '0'; return;
     case 'hoppieSend': return; // answered by pilotAnswer
     case 'setGroundState': fp.groundState = { STUP: 'ST-UP', NSTS: '' }[cmd.value] ?? cmd.value; return;
+    case 'setScratchpad': fp.scratchpad = cmd.value; return;
     case 'assignSquawk': fp.squawk = cmd.value === 'vfr' ? '7000' : nextCode(); return; // pretends to be CCAMS
     case 'cdm': return; // the CDM plugin gives no feedback either
     default: return `unknown action ${cmd.action}`;

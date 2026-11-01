@@ -1,7 +1,7 @@
 /** Single source for the help dialog and the footer hints. */
 export const SHORTCUTS: { keys: string[]; label: string; footer?: string }[] = [
   { keys: ['↑', '↓'], label: 'Select flight (also J / K)', footer: 'Flight' },
-  { keys: ['←', '→'], label: 'Select field: RWY, SID, CFL, SQK', footer: 'Field' },
+  { keys: ['←', '→'], label: 'Select field: RWY, SID, CFL, SQK, GND, RMK', footer: 'Field' },
   { keys: ['⏎'], label: 'On a field: edit it. Otherwise: clearance; on a cleared flight start-up, once started up revoke', footer: 'Edit / clearance' },
   { keys: ['Esc'], label: 'Leave field / close dialog', footer: 'Back' },
   { keys: ['0–9'], label: 'On CFL or SQK: start typing the value' },
@@ -9,6 +9,8 @@ export const SHORTCUTS: { keys: string[]; label: string; footer?: string }[] = [
   { keys: ['S'], label: 'SID of the current runway (Tab: change runway)', footer: 'SID' },
   { keys: ['A'], label: 'Initial climb (5000, A50, FL70)', footer: 'Climb' },
   { keys: ['Q'], label: 'Squawk – type a code, or ⏎ on empty for a new one', footer: 'Squawk' },
+  { keys: ['G'], label: 'Ground state (any state, also back to none)' },
+  { keys: ['P'], label: 'RMK – scratchpad, TopSky OP-TEXT2 (empty removes it)' },
   { keys: ['C'], label: 'Clearance / revoke', footer: 'Clearance' },
   { keys: ['U'], label: 'Start-up approved for a cleared flight; in the clearance: start-up on / off', footer: 'Start-up' },
   { keys: ['V'], label: 'In the clearance, on a DCL request: send the pilot back to voice (R/T)' },

@@ -1,7 +1,7 @@
 // Delivery plugin: reports departures of its airport (see DetectAirport) to the backend over WebSocket and executes its commands in ES.
 // Protocol: one JSON object per text frame, see backend/src/gateway/protocol.ts.
 //   plugin -> server: hello, sids (sector file SIDs, once per connection), snapshot (every 5 s and after commands), result
-//   server -> plugin: {"type":"cmd","id":..,"action":"setRoute|setSquawk|setClearedAlt|setCleared|assignSquawk|setGroundState|hoppieSend|cdm","callsign":..,"value":..}
+//   server -> plugin: {"type":"cmd","id":..,"action":"setRoute|setSquawk|setClearedAlt|setCleared|assignSquawk|setGroundState|setScratchpad|hoppieSend|cdm","callsign":..,"value":..}
 //   plugin -> server: hoppie (raw answer of a Hoppie poll); the DCL logic itself lives in the backend.
 #include <windows.h>
 #include <winhttp.h>
@@ -24,7 +24,7 @@ using namespace EuroScopePlugIn;
 
 // Backend URL, changed with ".delivery server <url>" (saved in the ES settings).
 static const char* DEFAULT_SERVER = "ws://localhost:8080";
-static const char* VERSION = "0.17";
+static const char* VERSION = "0.18";
 // Departures beyond this are no longer sent to the backend (see GoneReason).
 static const int MAX_GROUND_SPEED_KT = 50;
 static const double MAX_DISTANCE_NM = 5.0;
@@ -543,6 +543,8 @@ class CDeliveryPlugin : public CPlugIn {
                 else NoteGroundState(cs, value);
             }
         }
+        // TopSky shows the scratchpad as OP-TEXT2 (tag item List_OP2), the "RMK" of the departure list
+        else if (action == "setScratchpad") { if (!fp.GetControllerAssignedData().SetScratchPadString(value.c_str())) error = "SetScratchPadString failed"; }
         else if (action == "assignSquawk") {
             // value "vfr" asks CCAMS for a VFR code; TopSky has none, VFR then gets 7000 directly.
             bool vfr = value == "vfr";
@@ -613,7 +615,7 @@ class CDeliveryPlugin : public CPlugIn {
             + ",\"rfl\":" + std::to_string(d.GetFinalAltitude()) + ",\"cleared\":" + (fp.GetClearenceFlag() ? "true" : "false")
             + ",\"groundState\":" + JStr(GroundState(fp)) + ",\"eobt\":" + JStr(d.GetEstimatedDepartureTime())
             // the CDM plugin (rpuig2001) keeps ASRT/TSAC/TOBT/TSAT/TTOT/... slash-separated in annotation 0
-            + ",\"cdm\":" + JStr(a.GetFlightStripAnnotation(0));
+            + ",\"cdm\":" + JStr(a.GetFlightStripAnnotation(0)) + ",\"scratchpad\":" + JStr(a.GetScratchPadString());
         CRadarTarget rt = fp.GetCorrelatedRadarTarget();
         CRadarTargetPositionData pos = rt.IsValid() ? rt.GetPosition() : fp.GetFPTrackPosition();
         if (pos.IsValid()) {

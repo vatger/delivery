@@ -43,6 +43,8 @@ export const pluginFlightSchema = z.object({
   position: position.optional(),
   /** PBN codes from the remarks ("PBN/A1B1C1D1" -> "A1B1C1D1"), "" if none; missing before plugin 0.13 */
   pbn: z.string().optional(),
+  /** ES scratchpad = TopSky OP-TEXT2 (tag item List_OP2, "RMK"); missing before plugin 0.18 */
+  scratchpad: z.string().optional(),
 });
 
 export const pluginMessageSchema = z.discriminatedUnion('type', [
@@ -104,11 +106,12 @@ export type PluginMessage = z.infer<typeof pluginMessageSchema>;
 /**
  * setCleared: value "1" sets, "0" revokes. assignSquawk: value "ifr" / "vfr", done by CCAMS or TopSky.
  * setGroundState: value is a Ground Radar plugin broadcast code, e.g. "ST-UP" (plugin 0.9).
+ * setScratchpad: value is the new scratchpad text (TopSky RMK / List_OP2, plugin 0.18).
  * hoppieSend: value is the Hoppie packet for callsign, msgType "telex" or "cpdlc" (plugin 0.10).
  * cdm: value is a CDM plugin function, "setTobt:HHMM" with the time (plugin 0.11). The CDM plugin gives no
  * feedback; "ok" means the function was started, not that CDM accepted it.
  */
-export type PluginAction = 'setRoute' | 'setSquawk' | 'setClearedAlt' | 'setCleared' | 'assignSquawk' | 'setGroundState' | 'hoppieSend' | 'cdm';
+export type PluginAction = 'setRoute' | 'setSquawk' | 'setClearedAlt' | 'setCleared' | 'assignSquawk' | 'setGroundState' | 'setScratchpad' | 'hoppieSend' | 'cdm';
 
 /** Kept flat with a string value so the plugin can parse it without a JSON library. */
 export interface PluginCommand {
@@ -128,6 +131,9 @@ export const CDM_ACTIONS = [
   'addCtoc', 'setCtoc', 'removeCtoc', 'setCdt',
 ] as const;
 
+/** Ground states a departure can be set to by hand (plugin GROUND_STATE_CODES). */
+export const GROUND_STATES = ['NSTS', 'ONFREQ', 'DE-ICE', 'ST-UP', 'PUSH', 'TAXI', 'LINEUP', 'DEPA'] as const;
+
 export const uiMessageSchema = z.discriminatedUnion('type', [
   z.object({
     type: z.literal('assign'),
@@ -142,6 +148,10 @@ export const uiMessageSchema = z.discriminatedUnion('type', [
   z.object({ type: z.literal('setCleared'), callsign: z.string(), cleared: z.boolean().default(true), startup: z.boolean().optional() }),
   /** start-up approved (ground state ST-UP) for a flight that already has its clearance */
   z.object({ type: z.literal('startup'), callsign: z.string() }),
+  /** any ground state by hand, as a Ground Radar plugin broadcast code; NSTS clears it */
+  z.object({ type: z.literal('setGroundState'), callsign: z.string(), state: z.enum(GROUND_STATES) }),
+  /** scratchpad / TopSky RMK; printable ASCII only, ES stores ANSI */
+  z.object({ type: z.literal('setScratchpad'), callsign: z.string(), text: z.string().max(100).regex(/^[\x20-\x7E]*$/) }),
   /** new code from CCAMS / TopSky */
   z.object({ type: z.literal('assignSquawk'), callsign: z.string() }),
   /** answers a DCL request; sid/rwy as just assigned, ES may not report them yet */
