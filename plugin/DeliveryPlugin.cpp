@@ -1,6 +1,6 @@
 // Delivery plugin: reports departures of its airport (see DetectAirport) to the backend over WebSocket and executes its commands in ES.
 // Protocol: one JSON object per text frame, see backend/src/gateway/protocol.ts.
-//   plugin -> server: hello, sids (sector file SIDs, once per connection), snapshot (every 5 s and after commands), result
+//   plugin -> server: hello, sids (sector file SIDs, once per connection), vsid, stands, snapshot (every 5 s and after commands), result
 //   server -> plugin: {"type":"cmd","id":..,"action":"setRoute|setSquawk|setClearedAlt|setCleared|assignSquawk|setGroundState|setScratchpad|hoppieSend|cdm","callsign":..,"value":..}
 //   plugin -> server: hoppie (raw answer of a Hoppie poll); the DCL logic itself lives in the backend.
 #include <windows.h>

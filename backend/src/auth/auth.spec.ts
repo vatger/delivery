@@ -1,9 +1,9 @@
-import { mkdtempSync } from 'fs';
-import { tmpdir } from 'os';
-import { join } from 'path';
+import { mkdtempSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
 import { SESSION_MS, signSession, verifySession } from './session';
 import { TokenStore } from './token-store';
-import { VatsimFeedService, parseControllers } from './vatsim-feed.service';
+import { parseControllers, VatsimFeedService } from './vatsim-feed.service';
 
 describe('session cookie', () => {
   const user = { cid: '1234567', name: 'Test User' };

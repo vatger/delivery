@@ -1,4 +1,4 @@
-import { useEffect, useState } from 'react';
+import { useCallback, useEffect, useState } from 'react';
 
 export interface User {
   cid: string;
@@ -12,14 +12,17 @@ export interface User {
 /** Logged-in user from the session cookie; null when logged out, undefined while loading. */
 export function useMe() {
   const [user, setUser] = useState<User | null>();
-  const reload = () =>
-    fetch('/auth/me')
-      .then((r) => r.json())
-      .then((d) => setUser(d.user))
-      .catch(() => setUser(null));
+  const reload = useCallback(
+    () =>
+      fetch('/auth/me')
+        .then((r) => r.json())
+        .then((d) => setUser(d.user))
+        .catch(() => setUser(null)),
+    [],
+  );
   useEffect(() => {
     reload();
-  }, []);
+  }, [reload]);
   return { user, reload };
 }
 

@@ -1,7 +1,7 @@
 import { useState } from 'react';
 import { Button } from '@/components/ui/button';
 import { Dialog, DialogContent, DialogDescription, DialogHeader, DialogTitle } from '@/components/ui/dialog';
-import { type User, api } from '@/lib/auth';
+import { api, type User } from '@/lib/auth';
 
 /** Creates / revokes the plugin token that ties the user's EuroScope plugin to their login. */
 export function TokenDialog({ open, user, onClose, onChanged }: { open: boolean; user: User; onClose(): void; onChanged(): void }) {
@@ -38,8 +38,8 @@ export function TokenDialog({ open, user, onClose, onChanged }: { open: boolean;
         <DialogHeader>
           <DialogTitle>Plugin token</DialogTitle>
           <DialogDescription>
-            The token ties the EuroScope plugin to your VATSIM login ({user.cid}). Enter it once in EuroScope and save the settings. Only you can see the
-            token, right after creating it; a new token replaces the old one.
+            The token ties the EuroScope plugin to your VATSIM login ({user.cid}). Enter it once in EuroScope and save the settings. Only
+            you can see the token, right after creating it; a new token replaces the old one.
           </DialogDescription>
         </DialogHeader>
         {command ? (

@@ -1,11 +1,6 @@
 import { z } from 'zod';
 
 // Wire protocol. One JSON object per WebSocket text frame, discriminated by "type".
-//
-// Plugin -> server:  hello, sids, snapshot, result
-// Server -> plugin:  cmd
-// UI -> server:      assign, setSquawk, setClearedAlt, setCleared, settings
-// Server -> UI:      state, cmdResult
 
 const position = z.object({ lat: z.number(), lon: z.number() });
 
@@ -50,7 +45,7 @@ export const pluginFlightSchema = z.object({
 /** The plugin version this backend speaks to; keep equal to VERSION in plugin/DeliveryPlugin.cpp (checked by a test). */
 export const PLUGIN_VERSION = '0.18';
 
-export const pluginMessageSchema =z.discriminatedUnion('type', [
+export const pluginMessageSchema = z.discriminatedUnion('type', [
   z.object({
     type: z.literal('hello'),
     airport: z.string(),
@@ -114,7 +109,16 @@ export type PluginMessage = z.infer<typeof pluginMessageSchema>;
  * cdm: value is a CDM plugin function, "setTobt:HHMM" with the time (plugin 0.11). The CDM plugin gives no
  * feedback; "ok" means the function was started, not that CDM accepted it.
  */
-export type PluginAction = 'setRoute' | 'setSquawk' | 'setClearedAlt' | 'setCleared' | 'assignSquawk' | 'setGroundState' | 'setScratchpad' | 'hoppieSend' | 'cdm';
+export type PluginAction =
+  | 'setRoute'
+  | 'setSquawk'
+  | 'setClearedAlt'
+  | 'setCleared'
+  | 'assignSquawk'
+  | 'setGroundState'
+  | 'setScratchpad'
+  | 'hoppieSend'
+  | 'cdm';
 
 /** Kept flat with a string value so the plugin can parse it without a JSON library. */
 export interface PluginCommand {
@@ -127,11 +131,36 @@ export interface PluginCommand {
 }
 
 export const CDM_ACTIONS = [
-  'readyTobt', 'asrtRea', 'setRea', 'removeRea', 'setTobt',
-  'toggleAsrt', 'readyEobt', 'setEobt', 'eobtToTobt', 'addTsac', 'setTsac', 'removeTsac',
-  'deiceNone', 'deiceStand', 'deiceRemote1', 'deiceRemote2', 'deiceRemote3', 'deiceRemote4', 'deiceRemote5',
-  'removeCtot', 'disableCtot', 'enableCtot', 'setManualCtot', 'removeManualCtot', 'evSlotToTobt', 'evSlotToCtot',
-  'addCtoc', 'setCtoc', 'removeCtoc', 'setCdt',
+  'readyTobt',
+  'asrtRea',
+  'setRea',
+  'removeRea',
+  'setTobt',
+  'toggleAsrt',
+  'readyEobt',
+  'setEobt',
+  'eobtToTobt',
+  'addTsac',
+  'setTsac',
+  'removeTsac',
+  'deiceNone',
+  'deiceStand',
+  'deiceRemote1',
+  'deiceRemote2',
+  'deiceRemote3',
+  'deiceRemote4',
+  'deiceRemote5',
+  'removeCtot',
+  'disableCtot',
+  'enableCtot',
+  'setManualCtot',
+  'removeManualCtot',
+  'evSlotToTobt',
+  'evSlotToCtot',
+  'addCtoc',
+  'setCtoc',
+  'removeCtoc',
+  'setCdt',
 ] as const;
 
 /** Ground states a departure can be set to by hand (plugin GROUND_STATE_CODES). */
@@ -154,7 +183,14 @@ export const uiMessageSchema = z.discriminatedUnion('type', [
   /** any ground state by hand, as a Ground Radar plugin broadcast code; NSTS clears it */
   z.object({ type: z.literal('setGroundState'), callsign: z.string(), state: z.enum(GROUND_STATES) }),
   /** scratchpad / TopSky RMK; printable ASCII only, ES stores ANSI */
-  z.object({ type: z.literal('setScratchpad'), callsign: z.string(), text: z.string().max(100).regex(/^[\x20-\x7E]*$/) }),
+  z.object({
+    type: z.literal('setScratchpad'),
+    callsign: z.string(),
+    text: z
+      .string()
+      .max(100)
+      .regex(/^[\x20-\x7E]*$/),
+  }),
   /** new code from CCAMS / TopSky */
   z.object({ type: z.literal('assignSquawk'), callsign: z.string() }),
   /** answers a DCL request; sid/rwy as just assigned, ES may not report them yet */
@@ -176,7 +212,10 @@ export const uiMessageSchema = z.discriminatedUnion('type', [
     type: z.literal('cdm'),
     callsign: z.string(),
     action: z.enum(CDM_ACTIONS),
-    time: z.string().regex(/^(([01]\d|2[0-3])[0-5]\d)?$/).optional(),
+    time: z
+      .string()
+      .regex(/^(([01]\d|2[0-3])[0-5]\d)?$/)
+      .optional(),
   }),
   z.object({
     type: z.literal('settings'),

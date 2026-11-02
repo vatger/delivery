@@ -1,9 +1,9 @@
-import { type ReactNode, useEffect, useRef, useState } from 'react';
 import { Check, ChevronRight, CircleAlert, Loader2 } from 'lucide-react';
+import { type ReactNode, useEffect, useRef, useState } from 'react';
 import { Button } from '@/components/ui/button';
 import { Kbd } from '@/components/ui/kbd';
 import { Tooltip, TooltipContent, TooltipTrigger } from '@/components/ui/tooltip';
-import { type Row, REASON_LABEL, awaitsStartup, STATUS_COLOR, STATUS_LABEL, formatAltitude, minutesUntil } from '@/lib/flight-status';
+import { awaitsStartup, formatAltitude, minutesUntil, REASON_LABEL, type Row, STATUS_COLOR, STATUS_LABEL } from '@/lib/flight-status';
 import { cn } from '@/lib/utils';
 
 /** Cells that can be focused with ←/→ and edited with Enter. */
@@ -61,10 +61,18 @@ export function FlightTable(props: Props) {
       >
         <span />
         <span role="columnheader">Callsign</span>
-        <span role="columnheader" title="CDM TOBT, else the filed EOBT">TOBT</span>
-        <span role="columnheader" title="CDM TSAT">TSAT</span>
-        <span role="columnheader" title="CDM ASRT – pilot reported ready">ASRT</span>
-        <span role="columnheader" title="CTOT – slot from CDM/ECFMP">CTOT</span>
+        <span role="columnheader" title="CDM TOBT, else the filed EOBT">
+          TOBT
+        </span>
+        <span role="columnheader" title="CDM TSAT">
+          TSAT
+        </span>
+        <span role="columnheader" title="CDM ASRT – pilot reported ready">
+          ASRT
+        </span>
+        <span role="columnheader" title="CTOT – slot from CDM/ECFMP">
+          CTOT
+        </span>
         <span role="columnheader">Type</span>
         <span role="columnheader">WTC</span>
         <span role="columnheader">Dest</span>
@@ -72,10 +80,18 @@ export function FlightTable(props: Props) {
         <span role="columnheader">SID</span>
         <span role="columnheader">CFL</span>
         <span role="columnheader">SQK</span>
-        <span role="columnheader" title="Ground state (EuroScope / Ground Radar plugin)">GND</span>
-        <span role="columnheader" title="Apron frequency the flight goes to, by its GRP stand (apron config on the admin page)">Apron</span>
-        <span role="columnheader" title="Datalink clearance (Hoppie DCL)">DCL</span>
-        <span role="columnheader" title="Remarks: ES scratchpad, TopSky RMK (OP-TEXT2)">RMK</span>
+        <span role="columnheader" title="Ground state (EuroScope / Ground Radar plugin)">
+          GND
+        </span>
+        <span role="columnheader" title="Apron frequency the flight goes to, by its GRP stand (apron config on the admin page)">
+          Apron
+        </span>
+        <span role="columnheader" title="Datalink clearance (Hoppie DCL)">
+          DCL
+        </span>
+        <span role="columnheader" title="Remarks: ES scratchpad, TopSky RMK (OP-TEXT2)">
+          RMK
+        </span>
         <span role="columnheader">Notes</span>
         <span role="columnheader" className="text-right">
           Action
@@ -103,8 +119,7 @@ export function FlightTable(props: Props) {
         className="flex h-9 w-full items-center gap-2 border-y bg-muted/30 px-3 font-sans text-xs font-medium uppercase tracking-wide text-muted-foreground hover:bg-muted/50"
       >
         <ChevronRight className={cn('size-4 transition-transform', showCleared && 'rotate-90')} />
-        Cleared ({cleared.length})
-        <Kbd className="ml-1">X</Kbd>
+        Cleared ({cleared.length})<Kbd className="ml-1">X</Kbd>
       </button>
       {showCleared && cleared.map((row) => <FlightRow key={row.flight.callsign} row={row} {...props} />)}
     </div>
@@ -113,7 +128,10 @@ export function FlightTable(props: Props) {
 
 function SectionHeader({ children }: { children: ReactNode }) {
   return (
-    <div role="row" className="flex h-8 items-center border-b bg-muted/30 px-3 font-sans text-xs font-medium uppercase tracking-wide text-muted-foreground">
+    <div
+      role="row"
+      className="flex h-8 items-center border-b bg-muted/30 px-3 font-sans text-xs font-medium uppercase tracking-wide text-muted-foreground"
+    >
       {children}
     </div>
   );
@@ -127,13 +145,22 @@ function tsatColor(minutes: number | undefined): string {
   if (minutes === undefined) return 'text-muted-foreground';
   if (minutes < -5) return 'text-red-400';
   if (minutes <= 5)
-    return cn('rounded bg-emerald-500/20 px-1 font-semibold text-emerald-300 ring-1 ring-emerald-500/50 ring-inset', minutes <= -4 && 'motion-safe:animate-pulse');
+    return cn(
+      'rounded bg-emerald-500/20 px-1 font-semibold text-emerald-300 ring-1 ring-emerald-500/50 ring-inset',
+      minutes <= -4 && 'motion-safe:animate-pulse',
+    );
   if (minutes > 30) return 'text-muted-foreground';
   return 'text-foreground';
 }
 
 // Texts as the Ground Radar plugin shows them.
-const GROUND_STATE_LABEL: Record<string, string> = { ONFREQ: 'ON FREQ', 'DE-ICE': 'DEICE', 'ST-UP': 'START UP', LINEUP: 'LINE UP', DEPA: 'TAKE OFF' };
+const GROUND_STATE_LABEL: Record<string, string> = {
+  ONFREQ: 'ON FREQ',
+  'DE-ICE': 'DEICE',
+  'ST-UP': 'START UP',
+  LINEUP: 'LINE UP',
+  DEPA: 'TAKE OFF',
+};
 const GROUND_STATE_COLOR: Record<string, string> = {
   ONFREQ: 'text-sky-300',
   'DE-ICE': 'text-cyan-300',
@@ -192,7 +219,7 @@ function FlightRow({
 
   // Columns show what ES has once decided, otherwise the suggestion. Amber marks exactly what the clearance would change.
   const decided = status === 'ready' || status === 'cleared' || row.explicit;
-  const shown = decided ? current : best ?? current;
+  const shown = decided ? current : (best ?? current);
   const pending = !decided && !!best;
   const sidChanges = pending && current?.sid !== best.sid;
   const rwyChanges = pending && current?.rwy !== best.rwy;
@@ -229,7 +256,7 @@ function FlightRow({
         state?.error && 'bg-red-500/10',
       )}
     >
-      <span className={cn('h-7 w-1 rounded-full', color.stripe)} aria-label={STATUS_LABEL[status]} />
+      <span role="img" className={cn('h-7 w-1 rounded-full', color.stripe)} aria-label={STATUS_LABEL[status]} />
 
       <span className={cn('font-semibold tracking-wide', !done && 'text-foreground')}>{f.callsign}</span>
       {/* TOBT from CDM; without CDM data the filed EOBT, dimmed */}
@@ -364,7 +391,6 @@ function FlightRow({
         })
       )}
 
-      {/* Notes */}
       <span className="flex min-w-0 items-center gap-1.5 font-sans text-xs">
         {state?.error ? (
           <span className="flex items-center gap-1 truncate text-red-300">
@@ -380,7 +406,6 @@ function FlightRow({
         )}
       </span>
 
-      {/* Action */}
       <span className="flex justify-end">
         {state?.pending ? (
           <span className="flex items-center gap-1.5 font-sans text-xs text-muted-foreground">
@@ -409,7 +434,10 @@ function FlightRow({
               size="sm"
               variant="ghost"
               tabIndex={-1}
-              className={cn('h-7 gap-2 font-sans text-xs text-muted-foreground hover:text-red-300', !isSelected && 'invisible group-hover:visible')}
+              className={cn(
+                'h-7 gap-2 font-sans text-xs text-muted-foreground hover:text-red-300',
+                !isSelected && 'invisible group-hover:visible',
+              )}
               onClick={(e) => {
                 e.stopPropagation();
                 onFocusCell(f.callsign, undefined);

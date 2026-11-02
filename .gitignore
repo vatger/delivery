@@ -2,3 +2,9 @@
 # runtime data: config versions, plugin token hashes
 backend/data/
 backend/.env
+# local only: EuroScope SDK and notes, dev stub, plugin build output
+docs/
+devserver/
+PLAN.md
+plugin/build/
+plugin/build.log

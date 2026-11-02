@@ -1,10 +1,10 @@
-import { useEffect, useRef, useState } from 'react';
 import { TriangleAlert } from 'lucide-react';
+import { useEffect, useRef, useState } from 'react';
 import { Button } from '@/components/ui/button';
 import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle } from '@/components/ui/dialog';
 import { Kbd } from '@/components/ui/kbd';
 import { Switch } from '@/components/ui/switch';
-import { type Row, formatAltitude } from '@/lib/flight-status';
+import { formatAltitude, type Row } from '@/lib/flight-status';
 import { cn } from '@/lib/utils';
 
 interface Props {
@@ -52,7 +52,8 @@ export function ClearanceDialog({ row, transAlt, onClose, onConfirm, onRejectDcl
     else changes.push('clearance flag');
     if (startupOffered && startup) changes.push('ground state START UP');
     if (f && !f.squawk) warnings.push('No squawk assigned.');
-    if (row.best && (row.best.sid !== plan.sid || row.best.rwy !== plan.rwy)) warnings.push(`Differs from the suggestion ${row.best.sid}/${row.best.rwy}.`);
+    if (row.best && (row.best.sid !== plan.sid || row.best.rwy !== plan.rwy))
+      warnings.push(`Differs from the suggestion ${row.best.sid}/${row.best.rwy}.`);
     const candidate = f?.suggestion.candidates.find((c) => c.sid === plan.sid && c.rwy === plan.rwy);
     if (candidate && !candidate.equipOk) warnings.push('SID does not fit the aircraft equipment.');
   }
@@ -96,15 +97,17 @@ export function ClearanceDialog({ row, transAlt, onClose, onConfirm, onRejectDcl
             <Field label="Runway" value={plan.rwy} />
             <Field label="Initial climb" value={plan.initial > 0 ? formatAltitude(plan.initial, transAlt) : '–'} />
             <Field label="Squawk" value={f.squawk || '––––'} warn={!f.squawk} />
-            {f.cdm?.tsat ? (
-              <Field label="TSAT" value={`${f.cdm.tsat}Z`} />
-            ) : (
-              <Field label="EOBT" value={f.eobt ? `${f.eobt}Z` : '–'} />
-            )}
+            {f.cdm?.tsat ? <Field label="TSAT" value={`${f.cdm.tsat}Z`} /> : <Field label="EOBT" value={f.eobt ? `${f.eobt}Z` : '–'} />}
             <Field
               label={f.apron ? `Next: ${f.apron.name}` : 'Next frequency'}
               value={f.apron?.frequency ?? (f.stand ? `stand ${f.stand}` : '–')}
-              title={f.apron ? `Stand ${f.stand}` : f.stand ? 'No apron frequency configured for this stand' : 'No stand known (no position, or not on a GRP stand)'}
+              title={
+                f.apron
+                  ? `Stand ${f.stand}`
+                  : f.stand
+                    ? 'No apron frequency configured for this stand'
+                    : 'No stand known (no position, or not on a GRP stand)'
+              }
             />
           </dl>
         ) : (
@@ -132,7 +135,9 @@ export function ClearanceDialog({ row, transAlt, onClose, onConfirm, onRejectDcl
             <span className={startup ? 'font-medium text-emerald-300' : 'text-muted-foreground'}>
               {startup ? 'Start-up approved' : 'Start-up not approved'}
             </span>
-            <span className="text-xs text-muted-foreground">default: {f!.startup!.approved ? 'approved' : 'hold'} ({f!.startup!.reason})</span>
+            <span className="text-xs text-muted-foreground">
+              default: {f!.startup!.approved ? 'approved' : 'hold'} ({f!.startup!.reason})
+            </span>
             <Kbd className="ml-auto">U</Kbd>
           </label>
         )}
@@ -155,7 +160,12 @@ export function ClearanceDialog({ row, transAlt, onClose, onConfirm, onRejectDcl
             Cancel <Kbd>Esc</Kbd>
           </Button>
           {dcl && (
-            <Button variant="outline" onClick={() => row && onRejectDcl(row)} className="gap-2" title="Reject the datalink request: revert to voice">
+            <Button
+              variant="outline"
+              onClick={() => row && onRejectDcl(row)}
+              className="gap-2"
+              title="Reject the datalink request: revert to voice"
+            >
               Voice (R/T) <Kbd>V</Kbd>
             </Button>
           )}

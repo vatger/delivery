@@ -2,7 +2,11 @@
 export const SHORTCUTS: { keys: string[]; label: string; footer?: string }[] = [
   { keys: ['↑', '↓'], label: 'Select flight (also J / K)', footer: 'Flight' },
   { keys: ['←', '→'], label: 'Select field: RWY, SID, CFL, SQK, GND, RMK', footer: 'Field' },
-  { keys: ['⏎'], label: 'On a field: edit it. Otherwise: clearance; on a cleared flight start-up, once started up revoke', footer: 'Edit / clearance' },
+  {
+    keys: ['⏎'],
+    label: 'On a field: edit it. Otherwise: clearance; on a cleared flight start-up, once started up revoke',
+    footer: 'Edit / clearance',
+  },
   { keys: ['Esc'], label: 'Leave field / close dialog', footer: 'Back' },
   { keys: ['0–9'], label: 'On CFL or SQK: start typing the value' },
   { keys: ['R'], label: 'Runway, then SID', footer: 'Runway' },

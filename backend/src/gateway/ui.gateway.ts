@@ -1,6 +1,6 @@
+import { IncomingMessage } from 'node:http';
 import { Logger } from '@nestjs/common';
 import { OnGatewayConnection, WebSocketGateway } from '@nestjs/websockets';
-import { IncomingMessage } from 'http';
 import { WebSocket } from 'ws';
 import { sessionOf } from '../auth/session';
 import { AirportStateService } from '../state/airport-state.service';

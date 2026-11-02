@@ -3,10 +3,18 @@ import { Flight } from '../rules/types';
 
 // vSID's FAA capability -> ICAO equipment table (fplnManager getEquip); unknown letters count as L.
 const FAA_TO_ICAO: Record<string, string> = {
-  D: 'SDF', B: 'SDF', A: 'SDF',
-  M: 'DFILTUV', N: 'DFILTUV', P: 'DFILTUV',
-  Y: 'SDFIRY', C: 'SDFIRY', I: 'SDFIRY',
-  V: 'SDFGRY', S: 'SDFGRY', G: 'SDFGRY',
+  D: 'SDF',
+  B: 'SDF',
+  A: 'SDF',
+  M: 'DFILTUV',
+  N: 'DFILTUV',
+  P: 'DFILTUV',
+  Y: 'SDFIRY',
+  C: 'SDFIRY',
+  I: 'SDFIRY',
+  V: 'SDFGRY',
+  S: 'SDFGRY',
+  G: 'SDFGRY',
   W: 'SDFWY',
   Z: 'SDE2E3FIJ1RWY',
   L: 'SDE2E3FGIJ1RWY',
@@ -84,9 +92,9 @@ const CDM_FIELDS = ['asrt', 'tsac', 'tobt', 'tsat', 'ttot', 'deIce', 'ecfmpId', 
 
 /** Parses flight strip annotation 0 of the CDM plugin. Undefined when the annotation is not CDM data. */
 export function parseCdm(annotation: string | undefined): CdmTimes | undefined {
-  if (!annotation || !annotation.includes('/')) return undefined;
+  if (!annotation?.includes('/')) return undefined;
   const raw: Record<string, string> = {};
-  annotation.split('/').forEach((v, i) => i < CDM_FIELDS.length && (raw[CDM_FIELDS[i]] = v.trim()));
+  for (const [i, v] of annotation.split('/').slice(0, CDM_FIELDS.length).entries()) raw[CDM_FIELDS[i]] = v.trim();
   // times may carry seconds ("HHMMSS"); anything else in a time slot means it is not CDM's annotation
   const time = (v: string | undefined) => (v && /^\d{4}(\d{2})?$/.test(v) ? v.slice(0, 4) : undefined);
   const out: CdmTimes = {

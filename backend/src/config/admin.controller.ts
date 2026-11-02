@@ -33,7 +33,14 @@ export class AdminController {
         icao,
         {
           activeId: this.configs.activeId(icao) ?? null,
-          versions: store.versions(icao).map(({ id, version: { wef, updatedBy, updatedAt, comment } }) => ({ id, wef, airac: airacAt(Date.parse(wef)).ident, updatedBy, updatedAt, comment })),
+          versions: store.versions(icao).map(({ id, version: { wef, updatedBy, updatedAt, comment } }) => ({
+            id,
+            wef,
+            airac: airacAt(Date.parse(wef)).ident,
+            updatedBy,
+            updatedAt,
+            comment,
+          })),
           live: this.configs.liveConfig(icao) ? { source: this.configs.liveConfig(icao)!.source } : null,
         },
       ]),
@@ -92,7 +99,13 @@ export class AdminController {
     const { wef, comment, config } = parsed.data;
     const errors = validateAirport(icaoParam(icao), config);
     if (errors.length) throw new BadRequestException(errors);
-    const id = this.configs.store.save(icao, { wef: new Date(wef).toISOString(), comment, config, updatedBy: user.cid, updatedAt: new Date().toISOString() });
+    const id = this.configs.store.save(icao, {
+      wef: new Date(wef).toISOString(),
+      comment,
+      config,
+      updatedBy: user.cid,
+      updatedAt: new Date().toISOString(),
+    });
     this.configs.reload(icao);
     return { id };
   }

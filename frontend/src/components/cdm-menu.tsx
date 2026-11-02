@@ -80,9 +80,18 @@ const GROUPS: { heading: string; items: Item[] }[] = [
 const HHMM = /^([01]\d|2[0-3])[0-5]\d$/;
 
 /** All CDM plugin functions for one flight. Type to filter, Enter runs; functions with a time ask for it first. */
-export function CdmMenu({ row, onClose, onRun }: { row?: Row; onClose(): void; onRun(action: CdmAction, label: string, time?: string): void }) {
+export function CdmMenu({
+  row,
+  onClose,
+  onRun,
+}: {
+  row?: Row;
+  onClose(): void;
+  onRun(action: CdmAction, label: string, time?: string): void;
+}) {
   const [asking, setAsking] = useState<Item>();
   const [value, setValue] = useState('');
+  // biome-ignore lint/correctness/useExhaustiveDependencies: reset the prompt when another flight is selected
   useEffect(() => setAsking(undefined), [row]);
 
   const pick = (item: Item) => {

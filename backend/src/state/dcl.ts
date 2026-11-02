@@ -44,7 +44,10 @@ export function parseDclRequest(packet: string): DclRequest | undefined {
   if (classic) {
     const [, callsign, acftType, dest, origin, stand, atis, rest] = classic;
     const telex = rest.trim().endsWith('@@@');
-    const remarks = rest.replace(/@@@\s*$/, '').replace(/\s+/g, ' ').trim();
+    const remarks = rest
+      .replace(/@@@\s*$/, '')
+      .replace(/\s+/g, ' ')
+      .trim();
     return { callsign, acftType, dest, origin, stand, atis, remarks: remarks || undefined, telex };
   }
   // RCD 000 / ABC123-EFHK-GATE 22-ESSA / ATIS P / -TYP/A320 / -RMK/HELLO

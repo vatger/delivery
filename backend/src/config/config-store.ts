@@ -1,5 +1,5 @@
-import { copyFileSync, existsSync, mkdirSync, readdirSync, readFileSync, renameSync, unlinkSync, writeFileSync } from 'fs';
-import { join } from 'path';
+import { copyFileSync, existsSync, mkdirSync, readdirSync, readFileSync, renameSync, unlinkSync, writeFileSync } from 'node:fs';
+import { join } from 'node:path';
 
 /** One stored config version: the raw airport object as in eddf.json (without the ICAO key) plus metadata. */
 export interface ConfigVersion {
@@ -32,8 +32,8 @@ export function nextAiracs(t: Date | number, count: number) {
 /** File-safe id of a WEF time: 2026-11-26T00:00:00.000Z -> 20261126T0000Z */
 export function versionId(wef: string): string {
   const d = new Date(wef);
-  if (isNaN(+d)) throw new Error(`invalid wef ${wef}`);
-  return d.toISOString().replace(/[-:]/g, '').slice(0, 13) + 'Z';
+  if (Number.isNaN(+d)) throw new Error(`invalid wef ${wef}`);
+  return `${d.toISOString().replace(/[-:]/g, '').slice(0, 13)}Z`;
 }
 
 /**
@@ -45,7 +45,9 @@ export class ConfigStore {
 
   airports(): string[] {
     if (!existsSync(this.dir)) return [];
-    return readdirSync(this.dir, { withFileTypes: true }).filter((e) => e.isDirectory()).map((e) => e.name);
+    return readdirSync(this.dir, { withFileTypes: true })
+      .filter((e) => e.isDirectory())
+      .map((e) => e.name);
   }
 
   versions(icao: string): { id: string; version: ConfigVersion }[] {

@@ -25,7 +25,8 @@ export class RulesService {
     const s = this.settings.get(icao);
     if (!s || !this.config.has(icao)) return;
     const airport = this.config.get(icao);
-    const keep = (o: Record<string, boolean> | undefined, known: object) => o && Object.fromEntries(Object.entries(o).filter(([k]) => k in known));
+    const keep = (o: Record<string, boolean> | undefined, known: object) =>
+      o && Object.fromEntries(Object.entries(o).filter(([k]) => k in known));
     this.settings.set(icao, { ...s, areas: keep(s.areas, airport.areas), customRules: keep(s.customRules, airport.customRules) });
   }
 

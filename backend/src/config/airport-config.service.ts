@@ -1,9 +1,9 @@
+import { readFileSync } from 'node:fs';
+import { resolve } from 'node:path';
 import { Injectable, Logger, NotFoundException, OnModuleDestroy, OnModuleInit, Optional } from '@nestjs/common';
-import { readFileSync } from 'fs';
-import { resolve } from 'path';
 import { Subject } from 'rxjs';
-import { configFileSchema } from './airport-config.schema';
 import { Airport, normalizeAirport } from './airport';
+import { configFileSchema } from './airport-config.schema';
 import { ConfigStore, ConfigVersion } from './config-store';
 
 /** Parses and normalizes a config file of the form { ICAO: {...} }. Throws with the zod issues on invalid input. */
@@ -39,7 +39,10 @@ export function decodePluginFile(content: string): string {
  * The config for icao among vSID's airport config files. Like vSID, a later file containing the airport wins.
  * Returns the loaded airport, or the reason it cannot be used.
  */
-export function airportFromVsidFiles(icao: string, files: { name: string; content: string }[]): { airport?: Airport; raw?: unknown; file?: string; errors: string[] } {
+export function airportFromVsidFiles(
+  icao: string,
+  files: { name: string; content: string }[],
+): { airport?: Airport; raw?: unknown; file?: string; errors: string[] } {
   let found: { name: string; config: unknown } | undefined;
   for (const f of files) {
     try {
@@ -89,8 +92,6 @@ interface LoadedVersion {
   airport: Airport;
 }
 
-/** Versions written before the store existed apply from here on. */
-const IMPORT_WEF = '2000-01-01T00:00:00.000Z';
 const CHECK_MS = 30_000;
 
 /**
@@ -110,7 +111,6 @@ export class AirportConfigService implements OnModuleInit, OnModuleDestroy {
 
   constructor(@Optional() store?: ConfigStore) {
     this.store = store ?? new ConfigStore(resolve(process.env.DATA_DIR ?? resolve(__dirname, '../../data'), 'configs'));
-    if (this.store.airports().length === 0) this.importSeed();
     for (const icao of this.store.airports()) this.reload(icao);
   }
 
@@ -120,19 +120,6 @@ export class AirportConfigService implements OnModuleInit, OnModuleDestroy {
 
   onModuleDestroy() {
     clearInterval(this.timer);
-  }
-
-  /** First start: the config files of AIRPORT_CONFIGS (default docs/eddf.json) become the first versions. */
-  private importSeed() {
-    const files = (process.env.AIRPORT_CONFIGS ?? resolve(__dirname, '../../../docs/eddf.json')).split(';');
-    for (const f of files) {
-      const raw = JSON.parse(readFileSync(f, 'utf8')) as Record<string, unknown>;
-      loadAirports(raw); // refuse to import something that does not load
-      for (const [icao, config] of Object.entries(raw)) {
-        this.store.save(icao, { wef: IMPORT_WEF, updatedBy: 'import', updatedAt: new Date().toISOString(), comment: `imported from ${f}`, config });
-      }
-      this.log.log(`imported ${Object.keys(raw).join(', ')} from ${f}`);
-    }
   }
 
   /** Re-reads one airport from the store; a version that does not load is skipped with an error, not fatal. */

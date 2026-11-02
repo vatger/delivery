@@ -16,7 +16,9 @@ const pollMs = Number(process.env.HOPPIE_POLL_MS) || 20_000;
 const logon = process.env.HOPPIE_LOGON;
 const [callsign, ...rest] = process.argv.slice(2);
 if (!logon || !callsign) {
-  console.error('usage: HOPPIE_LOGON=<code> node scripts/hoppie-pilot.js <callsign> [--station DLVT] [--format classic|arinc] [--answer wilco|unable]');
+  console.error(
+    'usage: HOPPIE_LOGON=<code> node scripts/hoppie-pilot.js <callsign> [--station DLVT] [--format classic|arinc] [--answer wilco|unable]',
+  );
   process.exit(1);
 }
 const opt = { station: 'DLVT', format: 'classic', answer: 'wilco', dest: 'EDDM', type: 'A320', stand: 'V155', atis: 'K', rmk: '' };
@@ -32,7 +34,8 @@ async function hoppie(to, type, packet = '') {
   return text;
 }
 
-const messages = (raw) => [...raw.matchAll(/\{(?:\d+\s+)?(\S+)\s+(\S+)\s+\{([^}]*)\}\}/g)].map(([, from, type, packet]) => ({ from, type, packet }));
+const messages = (raw) =>
+  [...raw.matchAll(/\{(?:\d+\s+)?(\S+)\s+(\S+)\s+\{([^}]*)\}\}/g)].map(([, from, type, packet]) => ({ from, type, packet }));
 
 async function main() {
   const request =

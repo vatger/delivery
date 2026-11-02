@@ -1,5 +1,5 @@
 import { z } from 'zod';
-import { LatLon, distanceM, parseCoordinate, pointInPolygon } from '../rules/geo';
+import { distanceM, LatLon, parseCoordinate, pointInPolygon } from '../rules/geo';
 
 // Which apron frequency a departure is handed to, by its stand. Kept apart from the vSID SID config, so it stays
 // when the SID rules come live from the controller's vSID folder.
@@ -40,7 +40,12 @@ function standMatches(pattern: string, stand: string): boolean {
 export function apronFor(config: ApronConfig | undefined, stand: string | undefined): ApronRule | undefined {
   if (!config || !stand) return undefined;
   const s = stand.toUpperCase();
-  return config.rules.find((r) => r.stands.toUpperCase().split(',').some((p) => standMatches(p.trim(), s)));
+  return config.rules.find((r) =>
+    r.stands
+      .toUpperCase()
+      .split(',')
+      .some((p) => standMatches(p.trim(), s)),
+  );
 }
 
 /** A GRP stand: a point with radius, or a polygon. */
@@ -65,7 +70,12 @@ export function parseStands(content: string, icao: string): Stand[] {
         close();
         if (p[1]?.toUpperCase() !== icao) continue;
         if (p.length === 3) polygon = { name: p[2].toUpperCase(), polygon: [] };
-        else if (p.length >= 6) out.push({ name: p[2].toUpperCase(), pos: { lat: parseCoordinate(p[3]), lon: parseCoordinate(p[4]) }, radius: Number(p[5]) || 0 });
+        else if (p.length >= 6)
+          out.push({
+            name: p[2].toUpperCase(),
+            pos: { lat: parseCoordinate(p[3]), lon: parseCoordinate(p[4]) },
+            radius: Number(p[5]) || 0,
+          });
       }
     } catch {
       // a malformed stand must not cost the others

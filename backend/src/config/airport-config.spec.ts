@@ -1,8 +1,8 @@
-import { resolve } from 'path';
-import { readFileSync } from 'fs';
+import { readFileSync } from 'node:fs';
+import { resolve } from 'node:path';
 import { loadAirports } from './airport-config.service';
 
-const raw = JSON.parse(readFileSync(resolve(__dirname, '../../../docs/eddf.json'), 'utf8'));
+const raw = JSON.parse(readFileSync(resolve(__dirname, '../../fixtures/eddf.json'), 'utf8'));
 
 describe('airport config', () => {
   const eddf = loadAirports(raw).get('EDDF')!;
@@ -11,7 +11,18 @@ describe('airport config', () => {
     expect(eddf.maxInitialClimb).toBe(7000);
     expect(eddf.variants.every((v) => v.cond.climbvia)).toBe(true);
     expect(eddf.runways).toEqual(['25C', '25L', '07C', '07R', '18']);
-    expect([...new Set(eddf.variants.map((v) => v.wpt))]).toEqual(['ANEKI', 'CINDY', 'ERTES', 'MARUN', 'OBOKA', 'SOBRA', 'SULUS', 'TOBAK', 'ULKIG', 'FKS']);
+    expect([...new Set(eddf.variants.map((v) => v.wpt))]).toEqual([
+      'ANEKI',
+      'CINDY',
+      'ERTES',
+      'MARUN',
+      'OBOKA',
+      'SOBRA',
+      'SULUS',
+      'TOBAK',
+      'ULKIG',
+      'FKS',
+    ]);
     expect(Object.keys(eddf.areas)).toEqual(['west18', 'east25', 'south', 'gat18']);
     expect(eddf.areas.east25.polygon).toHaveLength(10);
   });

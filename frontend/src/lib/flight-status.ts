@@ -88,8 +88,14 @@ export function splitRows(rows: Row[], now: Date): { awaiting: Row[]; open: Row[
   const waits = awaitsStartup;
   return {
     awaiting: sortByEobt(cleared.filter(waits), now),
-    open: sortByEobt(rows.filter((r) => r.status !== 'cleared'), now),
-    cleared: sortByEobt(cleared.filter((r) => !waits(r)), now),
+    open: sortByEobt(
+      rows.filter((r) => r.status !== 'cleared'),
+      now,
+    ),
+    cleared: sortByEobt(
+      cleared.filter((r) => !waits(r)),
+      now,
+    ),
   };
 }
 
@@ -145,7 +151,8 @@ export function parseAltitude(input: string, transAlt: number): { ft: number } |
   const n = Number(digits);
   const ft = prefix === 'FL' || prefix === 'F' ? n * 100 : n < 1000 ? n * 100 : n;
   if (ft < 1000 || ft > 60000) return { error: 'between 1000 ft and FL600' };
-  if ((prefix === 'FL' || prefix === 'F') && ft <= transAlt) return { error: `FL${n} is not above the transition altitude (${transAlt} ft)` };
+  if ((prefix === 'FL' || prefix === 'F') && ft <= transAlt)
+    return { error: `FL${n} is not above the transition altitude (${transAlt} ft)` };
   if (prefix === 'A' && ft > transAlt) return { error: `${ft} ft is above the transition altitude – use FL${ft / 100}` };
   return { ft };
 }

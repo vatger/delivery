@@ -1,6 +1,6 @@
+import { createHmac, randomBytes, timingSafeEqual } from 'node:crypto';
+import { IncomingMessage } from 'node:http';
 import { ForbiddenException, Logger, UnauthorizedException } from '@nestjs/common';
-import { createHmac, randomBytes, timingSafeEqual } from 'crypto';
-import { IncomingMessage } from 'http';
 
 export interface SessionUser {
   cid: string;
@@ -46,7 +46,10 @@ export function sessionOf(req: IncomingMessage): SessionUser | undefined {
 }
 
 export function isAdmin(cid: string): boolean {
-  return (process.env.ADMIN_CIDS ?? '').split(',').map((c) => c.trim()).includes(cid);
+  return (process.env.ADMIN_CIDS ?? '')
+    .split(',')
+    .map((c) => c.trim())
+    .includes(cid);
 }
 
 export function requireUser(req: IncomingMessage): SessionUser {

@@ -98,9 +98,9 @@ export interface StateMessage {
   toggles: { areas: Record<string, boolean>; customRules: Record<string, boolean> };
   /** loaded code providers ("ccams", "topsky") and whether new flights get a code automatically */
   squawk: { providers: string[]; auto: boolean };
-  /** the best SID is written into ES automatically */
   /** where the airport config comes from: the owner's vSID folder (live) or the stored server version */
   config: { source: 'vsid' | 'server'; detail: string; problem: string | null };
+  /** the best SID is written into ES automatically */
   autoSid: boolean;
   /** Hoppie DCL station run by the plugin; null before plugin 0.10 */
   datalink: { station: string; enabled: boolean; status: string } | null;
@@ -112,11 +112,36 @@ export interface StateMessage {
 
 /** CDM plugin functions the backend knows (backend CDM_ACTIONS). */
 export type CdmAction =
-  | 'readyTobt' | 'asrtRea' | 'setRea' | 'removeRea' | 'setTobt'
-  | 'toggleAsrt' | 'readyEobt' | 'setEobt' | 'eobtToTobt' | 'addTsac' | 'setTsac' | 'removeTsac'
-  | 'deiceNone' | 'deiceStand' | 'deiceRemote1' | 'deiceRemote2' | 'deiceRemote3' | 'deiceRemote4' | 'deiceRemote5'
-  | 'removeCtot' | 'disableCtot' | 'enableCtot' | 'setManualCtot' | 'removeManualCtot' | 'evSlotToTobt' | 'evSlotToCtot'
-  | 'addCtoc' | 'setCtoc' | 'removeCtoc' | 'setCdt';
+  | 'readyTobt'
+  | 'asrtRea'
+  | 'setRea'
+  | 'removeRea'
+  | 'setTobt'
+  | 'toggleAsrt'
+  | 'readyEobt'
+  | 'setEobt'
+  | 'eobtToTobt'
+  | 'addTsac'
+  | 'setTsac'
+  | 'removeTsac'
+  | 'deiceNone'
+  | 'deiceStand'
+  | 'deiceRemote1'
+  | 'deiceRemote2'
+  | 'deiceRemote3'
+  | 'deiceRemote4'
+  | 'deiceRemote5'
+  | 'removeCtot'
+  | 'disableCtot'
+  | 'enableCtot'
+  | 'setManualCtot'
+  | 'removeManualCtot'
+  | 'evSlotToTobt'
+  | 'evSlotToCtot'
+  | 'addCtoc'
+  | 'setCtoc'
+  | 'removeCtoc'
+  | 'setCdt';
 
 /** Ground Radar plugin broadcast codes the backend accepts (backend GROUND_STATES); NSTS clears the state. */
 export type GroundStateCode = 'NSTS' | 'ONFREQ' | 'DE-ICE' | 'ST-UP' | 'PUSH' | 'TAXI' | 'LINEUP' | 'DEPA';
@@ -134,7 +159,14 @@ export type UiRequest =
   | { type: 'startup'; callsign: string }
   /** runs the CDM plugin's own function; set* take a time HHMM, setTobt with '' removes the TOBT */
   | { type: 'cdm'; callsign: string; action: CdmAction; time?: string }
-  | { type: 'settings'; lvp?: boolean; autoSquawk?: boolean; autoSid?: boolean; areas?: Record<string, boolean>; customRules?: Record<string, boolean> };
+  | {
+      type: 'settings';
+      lvp?: boolean;
+      autoSquawk?: boolean;
+      autoSid?: boolean;
+      areas?: Record<string, boolean>;
+      customRules?: Record<string, boolean>;
+    };
 
 export interface CmdResult {
   type: 'cmdResult';

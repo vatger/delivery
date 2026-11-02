@@ -7,9 +7,7 @@ import { z } from 'zod';
 const boolMap = z.record(z.boolean());
 
 // "allow"/"deny" entries are numbered: { "1": "Y150", "2": "NOGRA,VEMUT" }.
-const routeFilter = z
-  .object({ allow: z.record(z.string()).optional(), deny: z.record(z.string()).optional() })
-  .strict();
+const routeFilter = z.object({ allow: z.record(z.string()).optional(), deny: z.record(z.string()).optional() }).strict();
 
 const rwyList = z.object({ any: z.string().optional(), all: z.string().optional() }).strict();
 const rwyFilter = z.object({ allow: rwyList.optional(), deny: rwyList.optional() }).strict();
@@ -51,9 +49,7 @@ const designatorSchema = conditionsSchema.catchall(idSchema);
 const sidSchema = conditionsSchema.catchall(designatorSchema);
 
 const pointSchema = z.object({ lat: z.string(), lon: z.string() }).strict();
-const areaSchema = z
-  .object({ active: z.boolean(), arrAsDep: z.boolean().optional() })
-  .catchall(pointSchema);
+const areaSchema = z.object({ active: z.boolean(), arrAsDep: z.boolean().optional() }).catchall(pointSchema);
 
 export const airportSchema = z
   .object({

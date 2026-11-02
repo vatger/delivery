@@ -1,5 +1,5 @@
-import { Conditions, RawAirport, conditionsSchema } from './airport-config.schema';
 import { LatLon, parseCoordinate } from '../rules/geo';
+import { Conditions, conditionsSchema, RawAirport } from './airport-config.schema';
 
 /**
  * One SID variant ("id" in vSID) with all inherited conditions merged in (sids < waypoint < designator < id).
@@ -94,7 +94,13 @@ export function normalizeAirport(icao: string, raw: RawAirport): Airport {
           designator,
           number,
           // the lowest level's wpt wins; without one a SID is found by its name (vSID: a fixed-number base keeps the airport-level wpt)
-          wpt: ((variant as Conditions).wpt ?? desigLevel.own.wpt ?? sidLevel.own.wpt ?? (number ? field.own.wpt : undefined) ?? base).toUpperCase(),
+          wpt: (
+            (variant as Conditions).wpt ??
+            desigLevel.own.wpt ??
+            sidLevel.own.wpt ??
+            (number ? field.own.wpt : undefined) ??
+            base
+          ).toUpperCase(),
           cond,
           order: variants.length,
         });
@@ -129,5 +135,8 @@ export function normalizeAirport(icao: string, raw: RawAirport): Airport {
 }
 
 export function splitList(s: string | undefined): string[] {
-  return (s ?? '').split(',').map((x) => x.trim()).filter(Boolean);
+  return (s ?? '')
+    .split(',')
+    .map((x) => x.trim())
+    .filter(Boolean);
 }

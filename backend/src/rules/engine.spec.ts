@@ -1,9 +1,9 @@
-import { resolve } from 'path';
+import { resolve } from 'node:path';
 import { loadAirports, loadAirportsFromFile } from '../config/airport-config.service';
 import { allSids, findSidWpt, suggest } from './engine';
 import { Flight, Situation } from './types';
 
-const eddf = loadAirportsFromFile(resolve(__dirname, '../../../docs/eddf.json')).get('EDDF')!;
+const eddf = loadAirportsFromFile(resolve(__dirname, '../../fixtures/eddf.json')).get('EDDF')!;
 
 // 24 Oct 2026 is still CEST (UTC+2).
 const DAY = new Date('2026-10-24T10:00:00Z'); // 12:00 local
@@ -76,14 +76,17 @@ describe('vSID fields', () => {
   });
 
   it('route: "..." skips waypoints, otherwise the next one must follow; deny matches consecutively too', () => {
-    const foxtr = (route: string) => suggest(test, fl('X', 'EDDM', route), OPS25).rejected.find((x) => x.variantId === 'FOXTR A 1')?.reasons;
+    const foxtr = (route: string) =>
+      suggest(test, fl('X', 'EDDM', route), OPS25).rejected.find((x) => x.variantId === 'FOXTR A 1')?.reasons;
     expect(foxtr('FOXTR DCT MIKE NOVEM KILO')).toBeUndefined();
     expect(foxtr('FOXTR MIKE')).toEqual(['route.allow']);
     expect(foxtr('FOXTR LIMA KILO')).toEqual(['route.deny']);
   });
 
   it('equip: NON-RNAV needs known equipment without G, R, I and no PBN; others the RNAV check', () => {
-    const golf = (equip: string, pbn = '') => suggest(test, { ...fl('X', 'EDDM', 'GOLF Y1'), equip, pbn, rnav: !(equip.length > 1 && !/[ABGRI]/.test(equip) && !pbn) }, ONLY25C).best?.variantId;
+    const golf = (equip: string, pbn = '') =>
+      suggest(test, { ...fl('X', 'EDDM', 'GOLF Y1'), equip, pbn, rnav: !(equip.length > 1 && !/[ABGRI]/.test(equip) && !pbn) }, ONLY25C)
+        .best?.variantId;
     expect(golf('SDFHY')).toBe('GOLF A 1');
     expect(golf('SDFGY')).toBe('GOLF B 1');
     expect(golf('SDFHY', 'D1')).toBe('GOLF B 1');
@@ -237,7 +240,10 @@ describe('aircraft conditions', () => {
 
   it('VFR: no SID at all, not even FKS for the non-RNAV C172', () => {
     // DEFRA from the ES scenario: C172/L-VGD/C, route "VFR", dest ZZZZ
-    const defra = { ...fl('DEFRA', 'ZZZZ', 'VFR', { acftType: 'C172', wtc: 'L', engineCount: 1, engineType: 'P', rnav: false }), vfr: true };
+    const defra = {
+      ...fl('DEFRA', 'ZZZZ', 'VFR', { acftType: 'C172', wtc: 'L', engineCount: 1, engineType: 'P', rnav: false }),
+      vfr: true,
+    };
     expect(suggest(eddf, defra, OPS25)).toEqual({ candidates: [], rejected: [] });
   });
 

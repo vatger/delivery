@@ -1,4 +1,4 @@
-import { type Row, REASON_LABEL, STATUS_COLOR, STATUS_LABEL, formatAltitude } from '@/lib/flight-status';
+import { formatAltitude, REASON_LABEL, type Row, STATUS_COLOR, STATUS_LABEL } from '@/lib/flight-status';
 import { cn } from '@/lib/utils';
 
 /** Everything about the selected flight that does not fit into one row. */
@@ -53,7 +53,9 @@ export function DetailPanel({ row, transAlt }: { row?: Row; transAlt: number }) 
                   {c.sid}/{c.rwy} <span className="text-muted-foreground">{formatAltitude(c.initial, transAlt)}</span>
                 </span>
               ))}
-              {candidates.length > shown.length && <span className="text-xs text-muted-foreground">+{candidates.length - shown.length}</span>}
+              {candidates.length > shown.length && (
+                <span className="text-xs text-muted-foreground">+{candidates.length - shown.length}</span>
+              )}
             </div>
           </>
         ) : (

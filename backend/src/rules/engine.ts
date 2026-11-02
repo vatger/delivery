@@ -194,7 +194,9 @@ export function suggest(airport: Airport, flight: Flight, s: Situation): Suggest
     if (c.pilotfiled) {
       const name = sidName(v, s.knownSids);
       const filed = flight.filedSid?.toUpperCase() ?? '';
-      const same = name.includes('?') ? filed.startsWith(v.base) && filed.endsWith(v.designator) && filed.length === name.length : filed === name;
+      const same = name.includes('?')
+        ? filed.startsWith(v.base) && filed.endsWith(v.designator) && filed.length === name.length
+        : filed === name;
       if (!same) failed.push('pilotfiled');
     }
 
@@ -222,7 +224,9 @@ export function suggest(airport: Airport, flight: Flight, s: Situation): Suggest
     }
   }
 
-  found.sort((a, b) => Number(b.candidate.equipOk) - Number(a.candidate.equipOk) || a.candidate.prio - b.candidate.prio || b.order - a.order);
+  found.sort(
+    (a, b) => Number(b.candidate.equipOk) - Number(a.candidate.equipOk) || a.candidate.prio - b.candidate.prio || b.order - a.order,
+  );
   const candidates = found.map((f) => f.candidate);
   const usable = candidates.filter((c) => c.equipOk);
   const forceManual = usable.some((c) => c.prio === FORCE_MANUAL_PRIO);

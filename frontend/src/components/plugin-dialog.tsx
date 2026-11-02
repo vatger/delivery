@@ -4,14 +4,23 @@ import { Dialog, DialogContent, DialogDescription, DialogHeader, DialogTitle } f
 const COMMANDS: { cmd: string; text: string }[] = [
   { cmd: '.delivery token <token>', text: 'Ties the plugin to your login. Create the token with the key icon in the top bar.' },
   { cmd: '.delivery server <ws(s)://host[:port]>', text: 'Backend to connect to. Default ws://localhost:8080 (local test).' },
-  { cmd: '.delivery airport <ICAO> | auto', text: 'Airport to serve. auto: from your callsign (EDDK_DEL), else the first active departure runway.' },
-  { cmd: '.delivery vsid [<folder> | auto]', text: 'Sends the vSID airport configs again; with a folder uses that one (vsid/vSID Airportconfig).' },
+  {
+    cmd: '.delivery airport <ICAO> | auto',
+    text: 'Airport to serve. auto: from your callsign (EDDK_DEL), else the first active departure runway.',
+  },
+  {
+    cmd: '.delivery vsid [<folder> | auto]',
+    text: 'Sends the vSID airport configs again; with a folder uses that one (vsid/vSID Airportconfig).',
+  },
   { cmd: '.delivery grp [<file> | auto]', text: 'Sends the GRP stands again (GRpluginStands.txt), for the apron frequency.' },
   { cmd: '.delivery hoppie <logon code>', text: 'Your Hoppie logon code for datalink clearances (DCL).' },
   { cmd: '.delivery dcl on | off', text: 'DCL station on / off. Not together with TopSky’s DCL on the same station.' },
   { cmd: '.delivery dcl station <ICAO>', text: 'Hoppie station name, default the airport.' },
   { cmd: '.delivery readonly on | off', text: 'Blocks every write to EuroScope (observer stays read-only anyway).' },
-  { cmd: '.delivery gnd', text: 'Diagnosis: lists each flight with ground state, position and why it is (not) in the list; toggles logging of Ground Radar broadcasts.' },
+  {
+    cmd: '.delivery gnd',
+    text: 'Diagnosis: lists each flight with ground state, position and why it is (not) in the list; toggles logging of Ground Radar broadcasts.',
+  },
 ];
 
 const STEPS = [
@@ -22,7 +31,8 @@ const STEPS = [
   'The top bar shows EuroScope connected. READ-ONLY means you are an observer, or another controller works the airport.',
 ];
 
-const OPTIONAL = 'Optional in EuroScope: CCAMS or TopSky (squawks), CDM plugin (TOBT/TSAT, CDM menu M), Ground Radar plugin (ground states, stands), vSID folder (SID rules), Hoppie logon (DCL).';
+const OPTIONAL =
+  'Optional in EuroScope: CCAMS or TopSky (squawks), CDM plugin (TOBT/TSAT, CDM menu M), Ground Radar plugin (ground states, stands), vSID folder (SID rules), Hoppie logon (DCL).';
 
 export function PluginDialog({ open, onClose }: { open: boolean; onClose(): void }) {
   return (

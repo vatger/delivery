@@ -32,8 +32,7 @@ export function useAirport(airport?: string) {
         } else if (msg.type === 'noAirport') {
           setState(undefined);
           setNoAirport(msg.airport ? `${msg.airport}: ${msg.reason}` : msg.reason);
-        }
-        else if (msg.type === 'cmdResult' && msg.id) {
+        } else if (msg.type === 'cmdResult' && msg.id) {
           pending.current.get(msg.id)?.(msg);
           pending.current.delete(msg.id);
         }

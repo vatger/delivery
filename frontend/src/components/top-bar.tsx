@@ -1,10 +1,10 @@
-import { type ReactNode, useEffect, useState } from 'react';
 import { CircleHelp, KeyRound, LogOut, Plug, Settings, SlidersHorizontal } from 'lucide-react';
 import { Popover } from 'radix-ui';
+import { type ReactNode, useEffect, useState } from 'react';
 import { Button } from '@/components/ui/button';
 import { Kbd } from '@/components/ui/kbd';
 import { Switch } from '@/components/ui/switch';
-import { type User, logout } from '@/lib/auth';
+import { logout, type User } from '@/lib/auth';
 import type { Row } from '@/lib/flight-status';
 import type { StateMessage, UiRequest } from '@/lib/protocol';
 import { cn } from '@/lib/utils';
@@ -83,7 +83,10 @@ export function TopBar({ state, connected, rows, user, onSettings, onHelp, onTok
         {state?.pluginConnected && state.datalink?.enabled && (
           <span
             title={`Hoppie DCL station ${state.datalink.station}: ${state.datalink.status}. Switch with .delivery dcl on/off`}
-            className={cn('flex items-center gap-1.5', state.datalink.status === 'online' ? 'text-muted-foreground' : 'font-medium text-amber-300')}
+            className={cn(
+              'flex items-center gap-1.5',
+              state.datalink.status === 'online' ? 'text-muted-foreground' : 'font-medium text-amber-300',
+            )}
           >
             <span className={cn('size-2 rounded-full', state.datalink.status === 'online' ? 'bg-emerald-500' : 'bg-amber-400')} />
             DCL {state.datalink.station}
@@ -97,11 +100,19 @@ export function TopBar({ state, connected, rows, user, onSettings, onHelp, onTok
         <Runways label="ARR" rwys={s?.arrRwys} className="text-muted-foreground" />
       </div>
 
-      <div className="flex items-center gap-2" aria-label="Departures per runway" title="Start-up given until line-up, per runway">
+      <div
+        role="group"
+        className="flex items-center gap-2"
+        aria-label="Departures per runway"
+        title="Start-up given until line-up, per runway"
+      >
         {Object.entries(perRunway(rows, s?.depRwys)).map(([rwy, n]) => (
           <span
             key={rwy}
-            className={cn('rounded-md bg-muted px-2 py-0.5 font-mono text-xs font-medium tabular-nums ring-1 ring-border ring-inset', n === 0 && 'opacity-40')}
+            className={cn(
+              'rounded-md bg-muted px-2 py-0.5 font-mono text-xs font-medium tabular-nums ring-1 ring-border ring-inset',
+              n === 0 && 'opacity-40',
+            )}
           >
             {rwy} <span className="text-foreground">{n}</span>
           </span>
@@ -125,7 +136,9 @@ export function TopBar({ state, connected, rows, user, onSettings, onHelp, onTok
           <span className="flex items-center gap-1.5" title="New flights get a code from CCAMS or TopSky in EuroScope">
             <Toggle label="Auto squawk" checked={state.squawk.auto} onChange={(v) => onSettings({ autoSquawk: v })} />
             <span className={cn('text-xs', state.squawk.providers.length ? 'text-muted-foreground' : 'text-amber-300')}>
-              {state.squawk.providers.length ? state.squawk.providers.map((p) => (p === 'ccams' ? 'CCAMS' : 'TopSky')).join(' / ') : 'no CCAMS/TopSky'}
+              {state.squawk.providers.length
+                ? state.squawk.providers.map((p) => (p === 'ccams' ? 'CCAMS' : 'TopSky')).join(' / ')
+                : 'no CCAMS/TopSky'}
             </span>
           </span>
         )}
@@ -138,7 +151,12 @@ export function TopBar({ state, connected, rows, user, onSettings, onHelp, onTok
         </Button>
         <span className="flex items-center gap-1 border-l pl-4 text-xs text-muted-foreground">
           <span title={`CID ${user.cid}`}>{user.name}</span>
-          <Button variant="ghost" size="icon" onClick={onToken} title={user.tokenCreatedAt ? 'Plugin token' : 'Plugin token – none yet, the plugin cannot connect'}>
+          <Button
+            variant="ghost"
+            size="icon"
+            onClick={onToken}
+            title={user.tokenCreatedAt ? 'Plugin token' : 'Plugin token – none yet, the plugin cannot connect'}
+          >
             <KeyRound className={cn('size-4', !user.tokenCreatedAt && 'text-amber-300')} />
           </Button>
           {user.admin && (
@@ -207,7 +225,11 @@ function SidToggles({ toggles, onSettings }: { toggles: StateMessage['toggles'];
         </Button>
       </Popover.Trigger>
       <Popover.Portal>
-        <Popover.Content align="end" sideOffset={6} className="z-50 space-y-3 rounded-md border bg-popover p-3 text-sm text-popover-foreground shadow-md">
+        <Popover.Content
+          align="end"
+          sideOffset={6}
+          className="z-50 space-y-3 rounded-md border bg-popover p-3 text-sm text-popover-foreground shadow-md"
+        >
           {areas.length > 0 && (
             <Group label="Areas">
               {areas.map(([name, v]) => (

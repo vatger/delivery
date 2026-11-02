@@ -30,7 +30,10 @@ describe('parseDclRequest', () => {
   });
 
   it('switches to telex replies for "@@@" and ARINC 623 requests', () => {
-    expect(parseDclRequest('REQUEST PREDEP CLEARANCE DLH4HK A320 TO EKCH AT EDDF STAND V155 ATIS K @@@')).toMatchObject({ telex: true, remarks: undefined });
+    expect(parseDclRequest('REQUEST PREDEP CLEARANCE DLH4HK A320 TO EKCH AT EDDF STAND V155 ATIS K @@@')).toMatchObject({
+      telex: true,
+      remarks: undefined,
+    });
     expect(parseDclRequest('RCD 000\r\nABC123-EDDF-GATE 22-ESSA\r\nATIS P\r\n-TYP/A320\r\n-RMK/HELLO')).toEqual({
       callsign: 'ABC123',
       origin: 'EDDF',
@@ -72,6 +75,8 @@ describe('clearance messages', () => {
 
   it('puts the TopSky headers in front, line breaks only for telex', () => {
     expect(cldMessage('EDDF', 'DLH4HK', 7, 'CLRD TO EKCH', false, now)).toBe('CLD 1314 261025 EDDF PDC 007 DLH4HK CLRD TO EKCH');
-    expect(fsmMessage('EDDF', 'DLH4HK', ['RCD RECEIVED', 'STANDBY'], true, now)).toBe('FSM 1314 261025 EDDF DLH4HK\r\nRCD RECEIVED\r\nSTANDBY');
+    expect(fsmMessage('EDDF', 'DLH4HK', ['RCD RECEIVED', 'STANDBY'], true, now)).toBe(
+      'FSM 1314 261025 EDDF DLH4HK\r\nRCD RECEIVED\r\nSTANDBY',
+    );
   });
 });

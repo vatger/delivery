@@ -1,7 +1,7 @@
+import { createHash, randomBytes } from 'node:crypto';
+import { existsSync, mkdirSync, readFileSync, renameSync, writeFileSync } from 'node:fs';
+import { dirname, resolve } from 'node:path';
 import { Injectable, Optional } from '@nestjs/common';
-import { createHash, randomBytes } from 'crypto';
-import { existsSync, mkdirSync, readFileSync, renameSync, writeFileSync } from 'fs';
-import { dirname, resolve } from 'path';
 
 const hash = (token: string) => createHash('sha256').update(token).digest('hex');
 

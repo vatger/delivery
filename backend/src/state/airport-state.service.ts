@@ -1,16 +1,16 @@
+import { randomUUID } from 'node:crypto';
 import { Injectable, Logger, Optional } from '@nestjs/common';
+import { Subject } from 'rxjs';
 import { VatsimFeedService } from '../auth/vatsim-feed.service';
 import { airportFromVsidFiles, decodePluginFile, mtowTable, rnavTypes } from '../config/airport-config.service';
-import { Stand, apronFor, parseStands, standAt } from '../config/apron';
+import { apronFor, parseStands, Stand, standAt } from '../config/apron';
 import { ApronConfigService } from '../config/apron-config.service';
-import { randomUUID } from 'crypto';
-import { Subject } from 'rxjs';
 import { PLUGIN_VERSION, PluginAction, PluginCommand, PluginFlight, PluginMessage, UiMessage } from '../gateway/protocol';
 import { RulesService } from '../rules/rules.service';
 import { Suggestion } from '../rules/types';
 import { CdmServerService } from './cdm-server.service';
-import { DclRequest, FSM, HoppieMessage, cldMessage, clearanceText, fsmMessage, parseCpdlc, parseDclRequest, parsePoll } from './dcl';
-import { AircraftData, CdmTimes, buildRoute, canStartUp, explicitSid, mergeCdm, parseCdm, startupDefault, toEngineFlight } from './flight';
+import { cldMessage, clearanceText, DclRequest, FSM, fsmMessage, HoppieMessage, parseCpdlc, parseDclRequest, parsePoll } from './dcl';
+import { AircraftData, buildRoute, CdmTimes, canStartUp, explicitSid, mergeCdm, parseCdm, startupDefault, toEngineFlight } from './flight';
 
 export interface PluginLink {
   send(cmd: PluginCommand): void;
@@ -184,7 +184,8 @@ export class AirportStateService {
   /** Why nothing may be written to ES right now: wrong plugin version, the plugin's own reason, or the owner failing the VATSIM feed check. */
   private writeBlocked(s: AirportState): string | undefined {
     // the gateway takes nothing from a plugin before its hello, so an unset version only occurs in tests
-    if (s.plugin && s.pluginVersion !== undefined && s.pluginVersion !== PLUGIN_VERSION) return `plugin ${s.pluginVersion} does not match this server, install plugin ${PLUGIN_VERSION}`;
+    if (s.plugin && s.pluginVersion !== undefined && s.pluginVersion !== PLUGIN_VERSION)
+      return `plugin ${s.pluginVersion} does not match this server, install plugin ${PLUGIN_VERSION}`;
     return s.readOnly ?? (s.owner && this.feed?.blockReason(s.owner.cid, s.owner.callsign));
   }
 
@@ -411,7 +412,14 @@ export class AirportStateService {
     const min = ++s.dclMsgId;
     // marked SENT before the uplink so an early readback finds it
     Object.assign(e, { status: 'SENT', sentAt: Date.now(), min, startup: msg.startup, text: body });
-    const r = await this.uplink(icao, flight.callsign, cldMessage(icao, flight.callsign, ++s.dclNumber, body, telex, new Date()), telex, 'WU', min);
+    const r = await this.uplink(
+      icao,
+      flight.callsign,
+      cldMessage(icao, flight.callsign, ++s.dclNumber, body, telex, new Date()),
+      telex,
+      'WU',
+      min,
+    );
     if (!r.ok) Object.assign(e, { status: 'RCD', sentAt: undefined, min: undefined, text: undefined });
     this.changes.next(icao);
     return r;
@@ -454,7 +462,10 @@ export class AirportStateService {
   /** The owner's vSID folder: its config for this airport applies while the plugin stays connected. */
   private useVsid(icao: string, msg: Extract<PluginMessage, { type: 'vsid' }>) {
     const s = this.state(icao);
-    s.aircraft = { mtow: msg.aircraft ? mtowTable(msg.aircraft) : undefined, rnavTypes: msg.rnavList ? rnavTypes(msg.rnavList) : undefined };
+    s.aircraft = {
+      mtow: msg.aircraft ? mtowTable(msg.aircraft) : undefined,
+      rnavTypes: msg.rnavList ? rnavTypes(msg.rnavList) : undefined,
+    };
     if (!msg.path) {
       s.vsidProblem = `no vSID folder: ${msg.error || 'not found'}`;
       this.rules.useLiveConfig(icao);
@@ -540,8 +551,8 @@ export class AirportStateService {
       airport: icao,
       airportInfo: this.rules.airportInfo(icao),
       pluginConnected: !!s.plugin,
-      plugin: { version: s.plugin ? s.pluginVersion ?? null : null, required: PLUGIN_VERSION },
-      owner:s.owner ?? null,
+      plugin: { version: s.plugin ? (s.pluginVersion ?? null) : null, required: PLUGIN_VERSION },
+      owner: s.owner ?? null,
       readOnly: (viewerCid ? this.viewerBlocked(icao, viewerCid) : this.writeBlocked(s)) ?? null,
       settings: this.rules.getSettings(icao),
       toggles: this.rules.toggles(icao),
@@ -553,7 +564,12 @@ export class AirportStateService {
       flights: s.flights.map((f) => {
         const flight = toEngineFlight(f, s.aircraft);
         const cdm = mergeCdm(this.cdm.get(icao, f.callsign), parseCdm(f.cdm));
-        return { ...f, cdm, rnav: flight.rnav, suggestion: this.rules.suggest(icao, flight, now), startup: canStartUp(f.groundState) ? startupDefault(cdm, now) : undefined,
+        return {
+          ...f,
+          cdm,
+          rnav: flight.rnav,
+          suggestion: this.rules.suggest(icao, flight, now),
+          startup: canStartUp(f.groundState) ? startupDefault(cdm, now) : undefined,
           dcl: this.dclView(icao, f),
           ...this.apronOf(icao, f),
         };
@@ -620,12 +636,19 @@ export class AirportStateService {
       case 'cdm':
         if (!msg.action.startsWith('set') || msg.action === 'setRea') return this.send(icao, 'cdm', msg.callsign, msg.action);
         // only the TOBT can be removed with an empty time
-        if (msg.time === undefined || (msg.time === '' && msg.action !== 'setTobt')) return { ok: false, error: `${msg.action} needs a time (HHMM)` };
+        if (msg.time === undefined || (msg.time === '' && msg.action !== 'setTobt'))
+          return { ok: false, error: `${msg.action} needs a time (HHMM)` };
         return this.send(icao, 'cdm', msg.callsign, `${msg.action}:${msg.time}`);
     }
   }
 
-  private send(icao: string, action: PluginAction, callsign: string, value: string, msgType?: PluginCommand['msgType']): Promise<CommandResult> {
+  private send(
+    icao: string,
+    action: PluginAction,
+    callsign: string,
+    value: string,
+    msgType?: PluginCommand['msgType'],
+  ): Promise<CommandResult> {
     const s = this.state(icao);
     const { plugin } = s;
     const readOnly = this.writeBlocked(s);

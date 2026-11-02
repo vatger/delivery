@@ -9,7 +9,9 @@
     "start:dev": "nest start --watch",
     "start:local": "nest build && node --env-file=.env dist/main.js",
     "test": "jest",
-    "test:watch": "jest --watch"
+    "test:watch": "jest --watch",
+    "lint": "biome check .",
+    "format": "biome check --write ."
   },
   "jest": {
     "moduleFileExtensions": [
@@ -36,6 +38,7 @@
     "zod": "^3.25.76"
   },
   "devDependencies": {
+    "@biomejs/biome": "2.6.4",
     "@nestjs/cli": "^11.0.24",
     "@nestjs/testing": "^11.2.8",
     "@types/express": "^5.0.6",
@@ -46,5 +49,6 @@
     "ts-jest": "^29.4.15",
     "ts-node": "^10.9.2",
     "typescript": "^5.9.3"
-  }
+  },
+  "license": "GPL-3.0-only"
 }

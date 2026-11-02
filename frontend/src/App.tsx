@@ -3,11 +3,11 @@ import { flushSync } from 'react-dom';
 import { CdmMenu } from '@/components/cdm-menu';
 import { ClearanceDialog } from '@/components/clearance-dialog';
 import { DetailPanel } from '@/components/detail-panel';
-import { GroundMenu } from '@/components/ground-menu';
 import { COLUMNS, type Column, type Editing, FlightTable, type RowState } from '@/components/flight-table';
+import { GroundMenu } from '@/components/ground-menu';
 import { HelpDialog } from '@/components/help-dialog';
-import { PluginDialog } from '@/components/plugin-dialog';
 import { JumpDialog } from '@/components/jump-dialog';
+import { PluginDialog } from '@/components/plugin-dialog';
 import { SHORTCUTS } from '@/components/shortcuts';
 import { RwyPicker, SidPicker } from '@/components/sid-picker';
 import { TokenDialog } from '@/components/token-dialog';
@@ -15,7 +15,7 @@ import { TopBar } from '@/components/top-bar';
 import { Kbd } from '@/components/ui/kbd';
 import { useAirport } from '@/hooks/use-airport';
 import type { User } from '@/lib/auth';
-import { type Row, awaitsStartup, formatAltitude, parseAltitude, splitRows, toRow } from '@/lib/flight-status';
+import { awaitsStartup, formatAltitude, parseAltitude, type Row, splitRows, toRow } from '@/lib/flight-status';
 import type { UiRequest } from '@/lib/protocol';
 import { cn } from '@/lib/utils';
 
@@ -116,7 +116,13 @@ export default function App({ user, onUserChanged }: { user: User; onUserChanged
 
   const assign = useCallback(
     (row: Row, sid: string, rwy: string, initial: number) =>
-      run(row.flight.callsign, `${sid}/${rwy} ${formatAltitude(initial, transAlt)}`, { type: 'assign', callsign: row.flight.callsign, sid, rwy, initial }),
+      run(row.flight.callsign, `${sid}/${rwy} ${formatAltitude(initial, transAlt)}`, {
+        type: 'assign',
+        callsign: row.flight.callsign,
+        sid,
+        rwy,
+        initial,
+      }),
     [run, transAlt],
   );
 
@@ -201,7 +207,10 @@ export default function App({ user, onUserChanged }: { user: User; onUserChanged
       if (!routeOk) {
         if (!(await assign(row, plan.sid, plan.rwy, plan.initial))) return;
       } else if (row.flight.clearedAlt !== plan.initial) {
-        if (!(await run(cs, `CFL ${formatAltitude(plan.initial, transAlt)}`, { type: 'setClearedAlt', callsign: cs, altitude: plan.initial }))) return;
+        if (
+          !(await run(cs, `CFL ${formatAltitude(plan.initial, transAlt)}`, { type: 'setClearedAlt', callsign: cs, altitude: plan.initial }))
+        )
+          return;
       }
       // By datalink the flag follows the pilot's WILCO (backend); by voice it is set right away.
       if (dcl) run(cs, 'DCL sent', { type: 'sendDcl', callsign: cs, sid: plan.sid, rwy: plan.rwy, startup });
@@ -319,15 +328,21 @@ export default function App({ user, onUserChanged }: { user: User; onUserChanged
           if (current) flushSync(() => setEditing({ callsign: current.flight.callsign, col: 'tobt' }));
           break;
         case 't':
-          if (!e.repeat && current) run(current.flight.callsign, 'TOBT now', { type: 'cdm', callsign: current.flight.callsign, action: 'readyTobt' });
+          if (!e.repeat && current)
+            run(current.flight.callsign, 'TOBT now', { type: 'cdm', callsign: current.flight.callsign, action: 'readyTobt' });
           break;
         case 'e':
-          if (!e.repeat && current) run(current.flight.callsign, 'ASRT + REA', { type: 'cdm', callsign: current.flight.callsign, action: 'asrtRea' });
+          if (!e.repeat && current)
+            run(current.flight.callsign, 'ASRT + REA', { type: 'cdm', callsign: current.flight.callsign, action: 'asrtRea' });
           break;
         case 'n':
           if (!e.repeat && current) {
             const remove = e.shiftKey;
-            run(current.flight.callsign, remove ? 'REA removed' : 'REA', { type: 'cdm', callsign: current.flight.callsign, action: remove ? 'removeRea' : 'setRea' });
+            run(current.flight.callsign, remove ? 'REA removed' : 'REA', {
+              type: 'cdm',
+              callsign: current.flight.callsign,
+              action: remove ? 'removeRea' : 'setRea',
+            });
           }
           break;
         case 'm':
@@ -411,7 +426,10 @@ export default function App({ user, onUserChanged }: { user: User; onUserChanged
       <footer className="flex items-center gap-4 border-t bg-muted/30 px-4 py-1.5 text-xs text-muted-foreground">
         {state && (
           <span
-            className={cn('font-mono whitespace-nowrap', state.plugin.version && state.plugin.version !== state.plugin.required && 'text-red-300')}
+            className={cn(
+              'font-mono whitespace-nowrap',
+              state.plugin.version && state.plugin.version !== state.plugin.required && 'text-red-300',
+            )}
             title={`Server needs plugin ${state.plugin.required}; ${state.plugin.version ? `EuroScope runs ${state.plugin.version}` : 'no plugin connected'}`}
           >
             v{state.plugin.required}
@@ -426,7 +444,9 @@ export default function App({ user, onUserChanged }: { user: User; onUserChanged
             {s.footer}
           </span>
         ))}
-        {message && <span className={message.error ? 'ml-auto truncate text-red-300' : 'ml-auto truncate text-emerald-300'}>{message.text}</span>}
+        {message && (
+          <span className={message.error ? 'ml-auto truncate text-red-300' : 'ml-auto truncate text-emerald-300'}>{message.text}</span>
+        )}
       </footer>
 
       <RwyPicker
@@ -460,7 +480,13 @@ export default function App({ user, onUserChanged }: { user: User; onUserChanged
           setSidPicker(undefined);
         }}
       />
-      <ClearanceDialog row={clearance} transAlt={transAlt} onClose={() => setClearance(undefined)} onConfirm={confirmClearance} onRejectDcl={rejectDcl} />
+      <ClearanceDialog
+        row={clearance}
+        transAlt={transAlt}
+        onClose={() => setClearance(undefined)}
+        onConfirm={confirmClearance}
+        onRejectDcl={rejectDcl}
+      />
       <CdmMenu
         row={cdmMenu}
         onClose={() => setCdmMenu(undefined)}

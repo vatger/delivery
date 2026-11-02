@@ -1,6 +1,6 @@
+import { copyFileSync, existsSync, mkdirSync, readdirSync, readFileSync, renameSync, writeFileSync } from 'node:fs';
+import { join, resolve } from 'node:path';
 import { Injectable, Optional } from '@nestjs/common';
-import { copyFileSync, existsSync, mkdirSync, readFileSync, readdirSync, renameSync, writeFileSync } from 'fs';
-import { join, resolve } from 'path';
 import { Subject } from 'rxjs';
 import { ApronConfig, apronSchema } from './apron';
 

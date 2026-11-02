@@ -1,7 +1,7 @@
-import { useCallback, useEffect, useState } from 'react';
 import { ArrowLeft } from 'lucide-react';
+import { useCallback, useEffect, useState } from 'react';
 import { Button } from '@/components/ui/button';
-import { type User, api } from '@/lib/auth';
+import { api, type User } from '@/lib/auth';
 import { cn } from '@/lib/utils';
 
 interface VersionInfo {
@@ -39,7 +39,7 @@ interface Draft {
 const TEMPLATE = { elevation: 0, runways: '', transAlt: 5000, maxInitialClimb: 5000, sids: {} };
 
 const input = 'rounded-md border bg-transparent px-2 py-1 text-sm focus:outline-none focus:ring-2 focus:ring-ring';
-const fmt = (iso: string) => iso.replace('T', ' ').slice(0, 16) + 'Z';
+const fmt = (iso: string) => `${iso.replace('T', ' ').slice(0, 16)}Z`;
 
 /** Airport config versions: view, edit, validate, and prepare versions for a future AIRAC with their WEF. */
 export function AdminPage({ user }: { user: User }) {
@@ -99,7 +99,8 @@ export function AdminPage({ user }: { user: User }) {
     try {
       const json = JSON.parse(draft!.text);
       // a whole vSID file { "EDDK": { ... } } was pasted: take the airport out of it
-      if (draft!.kind === 'sid' && json && typeof json === 'object' && Object.keys(json).length === 1 && draft!.icao in json) return json[draft!.icao];
+      if (draft!.kind === 'sid' && json && typeof json === 'object' && Object.keys(json).length === 1 && draft!.icao in json)
+        return json[draft!.icao];
       return json;
     } catch (e) {
       setMessage({ text: `Not valid JSON: ${(e as Error).message}`, error: true });
@@ -113,8 +114,14 @@ export function AdminPage({ user }: { user: User }) {
     try {
       const r =
         draft!.kind === 'apron'
-          ? await api<{ ok: boolean; errors: string[] }>(`/api/admin/configs/apron/${draft!.icao}`, { method: 'POST', body: { config, validateOnly: true } })
-          : await api<{ ok: boolean; errors: string[] }>('/api/admin/configs/validate', { method: 'POST', body: { icao: draft!.icao, config } });
+          ? await api<{ ok: boolean; errors: string[] }>(`/api/admin/configs/apron/${draft!.icao}`, {
+              method: 'POST',
+              body: { config, validateOnly: true },
+            })
+          : await api<{ ok: boolean; errors: string[] }>('/api/admin/configs/validate', {
+              method: 'POST',
+              body: { icao: draft!.icao, config },
+            });
       setMessage(r.ok ? { text: 'Config is valid.' } : { text: r.errors.join('\n'), error: true });
     } catch (e) {
       setMessage({ text: (e as Error).message, error: true });
@@ -193,13 +200,23 @@ export function AdminPage({ user }: { user: User }) {
               setNewIcao('');
             }}
           >
-            <input className={cn(input, 'w-24 font-mono uppercase')} placeholder="ICAO" maxLength={4} value={newIcao} onChange={(e) => setNewIcao(e.target.value)} aria-label="ICAO of the airport to add" />
+            <input
+              className={cn(input, 'w-24 font-mono uppercase')}
+              placeholder="ICAO"
+              maxLength={4}
+              value={newIcao}
+              onChange={(e) => setNewIcao(e.target.value)}
+              aria-label="ICAO of the airport to add"
+            />
             <Button type="submit" variant="outline" size="sm">
               Add airport
             </Button>
           </form>
           {list &&
-            [...Object.entries(list.airports), ...added.filter((i) => !list.airports[i]).map((i) => [i, { activeId: null, versions: [], live: null }] as const)].map(([icao, a]) => (
+            [
+              ...Object.entries(list.airports),
+              ...added.filter((i) => !list.airports[i]).map((i) => [i, { activeId: null, versions: [], live: null }] as const),
+            ].map(([icao, a]) => (
               <section key={icao} className="mb-4">
                 <h2 className="mb-1 flex items-baseline gap-2 font-mono font-semibold">
                   {icao}
@@ -208,15 +225,24 @@ export function AdminPage({ user }: { user: User }) {
                   </span>
                 </h2>
                 {a.live && (
-                  <button onClick={() => takeLive(icao)} className="mb-1 w-full rounded-md px-2 py-1.5 text-left text-sky-300 hover:bg-muted" title={a.live.source}>
+                  <button
+                    type="button"
+                    onClick={() => takeLive(icao)}
+                    className="mb-1 w-full rounded-md px-2 py-1.5 text-left text-sky-300 hover:bg-muted"
+                    title={a.live.source}
+                  >
                     Take over live vSID config
                     <span className="block truncate text-xs text-muted-foreground">sent by a plugin right now</span>
                   </button>
                 )}
                 {a.versions.length === 0 && (
                   <button
+                    type="button"
                     onClick={() => newSid(icao)}
-                    className={cn('mb-1 w-full rounded-md px-2 py-1.5 text-left hover:bg-muted', draft?.kind === 'sid' && draft.icao === icao && !draft.id && 'bg-muted ring-1 ring-border')}
+                    className={cn(
+                      'mb-1 w-full rounded-md px-2 py-1.5 text-left hover:bg-muted',
+                      draft?.kind === 'sid' && draft.icao === icao && !draft.id && 'bg-muted ring-1 ring-border',
+                    )}
                   >
                     New SID config
                     <span className="block truncate text-xs text-muted-foreground">template or pasted vSID file</span>
@@ -229,6 +255,7 @@ export function AdminPage({ user }: { user: User }) {
                     return (
                       <li key={v.id}>
                         <button
+                          type="button"
                           onClick={() => open(icao, v.id)}
                           className={cn(
                             'w-full rounded-md px-2 py-1.5 text-left hover:bg-muted',
@@ -250,8 +277,12 @@ export function AdminPage({ user }: { user: User }) {
                   })}
                 </ul>
                 <button
+                  type="button"
                   onClick={() => openApron(icao)}
-                  className={cn('mt-1 w-full rounded-md px-2 py-1.5 text-left hover:bg-muted', draft?.kind === 'apron' && draft.icao === icao && 'bg-muted ring-1 ring-border')}
+                  className={cn(
+                    'mt-1 w-full rounded-md px-2 py-1.5 text-left hover:bg-muted',
+                    draft?.kind === 'apron' && draft.icao === icao && 'bg-muted ring-1 ring-border',
+                  )}
                 >
                   Apron frequencies
                   <span className="block truncate text-xs text-muted-foreground">
@@ -264,7 +295,10 @@ export function AdminPage({ user }: { user: User }) {
 
         <main className="flex min-w-0 flex-1 flex-col gap-3 p-4">
           {!draft ? (
-            <p className="text-muted-foreground">Pick a version on the left. To prepare a future AIRAC, open the active version and use “New version from this”. For a new airport use “Add airport”, then “New SID config” (or take over the live vSID config a plugin sends) and “Apron frequencies”.</p>
+            <p className="text-muted-foreground">
+              Pick a version on the left. To prepare a future AIRAC, open the active version and use “New version from this”. For a new
+              airport use “Add airport”, then “New SID config” (or take over the live vSID config a plugin sends) and “Apron frequencies”.
+            </p>
           ) : draft.kind === 'apron' ? (
             <>
               <div className="flex flex-wrap items-center gap-3 text-sm">
@@ -272,8 +306,8 @@ export function AdminPage({ user }: { user: User }) {
                 <span className="text-muted-foreground">apron frequencies by stand – applies right away when saved</span>
               </div>
               <p className="text-xs text-muted-foreground">
-                {'{ "rules": [ { "name": "Apron North", "frequency": "121.855", "stands": "A*,B1-B20,V107" } ] }'} – stands: names, prefix with *, or a
-                range like B1-B20. The first matching rule wins. Stand names as in GRP's GRpluginStands.txt.
+                {'{ "rules": [ { "name": "Apron North", "frequency": "121.855", "stands": "A*,B1-B20,V107" } ] }'} – stands: names, prefix
+                with *, or a range like B1-B20. The first matching rule wins. Stand names as in GRP's GRpluginStands.txt.
               </p>
               <textarea
                 className={cn(input, 'min-h-0 flex-1 resize-none font-mono text-xs leading-relaxed')}
@@ -281,7 +315,13 @@ export function AdminPage({ user }: { user: User }) {
                 value={draft.text}
                 onChange={(e) => setDraft({ ...draft, text: e.target.value })}
               />
-              {message && <pre className={cn('max-h-40 overflow-auto text-sm whitespace-pre-wrap', message.error ? 'text-red-300' : 'text-emerald-300')}>{message.text}</pre>}
+              {message && (
+                <pre
+                  className={cn('max-h-40 overflow-auto text-sm whitespace-pre-wrap', message.error ? 'text-red-300' : 'text-emerald-300')}
+                >
+                  {message.text}
+                </pre>
+              )}
               <div className="flex gap-2">
                 <Button variant="secondary" onClick={validate}>
                   Validate
@@ -296,7 +336,11 @@ export function AdminPage({ user }: { user: User }) {
                 <span className="text-muted-foreground">{draft.id ? `version ${draft.id}` : 'new version (not saved)'}</span>
                 <label className="flex items-center gap-2">
                   WEF (UTC)
-                  <input className={cn(input, 'w-52 font-mono')} value={draft.wef} onChange={(e) => setDraft({ ...draft, wef: e.target.value })} />
+                  <input
+                    className={cn(input, 'w-52 font-mono')}
+                    value={draft.wef}
+                    onChange={(e) => setDraft({ ...draft, wef: e.target.value })}
+                  />
                 </label>
                 {list?.airac.next.map((a) => (
                   <Button key={a.ident} variant="outline" size="sm" onClick={() => setDraft({ ...draft, wef: `${a.date}T00:00:00.000Z` })}>
@@ -304,12 +348,19 @@ export function AdminPage({ user }: { user: User }) {
                   </Button>
                 ))}
               </div>
-              <input className={input} placeholder="Comment (what changed)" value={draft.comment} onChange={(e) => setDraft({ ...draft, comment: e.target.value })} />
+              <input
+                className={input}
+                placeholder="Comment (what changed)"
+                value={draft.comment}
+                onChange={(e) => setDraft({ ...draft, comment: e.target.value })}
+              />
               {draft.id && draft.id === activeId && (
                 <p className="text-sm text-amber-300">This is the active version: saving changes it for everyone right away.</p>
               )}
-              {!isNaN(wefTime) && wefTime <= Date.now() && draft.id !== activeId && (
-                <p className="text-sm text-amber-300">WEF is in the past: this version applies as soon as it is saved, unless a later one exists.</p>
+              {!Number.isNaN(wefTime) && wefTime <= Date.now() && draft.id !== activeId && (
+                <p className="text-sm text-amber-300">
+                  WEF is in the past: this version applies as soon as it is saved, unless a later one exists.
+                </p>
               )}
               <textarea
                 className={cn(input, 'min-h-0 flex-1 resize-none font-mono text-xs leading-relaxed')}
@@ -317,7 +368,13 @@ export function AdminPage({ user }: { user: User }) {
                 value={draft.text}
                 onChange={(e) => setDraft({ ...draft, text: e.target.value })}
               />
-              {message && <pre className={cn('max-h-40 overflow-auto text-sm whitespace-pre-wrap', message.error ? 'text-red-300' : 'text-emerald-300')}>{message.text}</pre>}
+              {message && (
+                <pre
+                  className={cn('max-h-40 overflow-auto text-sm whitespace-pre-wrap', message.error ? 'text-red-300' : 'text-emerald-300')}
+                >
+                  {message.text}
+                </pre>
+              )}
               <div className="flex gap-2">
                 <Button variant="secondary" onClick={validate}>
                   Validate

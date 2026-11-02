@@ -1,7 +1,7 @@
 // Loads every vSID airport config in a folder and prints per airport whether it loads and how many SID variants it has.
 // npx ts-node -T scripts/check-vsid-configs.ts "<package>/Plugins/vSID/vSID Airportconfig"
-import { readdirSync, readFileSync } from 'fs';
-import { join } from 'path';
+import { readdirSync, readFileSync } from 'node:fs';
+import { join } from 'node:path';
 import { loadAirports, validateAirport } from '../src/config/airport-config.service';
 
 const dir = process.argv[2];

@@ -1,7 +1,19 @@
-import { Controller, Delete, Get, Logger, Post, Query, Req, Res, ServiceUnavailableException, NotFoundException, UnauthorizedException } from '@nestjs/common';
-import { randomBytes } from 'crypto';
+import { randomBytes } from 'node:crypto';
+import {
+  Controller,
+  Delete,
+  Get,
+  Logger,
+  NotFoundException,
+  Post,
+  Query,
+  Req,
+  Res,
+  ServiceUnavailableException,
+  UnauthorizedException,
+} from '@nestjs/common';
 import type { Request, Response } from 'express';
-import { SESSION_COOKIE, SESSION_MS, SessionUser, cookies, isAdmin, requireUser, sessionOf, signSession } from './session';
+import { cookies, isAdmin, requireUser, SESSION_COOKIE, SESSION_MS, SessionUser, sessionOf, signSession } from './session';
 import { TokenStore } from './token-store';
 
 const STATE_COOKIE = 'delivery_oauth';
@@ -29,10 +41,17 @@ export class AuthController {
   @Get('login')
   login(@Res() res: Response) {
     const { VATSIM_CLIENT_ID: clientId, VATSIM_REDIRECT_URI: redirect } = process.env;
-    if (!clientId || !redirect) throw new ServiceUnavailableException('VATSIM login not configured (VATSIM_CLIENT_ID, VATSIM_REDIRECT_URI)');
+    if (!clientId || !redirect)
+      throw new ServiceUnavailableException('VATSIM login not configured (VATSIM_CLIENT_ID, VATSIM_REDIRECT_URI)');
     const state = randomBytes(16).toString('hex');
     res.cookie(STATE_COOKIE, state, { ...cookieOpts, maxAge: 10 * 60_000 });
-    const q = new URLSearchParams({ client_id: clientId, redirect_uri: redirect, response_type: 'code', scope: 'full_name vatsim_details', state });
+    const q = new URLSearchParams({
+      client_id: clientId,
+      redirect_uri: redirect,
+      response_type: 'code',
+      scope: 'full_name vatsim_details',
+      state,
+    });
     res.redirect(`${AUTH_URL}/oauth/authorize?${q}`);
   }
 
@@ -56,9 +75,13 @@ export class AuthController {
       throw new UnauthorizedException('VATSIM login failed');
     }
     const { access_token } = (await tokenRes.json()) as { access_token: string };
-    const userRes = await fetch(`${AUTH_URL}/api/user`, { headers: { Authorization: `Bearer ${access_token}`, Accept: 'application/json' } });
+    const userRes = await fetch(`${AUTH_URL}/api/user`, {
+      headers: { Authorization: `Bearer ${access_token}`, Accept: 'application/json' },
+    });
     if (!userRes.ok) throw new UnauthorizedException('VATSIM login failed');
-    const { data } = (await userRes.json()) as { data: { cid: string | number; personal?: { name_full?: string }; vatsim?: { rating?: { short?: string } } } };
+    const { data } = (await userRes.json()) as {
+      data: { cid: string | number; personal?: { name_full?: string }; vatsim?: { rating?: { short?: string } } };
+    };
     const user = { cid: String(data.cid), name: data.personal?.name_full ?? String(data.cid), rating: data.vatsim?.rating?.short };
     this.log.log(`login ${user.cid} (${user.name})`);
     this.setSession(res, user);

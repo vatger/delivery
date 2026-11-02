@@ -1,10 +1,10 @@
-import { mkdtempSync, readdirSync, readFileSync } from 'fs';
-import { tmpdir } from 'os';
-import { join, resolve } from 'path';
+import { mkdtempSync, readdirSync, readFileSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import { join, resolve } from 'node:path';
 import { AirportConfigService, validateAirport } from './airport-config.service';
-import { ConfigStore, airacAt, nextAiracs, versionId } from './config-store';
+import { airacAt, ConfigStore, nextAiracs, versionId } from './config-store';
 
-const eddf = JSON.parse(readFileSync(resolve(__dirname, '../../../docs/eddf.json'), 'utf8')).EDDF;
+const eddf = JSON.parse(readFileSync(resolve(__dirname, '../../fixtures/eddf.json'), 'utf8')).EDDF;
 
 describe('AIRAC', () => {
   it('knows published cycle dates', () => {
@@ -32,10 +32,12 @@ describe('config versions', () => {
 
   beforeEach(() => {
     dir = mkdtempSync(join(tmpdir(), 'delivery-cfg-'));
-    configs = new AirportConfigService(new ConfigStore(dir));
+    const store = new ConfigStore(dir);
+    store.save('EDDF', { wef: iso(0), updatedBy: 'test', updatedAt: iso(0), comment: '', config: eddf });
+    configs = new AirportConfigService(store);
   });
 
-  it('imports the seed config as first version', () => {
+  it('loads the stored version', () => {
     expect(configs.list()).toEqual(['EDDF']);
     expect(configs.get('EDDF').transAlt).toBe(5000);
   });

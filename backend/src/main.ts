@@ -1,9 +1,9 @@
 import 'reflect-metadata';
+import { existsSync } from 'node:fs';
+import { join, resolve } from 'node:path';
 import { NestFactory } from '@nestjs/core';
 import { NestExpressApplication } from '@nestjs/platform-express';
 import { WsAdapter } from '@nestjs/platform-ws';
-import { existsSync } from 'fs';
-import { join, resolve } from 'path';
 import { AppModule } from './app.module';
 
 async function bootstrap() {

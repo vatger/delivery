@@ -1,6 +1,6 @@
 import { CommandDialog, CommandEmpty, CommandGroup, CommandInput, CommandItem, CommandList } from '@/components/ui/command';
 import { Kbd } from '@/components/ui/kbd';
-import { type Row, formatAltitude } from '@/lib/flight-status';
+import { formatAltitude, type Row } from '@/lib/flight-status';
 import type { StateMessage } from '@/lib/protocol';
 import { cn } from '@/lib/utils';
 
@@ -31,7 +31,13 @@ export function SidPicker({ row, rwy, state, onClose, onPick, onChangeRwy }: Pro
   const bestOverall = row?.best;
 
   return (
-    <CommandDialog open={open} onOpenChange={(o) => !o && onClose()} title={`SID for ${row?.flight.callsign ?? ''}`} description="Pick a SID" className="sm:max-w-lg">
+    <CommandDialog
+      open={open}
+      onOpenChange={(o) => !o && onClose()}
+      title={`SID for ${row?.flight.callsign ?? ''}`}
+      description="Pick a SID"
+      className="sm:max-w-lg"
+    >
       <div className="flex items-center gap-3 border-b py-2 pr-12 pl-3 text-sm">
         <span className="font-mono font-semibold">{row?.flight.callsign}</span>
         <span className="text-muted-foreground">Runway</span>
@@ -63,7 +69,13 @@ export function SidPicker({ row, rwy, state, onClose, onPick, onChangeRwy }: Pro
             {matching.map((c) => {
               const isBest = bestOverall?.sid === c.sid && bestOverall.rwy === c.rwy;
               return (
-                <CommandItem key={c.sid} value={`${c.sid} matching`} disabled={c.sid.includes('?')} onSelect={() => onPick(c.sid, c.rwy, c.initial)} className="font-mono">
+                <CommandItem
+                  key={c.sid}
+                  value={`${c.sid} matching`}
+                  disabled={c.sid.includes('?')}
+                  onSelect={() => onPick(c.sid, c.rwy, c.initial)}
+                  className="font-mono"
+                >
                   <span className={cn('w-24', isBest && 'text-amber-300')}>{c.sid}</span>
                   <span className="w-20 text-muted-foreground">{formatAltitude(c.initial, transAlt)}</span>
                   {isBest && <span className="font-sans text-xs text-amber-300">suggested</span>}
@@ -76,7 +88,13 @@ export function SidPicker({ row, rwy, state, onClose, onPick, onChangeRwy }: Pro
         {sameBase.length > 0 && (
           <CommandGroup heading={`Other ${base} SIDs from ${rwy}`}>
             {sameBase.map((s) => (
-              <CommandItem key={s.sid} value={s.sid} disabled={s.sid.includes('?')} onSelect={() => rwy && onPick(s.sid, rwy, s.initial)} className="font-mono">
+              <CommandItem
+                key={s.sid}
+                value={s.sid}
+                disabled={s.sid.includes('?')}
+                onSelect={() => rwy && onPick(s.sid, rwy, s.initial)}
+                className="font-mono"
+              >
                 <span className="w-24">{s.sid}</span>
                 <span className="w-20 text-muted-foreground">{formatAltitude(s.initial, transAlt)}</span>
                 {s.sid.includes('?') && <span className="font-sans text-xs text-muted-foreground">not in sector file</span>}
@@ -87,7 +105,13 @@ export function SidPicker({ row, rwy, state, onClose, onPick, onChangeRwy }: Pro
         {others.length > 0 && (
           <CommandGroup heading={`Other SIDs from ${rwy}`}>
             {others.map((s) => (
-              <CommandItem key={s.sid} value={s.sid} disabled={s.sid.includes('?')} onSelect={() => rwy && onPick(s.sid, rwy, s.initial)} className="font-mono">
+              <CommandItem
+                key={s.sid}
+                value={s.sid}
+                disabled={s.sid.includes('?')}
+                onSelect={() => rwy && onPick(s.sid, rwy, s.initial)}
+                className="font-mono"
+              >
                 <span className="w-24">{s.sid}</span>
                 <span className="w-20 text-muted-foreground">{formatAltitude(s.initial, transAlt)}</span>
                 {s.sid.includes('?') && <span className="font-sans text-xs text-muted-foreground">not in sector file</span>}
@@ -101,7 +125,17 @@ export function SidPicker({ row, rwy, state, onClose, onPick, onChangeRwy }: Pro
 }
 
 /** Runway first: active departure runways on top, each with the SID the rules would pick there. */
-export function RwyPicker({ row, state, onClose, onPick }: { row?: Row; state?: StateMessage; onClose(): void; onPick(rwy: string): void }) {
+export function RwyPicker({
+  row,
+  state,
+  onClose,
+  onPick,
+}: {
+  row?: Row;
+  state?: StateMessage;
+  onClose(): void;
+  onPick(rwy: string): void;
+}) {
   const open = !!row && !!state;
   const dep = state?.settings.depRwys ?? [];
   const arr = state?.settings.arrRwys ?? [];
@@ -112,9 +146,16 @@ export function RwyPicker({ row, state, onClose, onPick }: { row?: Row; state?: 
   const current = row?.plan?.rwy;
 
   return (
-    <CommandDialog open={open} onOpenChange={(o) => !o && onClose()} title={`Runway for ${row?.flight.callsign ?? ''}`} description="Pick a runway" className="sm:max-w-md">
+    <CommandDialog
+      open={open}
+      onOpenChange={(o) => !o && onClose()}
+      title={`Runway for ${row?.flight.callsign ?? ''}`}
+      description="Pick a runway"
+      className="sm:max-w-md"
+    >
       <div className="border-b px-3 py-2 text-sm">
-        <span className="font-mono font-semibold">{row?.flight.callsign}</span> <span className="text-muted-foreground">– runway, then SID</span>
+        <span className="font-mono font-semibold">{row?.flight.callsign}</span>{' '}
+        <span className="text-muted-foreground">– runway, then SID</span>
       </div>
       <CommandInput placeholder="Runway …" />
       <CommandList>

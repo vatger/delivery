@@ -1,5 +1,5 @@
 import { PluginFlight } from '../gateway/protocol';
-import { buildRoute, equipment, minutesUntil, rnavCapable, parseCdm, startupDefault, toEngineFlight } from './flight';
+import { buildRoute, equipment, minutesUntil, parseCdm, rnavCapable, startupDefault, toEngineFlight } from './flight';
 
 describe('startupDefault', () => {
   const now = new Date('2026-10-25T23:58:00Z');
@@ -41,9 +41,25 @@ describe('parseCdm', () => {
 });
 
 describe('toEngineFlight', () => {
-  const base = { callsign: 'X', origin: 'EDDF', dest: 'ZZZZ', acftType: 'C172', wtc: 'L', engineCount: 1, engineType: 'P',
-    capabilities: '', acftInfo: 'C172/L-VGD/C', route: 'VFR', sid: '', rwy: '', squawk: '7000', clearedAlt: 0, rfl: 1500,
-    cleared: false, groundState: '' } as PluginFlight;
+  const base = {
+    callsign: 'X',
+    origin: 'EDDF',
+    dest: 'ZZZZ',
+    acftType: 'C172',
+    wtc: 'L',
+    engineCount: 1,
+    engineType: 'P',
+    capabilities: '',
+    acftInfo: 'C172/L-VGD/C',
+    route: 'VFR',
+    sid: '',
+    rwy: '',
+    squawk: '7000',
+    clearedAlt: 0,
+    rfl: 1500,
+    cleared: false,
+    groundState: '',
+  } as PluginFlight;
 
   it('marks VFR plans, treats I and a missing plan type as IFR', () => {
     expect(toEngineFlight({ ...base, planType: 'V' }).vfr).toBe(true);
@@ -83,17 +99,17 @@ describe('buildRoute', () => {
   });
 
   it('replaces an existing SID, with or without runway', () => {
-    expect(buildRoute('CINDY7S/18 ' + route, 'CINDY8S', '18', 'EDDF')).toBe('CINDY8S/18 ' + route);
-    expect(buildRoute('CINDY7S ' + route, 'CINDY8S', '18', 'EDDF')).toBe('CINDY8S/18 ' + route);
+    expect(buildRoute(`CINDY7S/18 ${route}`, 'CINDY8S', '18', 'EDDF')).toBe(`CINDY8S/18 ${route}`);
+    expect(buildRoute(`CINDY7S ${route}`, 'CINDY8S', '18', 'EDDF')).toBe(`CINDY8S/18 ${route}`);
   });
 
   it('drops origin tokens', () => {
-    expect(buildRoute('EDDF/25C ' + route, 'CINDY8S', '18', 'EDDF')).toBe('CINDY8S/18 ' + route);
-    expect(buildRoute('EDDF ' + route, 'CINDY8S', '18', 'EDDF')).toBe('CINDY8S/18 ' + route);
+    expect(buildRoute(`EDDF/25C ${route}`, 'CINDY8S', '18', 'EDDF')).toBe(`CINDY8S/18 ${route}`);
+    expect(buildRoute(`EDDF ${route}`, 'CINDY8S', '18', 'EDDF')).toBe(`CINDY8S/18 ${route}`);
   });
 
   it('keeps speed/level groups and normal points', () => {
-    expect(buildRoute('N0450F350 ' + route, 'CINDY8S', '18', 'EDDF')).toBe('CINDY8S/18 N0450F350 ' + route);
+    expect(buildRoute(`N0450F350 ${route}`, 'CINDY8S', '18', 'EDDF')).toBe(`CINDY8S/18 N0450F350 ${route}`);
   });
 
   it('rejects unresolved SID names and bad runways', () => {
