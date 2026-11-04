@@ -106,6 +106,8 @@ export interface StateMessage {
   datalink: { station: string; enabled: boolean; status: string } | null;
   /** GRP stands known (from the plugin), why none, and whether an apron config exists */
   stands: { count: number; problem: string | null; aprons: boolean };
+  /** aprons of the apron config, once per name: staffed in ES (online) and effectively on (override or online) */
+  aprons: { name: string; frequency: string; online: boolean; on: boolean }[];
   flights: FlightView[];
   allSids: { sid: string; rwys: string[]; initial: number }[];
 }
@@ -166,6 +168,8 @@ export type UiRequest =
       autoSid?: boolean;
       areas?: Record<string, boolean>;
       customRules?: Record<string, boolean>;
+      /** null drops the override, the apron then follows ES again */
+      aprons?: Record<string, boolean | null>;
     };
 
 export interface CmdResult {

@@ -52,6 +52,13 @@ describe('apron', () => {
     expect(apronFor(undefined, 'A1')).toBeUndefined();
   });
 
+  it('falls back to the first apron while the stand apron is not staffed, else none', () => {
+    expect(apronFor(config, 'V107', (n) => n === 'Apron South')?.name).toBe('Apron South');
+    expect(apronFor(config, 'V107', (n) => n === 'Apron North')?.name).toBe('Apron North');
+    expect(apronFor(config, 'V107', () => false)).toBeUndefined();
+    expect(apronFor(config, 'B21', () => true)).toBeUndefined();
+  });
+
   it('validates and stores the config, keeping the old file in history', () => {
     expect(validateApron(config)).toEqual([]);
     expect(validateApron({ rules: [{ name: 'X', frequency: '121.8', stands: 'A*' }] })[0]).toMatch(/^rules\.0\.frequency/);

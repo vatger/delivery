@@ -686,6 +686,7 @@ describe('AirportStateService apron frequency', () => {
       type: 'snapshot',
       airport: 'EDDF',
       runways: { dep: ['18'], arr: [] },
+      online: ['121.855'],
       flights: [
         { ...DLH8EE, position: at },
         { ...DLH8EE, callsign: 'NOPOS' },
@@ -695,6 +696,30 @@ describe('AirportStateService apron frequency', () => {
     expect(v.flights[0]).toMatchObject({ stand: 'A1', apron: { name: 'Apron North', frequency: '121.855' } });
     expect(v.flights[1].stand).toBeUndefined();
     expect(v.stands).toEqual({ count: 1, problem: null, aprons: true });
+    expect(v.aprons).toEqual([{ name: 'Apron North', frequency: '121.855', online: true, on: true }]);
+  });
+
+  it('shows no apron frequency while the apron is not staffed, unless switched on by hand', () => {
+    const aprons = new ApronConfigService(mkdtempSync(join(tmpdir(), 'delivery-apron-')));
+    aprons.save('EDDF', { rules: [{ name: 'Apron North', frequency: '121.855', stands: 'A*' }] }, '1');
+    const state = new AirportStateService(new RulesService(testConfigs()), new CdmServerService(), undefined, aprons);
+    state.handleUiMessage('EDDF', { type: 'settings', autoSid: false, autoSquawk: false });
+    state.pluginConnected('EDDF', { send: () => undefined });
+    state.handlePluginMessage('EDDF', { type: 'stands', path: 'x', content: 'STAND:EDDF:A1:N050.02.56.972:E008.34.14.956:30', error: '' });
+    const at = { lat: 50 + 2 / 60 + 56.972 / 3600, lon: 8 + 34 / 60 + 14.956 / 3600 };
+    state.handlePluginMessage('EDDF', {
+      type: 'snapshot',
+      airport: 'EDDF',
+      runways: { dep: ['18'], arr: [] },
+      online: [],
+      flights: [{ ...DLH8EE, position: at }],
+    });
+    expect(state.view('EDDF').flights[0].apron).toBeUndefined();
+    expect(state.view('EDDF').aprons[0]).toMatchObject({ online: false, on: false });
+    state.handleUiMessage('EDDF', { type: 'settings', aprons: { 'Apron North': true } });
+    expect(state.view('EDDF').flights[0].apron?.frequency).toBe('121.855');
+    state.handleUiMessage('EDDF', { type: 'settings', aprons: { 'Apron North': null } });
+    expect(state.view('EDDF').flights[0].apron).toBeUndefined();
   });
 });
 

@@ -112,8 +112,10 @@ const runways = { dep: ['25C', '18'], arr: ['25R', '25L'] };
 const readOnly = process.env.READONLY === '1';
 const readOnlyReason = readOnly ? 'read-only: not connected as controller (observer)' : '';
 const datalink = { station: 'EDDF', enabled: true, status: 'online' };
+// like plugin 0.19: primary frequencies of all controllers ES sees; ONLINE=121.855,121.705 to staff aprons
+const online = (process.env.ONLINE ?? '').split(',').filter(Boolean);
 const snapshot = () =>
-  JSON.stringify({ type: 'snapshot', airport: 'EDDF', runways, readOnly, readOnlyReason, frequency: '121.900', datalink, flights });
+  JSON.stringify({ type: 'snapshot', airport: 'EDDF', runways, readOnly, readOnlyReason, frequency: '121.900', online, datalink, flights });
 
 // Fake Hoppie pilots: DCL requests a few seconds after connecting (classic and ARINC format);
 // a CPDLC clearance is answered with WILCO, a telex clearance with CDA (except UAL961: UNABLE).

@@ -36,16 +36,26 @@ function standMatches(pattern: string, stand: string): boolean {
   return pattern === stand;
 }
 
-/** The rule for a stand, if any. */
-export function apronFor(config: ApronConfig | undefined, stand: string | undefined): ApronRule | undefined {
+/**
+ * The apron a stand is handed to: its rule if that apron is staffed (on), else the first rule of the config (the
+ * apron covering the others) if staffed, else none.
+ */
+export function apronFor(
+  config: ApronConfig | undefined,
+  stand: string | undefined,
+  on: (name: string) => boolean = () => true,
+): ApronRule | undefined {
   if (!config || !stand) return undefined;
   const s = stand.toUpperCase();
-  return config.rules.find((r) =>
+  const rule = config.rules.find((r) =>
     r.stands
       .toUpperCase()
       .split(',')
       .some((p) => standMatches(p.trim(), s)),
   );
+  if (!rule) return undefined;
+  if (on(rule.name)) return rule;
+  return on(config.rules[0].name) ? config.rules[0] : undefined;
 }
 
 /** A GRP stand: a point with radius, or a polygon. */

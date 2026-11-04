@@ -81,6 +81,8 @@ export interface StateMessage {
   autoSid: boolean;
   /** GRP stands known for the airport, why there are none, and whether an apron config exists */
   stands: { count: number; problem: string | null; aprons: boolean };
+  /** aprons of the apron config, once per name: staffed in ES (online) and effectively on (override or online) */
+  aprons: { name: string; frequency: string; online: boolean; on: boolean }[];
   /** Hoppie DCL station run by the plugin; null before plugin 0.10 */
   datalink: { station: string; enabled: boolean; status: string } | null;
   flights: FlightView[];
@@ -118,6 +120,10 @@ interface AirportState {
   sidBusy: boolean;
   /** controller's primary frequency from ES, "" if none */
   frequency: string;
+  /** primary frequencies of all controllers ES sees */
+  online: string[];
+  /** apron on/off set by the controller, by name; others follow online */
+  apronOverrides: Record<string, boolean>;
   datalink?: { station: string; enabled: boolean; status: string };
   /** MTOW and RNAV types from the owner's vSID folder */
   aircraft?: AircraftData;
@@ -215,6 +221,8 @@ export class AirportStateService {
         sidAuto: new Map(),
         sidBusy: false,
         frequency: '',
+        online: [],
+        apronOverrides: {},
         dcl: new Map(),
         stands: [],
         dclMsgId: 0,
@@ -480,8 +488,25 @@ export class AirportStateService {
   /** Stand from the aircraft position and the apron its stand belongs to. */
   private apronOf(icao: string, f: PluginFlight): Pick<FlightView, 'stand' | 'apron'> {
     const stand = standAt(this.state(icao).stands, f.position);
-    const rule = apronFor(this.aprons?.get(icao), stand);
+    const on = new Set(
+      this.apronList(icao)
+        .filter((a) => a.on)
+        .map((a) => a.name),
+    );
+    const rule = apronFor(this.aprons?.get(icao), stand, (n) => on.has(n));
     return { stand, apron: rule && { name: rule.name, frequency: rule.frequency } };
+  }
+
+  /** Aprons of the config once per name; staffed when a controller in ES (or this one) is on its frequency. */
+  private apronList(icao: string): StateMessage['aprons'] {
+    const s = this.state(icao);
+    const out = new Map<string, StateMessage['aprons'][number]>();
+    for (const r of this.aprons?.get(icao)?.rules ?? []) {
+      if (out.has(r.name)) continue;
+      const online = s.online.includes(r.frequency) || s.frequency === r.frequency;
+      out.set(r.name, { name: r.name, frequency: r.frequency, online, on: s.apronOverrides[r.name] ?? online });
+    }
+    return [...out.values()];
   }
 
   pluginDisconnected(icao: string, link: PluginLink) {
@@ -516,6 +541,7 @@ export class AirportStateService {
         s.readOnly = msg.readOnly ? msg.readOnlyReason || 'read-only' : undefined;
         s.flights = msg.flights;
         s.frequency = msg.frequency ?? '';
+        s.online = msg.online ?? [];
         s.datalink = msg.datalink;
         this.expireDcl(icao);
         this.autoAssignSids(icao);
@@ -561,6 +587,7 @@ export class AirportStateService {
       autoSid: s.autoSid,
       datalink: s.datalink ?? null,
       stands: { count: s.stands.length, problem: s.standsProblem ?? null, aprons: !!this.aprons?.get(icao) },
+      aprons: this.apronList(icao),
       flights: s.flights.map((f) => {
         const flight = toEngineFlight(f, s.aircraft);
         const cdm = mergeCdm(this.cdm.get(icao, f.callsign), parseCdm(f.cdm));
@@ -581,10 +608,14 @@ export class AirportStateService {
   /** Executes a UI action; resolves once the plugin confirmed (or failed) every resulting ES call. */
   async handleUiMessage(icao: string, msg: UiMessage): Promise<CommandResult> {
     if (msg.type === 'settings') {
-      const { type, autoSquawk, autoSid, ...patch } = msg;
+      const { type, autoSquawk, autoSid, aprons, ...patch } = msg;
       const s = this.state(icao);
       if (autoSquawk !== undefined) s.autoSquawk = autoSquawk;
       if (autoSid !== undefined) s.autoSid = autoSid;
+      for (const [name, v] of Object.entries(aprons ?? {})) {
+        if (v === null) delete s.apronOverrides[name];
+        else s.apronOverrides[name] = v;
+      }
       const current = this.rules.getSettings(icao);
       this.rules.updateSettings(icao, {
         ...patch,

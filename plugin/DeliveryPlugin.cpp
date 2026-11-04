@@ -24,7 +24,7 @@ using namespace EuroScopePlugIn;
 
 // Backend URL, changed with ".delivery server <url>" (saved in the ES settings).
 static const char* DEFAULT_SERVER = "ws://localhost:8080";
-static const char* VERSION = "0.18";
+static const char* VERSION = "0.19";
 // Departures beyond this are no longer sent to the backend (see GoneReason).
 static const int MAX_GROUND_SPEED_KT = 50;
 static const double MAX_DISTANCE_NM = 5.0;
@@ -724,9 +724,18 @@ class CDeliveryPlugin : public CPlugIn {
         double freq = me.IsValid() ? me.GetPrimaryFrequency() : 0;
         char freqStr[16] = "";
         if (freq > 100 && freq < 200) snprintf(freqStr, sizeof freqStr, "%.3f", freq);
+        // primary frequencies of all controllers ES sees, so the backend knows which aprons are staffed
+        std::string online; int nOnline = 0;
+        for (CController c = ControllerSelectFirst(); c.IsValid(); c = ControllerSelectNext(c)) {
+            double f = c.GetPrimaryFrequency();
+            if (!c.IsController() || f <= 100 || f >= 200) continue;
+            char fs[16];
+            snprintf(fs, sizeof fs, "%.3f", f);
+            online += (nOnline++ ? "," : "") + JStr(fs);
+        }
         Send(std::string("{\"type\":\"snapshot\",\"airport\":") + JStr(airport) + ",\"runways\":" + ActiveRunways()
             + ",\"readOnly\":" + (blocked.empty() ? "false" : "true") + ",\"readOnlyReason\":" + JStr(blocked)
-            + ",\"frequency\":" + JStr(freqStr) + ",\"datalink\":" + datalink
+            + ",\"frequency\":" + JStr(freqStr) + ",\"online\":[" + online + "],\"datalink\":" + datalink
             + ",\"flights\":[" + flights + "]}");
     }
 

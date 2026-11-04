@@ -105,7 +105,7 @@ export function ClearanceDialog({ row, transAlt, onClose, onConfirm, onRejectDcl
                 f.apron
                   ? `Stand ${f.stand}`
                   : f.stand
-                    ? 'No apron frequency configured for this stand'
+                    ? 'No apron staffed for this stand (see Aprons), or none configured'
                     : 'No stand known (no position, or not on a GRP stand)'
               }
             />

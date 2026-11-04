@@ -43,7 +43,7 @@ export const pluginFlightSchema = z.object({
 });
 
 /** The plugin version this backend speaks to; keep equal to VERSION in plugin/DeliveryPlugin.cpp (checked by a test). */
-export const PLUGIN_VERSION = '0.18';
+export const PLUGIN_VERSION = '0.19';
 
 export const pluginMessageSchema = z.discriminatedUnion('type', [
   z.object({
@@ -69,6 +69,8 @@ export const pluginMessageSchema = z.discriminatedUnion('type', [
     readOnlyReason: z.string().optional(),
     /** controller's primary frequency, e.g. "121.900"; "" when none (plugin 0.10) */
     frequency: z.string().optional(),
+    /** primary frequencies of all controllers ES sees (plugin 0.19), to tell which aprons are staffed */
+    online: z.array(z.string()).optional(),
     /** Hoppie DCL station as run by the plugin (plugin 0.10) */
     datalink: z.object({ station: z.string(), enabled: z.boolean(), status: z.string() }).optional(),
     flights: z.array(pluginFlightSchema),
@@ -224,6 +226,8 @@ export const uiMessageSchema = z.discriminatedUnion('type', [
     autoSid: z.boolean().optional(),
     areas: z.record(z.boolean()).optional(),
     customRules: z.record(z.boolean()).optional(),
+    /** apron on/off by name; null drops the override, the apron then follows ES again */
+    aprons: z.record(z.boolean().nullable()).optional(),
   }),
 ]);
 

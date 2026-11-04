@@ -1,4 +1,4 @@
-import { CircleHelp, KeyRound, LogOut, Plug, Settings, SlidersHorizontal } from 'lucide-react';
+import { CircleHelp, KeyRound, LogOut, Plug, RadioTower, Settings, SlidersHorizontal } from 'lucide-react';
 import { Popover } from 'radix-ui';
 import { type ReactNode, useEffect, useState } from 'react';
 import { Button } from '@/components/ui/button';
@@ -143,6 +143,7 @@ export function TopBar({ state, connected, rows, user, onSettings, onHelp, onTok
           </span>
         )}
         {state && <SidToggles toggles={state.toggles} onSettings={onSettings} />}
+        {state && <ApronToggles aprons={state.aprons} onSettings={onSettings} />}
         <Button variant="ghost" size="sm" onClick={onHelp} className="gap-2">
           <CircleHelp className="size-4" /> Help <Kbd>?</Kbd>
         </Button>
@@ -244,6 +245,48 @@ function SidToggles({ toggles, onSettings }: { toggles: StateMessage['toggles'];
               ))}
             </Group>
           )}
+        </Popover.Content>
+      </Popover.Portal>
+    </Popover.Root>
+  );
+}
+
+/** Which aprons are staffed: follows ES (a controller on the apron frequency), the controller can override. */
+function ApronToggles({ aprons, onSettings }: { aprons: StateMessage['aprons']; onSettings: Props['onSettings'] }) {
+  if (!aprons.length) return null;
+  const on = aprons.filter((a) => a.on);
+  return (
+    <Popover.Root>
+      <Popover.Trigger asChild>
+        <Button
+          variant="ghost"
+          size="sm"
+          className="gap-2"
+          title={on.length ? `Staffed: ${on.map((a) => a.name).join(', ')}` : 'No apron staffed'}
+        >
+          <RadioTower className="size-4" /> Aprons
+          <span className="text-xs text-muted-foreground tabular-nums">
+            {on.length}/{aprons.length}
+          </span>
+        </Button>
+      </Popover.Trigger>
+      <Popover.Portal>
+        <Popover.Content
+          align="end"
+          sideOffset={6}
+          className="z-50 space-y-3 rounded-md border bg-popover p-3 text-sm text-popover-foreground shadow-md"
+        >
+          <Group label="Aprons (from EuroScope, switch to override)">
+            {aprons.map((a) => (
+              <Toggle
+                key={a.name}
+                label={`${a.name} ${a.frequency}${a.on !== a.online ? ' (manual)' : a.online ? ' (online)' : ''}`}
+                checked={a.on}
+                // switching back to what ES says drops the override
+                onChange={(c) => onSettings({ aprons: { [a.name]: c === a.online ? null : c } })}
+              />
+            ))}
+          </Group>
         </Popover.Content>
       </Popover.Portal>
     </Popover.Root>

@@ -361,7 +361,7 @@ function FlightRow({
           f.apron
             ? `${f.apron.name} ${f.apron.frequency} – stand ${f.stand}`
             : f.stand
-              ? `Stand ${f.stand}: no apron frequency configured for it`
+              ? `Stand ${f.stand}: no apron staffed for it (see Aprons), or none configured`
               : 'No stand: no position yet, or not on a known GRP stand'
         }
       >
