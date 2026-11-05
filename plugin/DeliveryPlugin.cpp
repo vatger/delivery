@@ -24,7 +24,7 @@ using namespace EuroScopePlugIn;
 
 // Backend URL, changed with ".delivery server <url>" (saved in the ES settings).
 static const char* DEFAULT_SERVER = "ws://localhost:8080";
-static const char* VERSION = "0.19";
+static const char* VERSION = "0.21";
 // Departures beyond this are no longer sent to the backend (see GoneReason).
 static const int MAX_GROUND_SPEED_KT = 50;
 static const double MAX_DISTANCE_NM = 5.0;
@@ -238,6 +238,8 @@ class CDeliveryPlugin : public CPlugIn {
     bool gndDebug = false;      // ".delivery gnd"
     struct GrpState { std::string state; DWORD at; };
     std::map<std::string, GrpState> grpStates; // callsign -> last GRP-only state seen in a broadcast
+    struct VsidReq { std::string type; long long since; };
+    std::map<std::string, VsidReq> vsidReqs;   // callsign -> last vSID request seen in a broadcast
 
     // Hoppie worker: all fields below hmu are shared between ES' thread and the worker.
     struct HoppieSend { std::string id, to, type, packet; };
@@ -618,6 +620,11 @@ class CDeliveryPlugin : public CPlugIn {
             + ",\"cdm\":" + JStr(a.GetFlightStripAnnotation(0)) + ",\"scratchpad\":" + JStr(a.GetScratchPadString());
         CRadarTarget rt = fp.GetCorrelatedRadarTarget();
         CRadarTargetPositionData pos = rt.IsValid() ? rt.GetPosition() : fp.GetFPTrackPosition();
+        // code the pilot squawks; only a radar target knows it
+        if (rt.IsValid()) j += ",\"transponder\":" + JStr(rt.GetPosition().GetSquawk());
+        auto req = vsidReqs.find(fp.GetCallsign());
+        if (req != vsidReqs.end())
+            j += ",\"vsidReq\":{\"type\":" + JStr(req->second.type) + ",\"since\":" + std::to_string(req->second.since) + "}";
         if (pos.IsValid()) {
             CPosition p = pos.GetPosition();
             j += ",\"position\":{\"lat\":" + JNum(p.m_Latitude) + ",\"lon\":" + JNum(p.m_Longitude) + "}";
@@ -684,6 +691,19 @@ class CDeliveryPlugin : public CPlugIn {
         }
     }
 
+    // vSID shares requests as a short scratchpad broadcast ".vsid_req_<type>/<unix seconds>"; "No Req" ends one.
+    void NoteVsidReq(const std::string& cs, std::string sp) {
+        for (char& ch : sp) ch = (char)tolower((unsigned char)ch);
+        size_t p = sp.find(".vsid_req_");
+        if (p == std::string::npos) return;
+        std::string rest = sp.substr(p + 10);
+        size_t slash = rest.find('/');
+        std::string type = rest.substr(0, slash);
+        long long since = slash == std::string::npos ? 0 : _atoi64(rest.c_str() + slash + 1);
+        if (type == "no req" || since <= 0) vsidReqs.erase(cs);
+        else vsidReqs[cs] = { type, since };
+    }
+
     // The GRP-only state while one is active and ES has not reached take-off; otherwise ES' own state.
     std::string GroundState(CFlightPlan& fp) {
         std::string es = fp.GetGroundState();
@@ -710,7 +730,8 @@ class CDeliveryPlugin : public CPlugIn {
         std::string flights; int n = 0;
         for (CFlightPlan fp = FlightPlanSelectFirst(); fp.IsValid(); fp = FlightPlanSelectNext(fp)) {
             if (_stricmp(fp.GetFlightPlanData().GetOrigin(), airport.c_str()) != 0) continue;
-            if (!GoneReason(fp).empty()) continue;
+            // like vSID: a request ends when the flight leaves (take-off, disconnect)
+            if (!GoneReason(fp).empty()) { vsidReqs.erase(fp.GetCallsign()); continue; }
             flights += (n++ ? "," : "") + FlightJson(fp);
         }
         std::string blocked = WriteBlocked();
@@ -768,8 +789,12 @@ public:
         if (type != CTR_DATA_TYPE_SCRATCH_PAD_STRING) return;
         if (gndDebug) Log(std::string("scratchpad ") + fp.GetCallsign() + ": '" + fp.GetControllerAssignedData().GetScratchPadString() + "'");
         NoteGroundState(fp.GetCallsign(), fp.GetControllerAssignedData().GetScratchPadString());
+        NoteVsidReq(fp.GetCallsign(), fp.GetControllerAssignedData().GetScratchPadString());
     }
-    void OnFlightPlanDisconnect(CFlightPlan fp) override { grpStates.erase(fp.GetCallsign()); }
+    void OnFlightPlanDisconnect(CFlightPlan fp) override {
+        grpStates.erase(fp.GetCallsign());
+        vsidReqs.erase(fp.GetCallsign());
+    }
     CRadarScreen* OnRadarScreenCreated(const char*, bool, bool, bool, bool) override { return new CScreen(&screen); }
     // ".delivery readonly on|off": blocks all writes regardless of the controller state.
     // ".delivery hoppie <logon>": stores the Hoppie logon code in the ES settings (saved with the profile).

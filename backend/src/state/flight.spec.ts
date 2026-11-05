@@ -1,5 +1,20 @@
 import { PluginFlight } from '../gateway/protocol';
-import { buildRoute, equipment, minutesUntil, parseCdm, rnavCapable, startupDefault, toEngineFlight } from './flight';
+import { buildRoute, equipment, minutesUntil, parseCdm, requestLabels, rnavCapable, startupDefault, toEngineFlight } from './flight';
+
+describe('requestLabels', () => {
+  it('numbers each request type by age, runway requests per runway', () => {
+    const f = (callsign: string, type: string, since: number, rwy = '25C') => ({ callsign, rwy, vsidReq: { type, since } });
+    const labels = requestLabels([
+      f('A', 'clearance', 200),
+      f('B', 'clearance', 100),
+      f('C', 'startup', 300),
+      f('D', 'rwy startup', 400, '18'),
+      f('E', 'rwy startup', 500, '25C'),
+      { callsign: 'F', rwy: '25C' },
+    ]);
+    expect(Object.fromEntries(labels)).toEqual({ A: 'C2', B: 'C1', C: 'S1', D: 'S1', E: 'S1' });
+  });
+});
 
 describe('startupDefault', () => {
   const now = new Date('2026-10-25T23:58:00Z');

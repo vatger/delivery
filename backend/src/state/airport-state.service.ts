@@ -10,7 +10,7 @@ import { RulesService } from '../rules/rules.service';
 import { Suggestion } from '../rules/types';
 import { CdmServerService } from './cdm-server.service';
 import { cldMessage, clearanceText, DclRequest, FSM, fsmMessage, HoppieMessage, parseCpdlc, parseDclRequest, parsePoll } from './dcl';
-import { AircraftData, buildRoute, CdmTimes, canStartUp, explicitSid, mergeCdm, parseCdm, startupDefault, toEngineFlight } from './flight';
+import { AircraftData, buildRoute, CdmTimes, canStartUp, explicitSid, mergeCdm, parseCdm, requestLabels, startupDefault, toEngineFlight } from './flight';
 
 export interface PluginLink {
   send(cmd: PluginCommand): void;
@@ -31,6 +31,8 @@ export interface FlightView extends Omit<PluginFlight, 'cdm'> {
   apron?: { name: string; frequency: string; color?: string };
   /** datalink clearance request and its progress */
   dcl?: DclView;
+  /** open vSID request: queue label ("C2"), type and unix seconds it was made */
+  request?: { label: string; type: string; since: number };
 }
 
 export type DclStatus = 'RCD' | 'SENT' | 'DONE' | 'FAIL' | 'VOICE' | 'TIMEOUT';
@@ -569,6 +571,7 @@ export class AirportStateService {
   view(icao: string, viewerCid?: string): StateMessage {
     const s = this.state(icao);
     const now = new Date();
+    const requests = requestLabels(s.flights);
     return {
       type: 'state',
       airport: icao,
@@ -595,6 +598,7 @@ export class AirportStateService {
           suggestion: this.rules.suggest(icao, flight, now),
           startup: canStartUp(f.groundState) ? startupDefault(cdm, now) : undefined,
           dcl: this.dclView(icao, f),
+          request: f.vsidReq && { label: requests.get(f.callsign)!, type: f.vsidReq.type, since: f.vsidReq.since },
           ...this.apronOf(icao, f),
         };
       }),

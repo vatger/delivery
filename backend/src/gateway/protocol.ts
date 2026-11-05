@@ -40,10 +40,14 @@ export const pluginFlightSchema = z.object({
   pbn: z.string().optional(),
   /** ES scratchpad = TopSky OP-TEXT2 (tag item List_OP2, "RMK"); missing before plugin 0.18 */
   scratchpad: z.string().optional(),
+  /** code the pilot's transponder shows; missing without radar target and before plugin 0.20 */
+  transponder: z.string().optional(),
+  /** open vSID request as broadcast by vSID: type ("clearance", "rwy startup", ...) and unix seconds; plugin 0.21 */
+  vsidReq: z.object({ type: z.string(), since: z.number() }).optional(),
 });
 
 /** The plugin version this backend speaks to; keep equal to VERSION in plugin/DeliveryPlugin.cpp (checked by a test). */
-export const PLUGIN_VERSION = '0.19';
+export const PLUGIN_VERSION = '0.21';
 
 export const pluginMessageSchema = z.discriminatedUnion('type', [
   z.object({

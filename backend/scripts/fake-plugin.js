@@ -59,8 +59,13 @@ const flights = [
   f('BOX412', 'KJFK', 'B77L', 'H', 2, 'J', 'OBOKA Z29 TORNU BREDA GALSO Q63 ICTAM L179 SAWPE', 'OBOKA4M', '25C', 50.0369, 8.5266),
   f('ADN34A', 'LEAL', 'LJ60', 'M', 2, 'J', 'SOBRA Y180 DIK UN857 DISAK DIRMO GUERE', 'SOBRA3L', '18', 50.0222, 8.5336),
   f('KAL530', 'RKSI', 'B748', 'H', 4, 'J', 'CINDY Z74 LAMPU NOMBO Y161 RIDAR UZ98', 'CINDY8S', '18', 50.0295, 8.5686),
-  f('DLH5MV', 'ESGG', 'A320', 'M', 2, 'J', 'MARUN Y150 TOLGI ELKIM MAKEL N851 GESKA', 'MARUN9M', '25C', 50.0385, 8.5469),
-  f('LOT3CG', 'EPWA', 'E190', 'M', 2, 'J', 'TOBAK N858 FEDZA Y172 MAG L986 KOSIX', 'TOBAK9M', '25C', 50.0446, 8.5643),
+  // open vSID clearance requests, 6 and 1 min old: REQ shows C1 (red) and C2
+  f('DLH5MV', 'ESGG', 'A320', 'M', 2, 'J', 'MARUN Y150 TOLGI ELKIM MAKEL N851 GESKA', 'MARUN9M', '25C', 50.0385, 8.5469, {
+    vsidReq: { type: 'clearance', since: Math.floor(Date.now() / 1000) - 360 },
+  }),
+  f('LOT3CG', 'EPWA', 'E190', 'M', 2, 'J', 'TOBAK N858 FEDZA Y172 MAG L986 KOSIX', 'TOBAK9M', '25C', 50.0446, 8.5643, {
+    vsidReq: { type: 'clearance', since: Math.floor(Date.now() / 1000) - 60 },
+  }),
   f('UAL961', 'KEWR', 'B78X', 'H', 2, 'J', 'OBOKA Z29 TORNU BREDA GALSO Q63 ERING', 'OBOKA4M', '25C', 50.046, 8.568),
   f('DLH492', 'CYVR', 'B789', 'H', 2, 'J', 'MARUN Y152 ARPEG Z850 ABILU RORUS OMIMA', 'MARUN9M', '25C', 50.0464, 8.5727),
   f('DLH216', 'EDDC', 'A319', 'M', 2, 'J', 'SULUS L984 KULOK Z715 ABKIS Q240 DRN', 'SULUS7S', '18', 50.048, 8.5835),
@@ -69,11 +74,13 @@ const flights = [
   f('DLH33A', 'LEVC', 'A320', 'M', 2, 'J', 'ANEKI Y163 HERBI Y164 MOPAN LUTIX BENOT', 'ANEKI3L', '18', 50.0505, 8.591),
   f('DLH900', 'EGLL', 'A21N', 'M', 2, 'J', 'SOBRA Y180 BITBU Y181 DEMUL DENUT L608 LOGAN', 'SOBRA3L', '18', 50.0469, 8.5668, {
     squawk: '2551',
+    transponder: '2000', // pilot has not set the code yet: SQK shows "!"
     clearedAlt: 4000,
     cleared: true,
   }),
   f('DLH8EE', 'EDDM', 'A320', 'M', 2, 'J', 'CINDY Z74 HAREM T104 ROKIL ROKI1B', 'CINDY8S', '18', 50.05, 8.5741, {
     squawk: '1000',
+    transponder: '1000',
     clearedAlt: 4000,
     cleared: true,
   }),

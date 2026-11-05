@@ -34,10 +34,14 @@ export function routeTokens(route: string): string[] {
  */
 export function findSidWpt(airport: Airport, flight: Flight): string | undefined {
   const tokens = routeTokens(flight.route);
-  const wpts = new Set(airport.variants.map((v) => v.wpt).filter((w) => w !== ANY_WPT));
+  const wpts = new Set(airport.variants.flatMap((v) => [v.wpt, ...transWpts(v)]).filter((w) => w !== ANY_WPT));
   const esWpt = flight.filedSid?.toUpperCase().slice(0, -2);
   if (esWpt && wpts.has(esWpt) && tokens.includes(esWpt)) return esWpt;
   return tokens.find((t) => wpts.has(t));
+}
+
+function transWpts(v: SidVariant): string[] {
+  return Object.keys(v.cond.trans ?? {}).map((k) => k.toUpperCase());
 }
 
 /** true/false maps: a false key excludes, any true key turns the map into an allow-list. */
@@ -137,7 +141,10 @@ export function suggest(airport: Airport, flight: Flight, s: Situation): Suggest
   if (flight.vfr) return { candidates: [], rejected: [] };
   const tokens = routeTokens(flight.route);
   const sidWpt = findSidWpt(airport, flight);
-  const considered = airport.variants.filter((v) => v.wpt === sidWpt || v.wpt === ANY_WPT);
+  // a SID with transitions is found by its transition waypoints only (vSID)
+  const considered = airport.variants.filter((v) =>
+    v.cond.trans ? !!sidWpt && transWpts(v).includes(sidWpt) : v.wpt === sidWpt || v.wpt === ANY_WPT,
+  );
   const { rules, areas, anyRuleActive } = makeLookup(airport, s);
   const arr = new Set(s.arrRwys);
   const areaNames = (c: Conditions) => splitList(c.area).map((a) => a.toUpperCase());

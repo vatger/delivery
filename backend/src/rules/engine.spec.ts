@@ -52,6 +52,7 @@ const test = loadAirports({
       FOXTR: { A: { 1: { rwy: '25C', prio: 1, route: { allow: { 1: 'FOXTR,...,KILO' }, deny: { 1: 'FOXTR,LIMA' } } } } },
       XRAY: { wpt: 'XXX', A: { 1: { rwy: '18', prio: 50 } } },
       GOLF: { A: { 1: { rwy: '25C', prio: 1, equip: { 'NON-RNAV': true } } }, B: { 1: { rwy: '25C', prio: 2 } } },
+      HOTEL: { trans: { INDIA: 'A', JULIE: 'XXX' }, wingType: 'L', allowDiffNumbers: true, A: { 1: { rwy: '25C', prio: 1 } } },
     },
   },
 }).get('EDDF')!;
@@ -73,6 +74,12 @@ describe('vSID fields', () => {
     const r = suggest(test, fl('X', 'ETNG', 'ZELTI Y1'), OPS25);
     expect(r.best).toMatchObject({ sid: 'NG81', variantId: 'NG81 1 1' });
     expect(r.candidates.map((c) => c.variantId)).toEqual(['NG81 1 1', 'XRAY A 1']);
+  });
+
+  it('trans: a SID with transitions is found by a transition waypoint, not by its own name', () => {
+    expect(suggest(test, fl('X', 'EDDM', 'JULIE Y1'), OPS25).best?.variantId).toBe('HOTEL A 1');
+    expect(findSidWpt(test, fl('X', 'EDDM', 'INDIA Y1'))).toBe('INDIA');
+    expect(suggest(test, fl('X', 'EDDM', 'HOTEL Y1'), OPS25).candidates.map((c) => c.variantId)).not.toContain('HOTEL A 1');
   });
 
   it('route: "..." skips waypoints, otherwise the next one must follow; deny matches consecutively too', () => {

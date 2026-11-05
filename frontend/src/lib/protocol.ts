@@ -40,6 +40,10 @@ export interface FlightView {
   groundState: string;
   /** ES scratchpad = TopSky RMK (OP-TEXT2, List_OP2); missing before plugin 0.18 */
   scratchpad?: string;
+  /** code the pilot's transponder shows; missing without radar target */
+  transponder?: string;
+  /** open vSID request: queue label ("C2"), type and unix seconds it was made */
+  request?: { label: string; type: string; since: number };
   /** default for "start-up approved" with the clearance; missing once past start-up */
   startup?: { approved: boolean; reason: string };
   /** GRP stand from the aircraft position */

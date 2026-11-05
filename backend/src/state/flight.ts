@@ -164,3 +164,23 @@ export function buildRoute(route: string, sid: string, rwy: string, origin: stri
   }
   return [`${sid}/${rwy}`, ...tokens].join(' ');
 }
+
+/**
+ * vSID's request tag item: first letter of the type and the place in its queue, the oldest request being 1
+ * ("C2"). "rwy ..." requests queue per runway. Returns callsign -> label.
+ */
+export function requestLabels(flights: Pick<PluginFlight, 'callsign' | 'rwy' | 'vsidReq'>[]): Map<string, string> {
+  const queues = new Map<string, { callsign: string; since: number }[]>();
+  for (const f of flights) {
+    if (!f.vsidReq) continue;
+    const type = f.vsidReq.type.toLowerCase();
+    const key = type.startsWith('rwy ') ? `${type}/${f.rwy}` : type;
+    queues.set(key, [...(queues.get(key) ?? []), { callsign: f.callsign, since: f.vsidReq.since }]);
+  }
+  const labels = new Map<string, string>();
+  for (const [key, queue] of queues) {
+    const letter = key.replace(/^rwy /, '').charAt(0).toUpperCase();
+    queue.sort((a, b) => a.since - b.since).forEach((q, i) => labels.set(q.callsign, `${letter}${i + 1}`));
+  }
+  return labels;
+}

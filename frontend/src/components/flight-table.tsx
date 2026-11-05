@@ -12,7 +12,7 @@ export type Column = (typeof COLUMNS)[number];
 
 // One grid for header and rows so every column lines up.
 const GRID =
-  'grid grid-cols-[4px_7.5rem_3.5rem_3.5rem_3.5rem_3.5rem_4.5rem_2rem_4rem_3.5rem_10rem_5.5rem_4.5rem_5.5rem_7rem_3rem_7rem_minmax(6rem,1fr)_8.5rem] items-center gap-x-3';
+  'grid grid-cols-[4px_7.5rem_5rem_3.5rem_3.5rem_3.5rem_3.5rem_4.5rem_2rem_4rem_3.5rem_10rem_5.5rem_4.5rem_5.5rem_7rem_3rem_7rem_minmax(6rem,1fr)_8.5rem] items-center gap-x-3';
 
 export interface RowState {
   pending?: string;
@@ -51,7 +51,7 @@ interface Props {
 export function FlightTable(props: Props) {
   const { awaiting, open, cleared, showCleared, onToggleCleared } = props;
   return (
-    <div role="grid" aria-label="Departures" className="min-w-[102rem] font-mono text-sm">
+    <div role="grid" aria-label="Departures" className="min-w-[107rem] font-mono text-sm">
       <div
         role="row"
         className={cn(
@@ -61,6 +61,9 @@ export function FlightTable(props: Props) {
       >
         <span />
         <span role="columnheader">Callsign</span>
+        <span role="columnheader" title="vSID request: type + place in queue, minutes waiting">
+          REQ
+        </span>
         <span role="columnheader" title="CDM TOBT, else the filed EOBT">
           TOBT
         </span>
@@ -259,6 +262,7 @@ function FlightRow({
       <span role="img" className={cn('h-7 w-1 rounded-full', color.stripe)} aria-label={STATUS_LABEL[status]} />
 
       <span className={cn('font-semibold tracking-wide', !done && 'text-foreground')}>{f.callsign}</span>
+      <RequestCell request={f.request} now={now} />
       {/* TOBT from CDM; without CDM data the filed EOBT, dimmed */}
       {editingHere?.col === 'tobt' ? (
         <InlineEditor
@@ -344,7 +348,23 @@ function FlightRow({
           onCancel={onCancelEdit}
         />
       ) : (
-        cell('sqk', f.squawk || <span className="text-muted-foreground">····</span>, { title: 'Squawk (Q)' })
+        cell(
+          'sqk',
+          f.squawk ? (
+            <>
+              {f.squawk}
+              {f.transponder !== undefined && f.transponder !== f.squawk && <span className="text-amber-300">!</span>}
+            </>
+          ) : (
+            <span className="text-muted-foreground">····</span>
+          ),
+          {
+            title:
+              f.squawk && f.transponder !== undefined && f.transponder !== f.squawk
+                ? `Squawk (Q) – pilot still squawks ${f.transponder}`
+                : 'Squawk (Q)',
+          },
+        )
       )}
 
       {cell(
@@ -548,6 +568,19 @@ function InlineEditor({
         {error}
       </TooltipContent>
     </Tooltip>
+  );
+}
+
+/** vSID's Request + Request Timer tag items; the timer turns amber after 2 and red after 5 minutes (vSID defaults). */
+function RequestCell({ request, now }: { request?: { label: string; type: string; since: number }; now: Date }) {
+  if (!request) return <span className="text-muted-foreground">–</span>;
+  const minutes = Math.max(0, Math.floor((now.getTime() / 1000 - request.since) / 60));
+  const at = new Date(request.since * 1000).toISOString().slice(11, 16).replace(':', '');
+  return (
+    <span title={`vSID request: ${request.type}, since ${at}Z`} className="whitespace-nowrap">
+      {request.label}{' '}
+      <span className={cn(minutes >= 5 ? 'text-red-400' : minutes >= 2 ? 'text-amber-300' : 'text-muted-foreground')}>{minutes}m</span>
+    </span>
   );
 }
 

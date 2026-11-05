@@ -38,6 +38,11 @@ export const conditionsSchema = z.object({
   pilotfiled: z.boolean().optional(),
   timeFrom: z.number().optional(),
   timeTo: z.number().optional(),
+  /** transitions: route waypoint -> designator ("XXX" = none); such a SID is found by these waypoints instead of wpt */
+  trans: z.record(z.string()).optional(),
+  /** shortcut: accepted but not checked, the plugin sends no wing type (heli/fixed wing); add it if heli SIDs are needed */
+  wingType: z.string().optional(),
+  allowDiffNumbers: z.boolean().optional(),
   /** vSID display options, no effect here */
   sidHighlight: z.boolean().optional(),
   clmbHighlight: z.boolean().optional(),
