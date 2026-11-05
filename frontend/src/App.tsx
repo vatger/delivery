@@ -5,6 +5,7 @@ import { ClearanceDialog } from '@/components/clearance-dialog';
 import { DetailPanel } from '@/components/detail-panel';
 import { COLUMNS, type Column, type Editing, FlightTable, type RowState } from '@/components/flight-table';
 import { GroundMenu } from '@/components/ground-menu';
+import { RequestMenu } from '@/components/request-menu';
 import { HelpDialog } from '@/components/help-dialog';
 import { JumpDialog } from '@/components/jump-dialog';
 import { PluginDialog } from '@/components/plugin-dialog';
@@ -80,9 +81,10 @@ export default function App({ user, onUserChanged }: { user: User; onUserChanged
   const [tokenOpen, setTokenOpen] = useState(false);
   const [cdmMenu, setCdmMenu] = useState<Row>();
   const [groundMenu, setGroundMenu] = useState<Row>();
+  const [requestMenu, setRequestMenu] = useState<Row>();
   const [pluginHelp, setPluginHelp] = useState(false);
   const [jump, setJump] = useState(false);
-  const dialogOpen = !!rwyPicker || !!sidPicker || !!clearance || help || jump || tokenOpen || !!cdmMenu || !!groundMenu || pluginHelp;
+  const dialogOpen = !!rwyPicker || !!sidPicker || !!clearance || help || jump || tokenOpen || !!cdmMenu || !!groundMenu || !!requestMenu || pluginHelp;
 
   // Keep a valid selection: first visible flight when nothing (or a vanished/hidden flight) is selected.
   useEffect(() => {
@@ -142,6 +144,7 @@ export default function App({ user, onUserChanged }: { user: User; onUserChanged
       if (c === 'rwy') setRwyPicker(row);
       else if (c === 'sid') openSidPicker(row);
       else if (c === 'gnd') setGroundMenu(row);
+      else if (c === 'req') setRequestMenu(row);
       // Render the editor (and focus it) before the next key arrives, or fast typing loses characters.
       else flushSync(() => setEditing({ callsign: row.flight.callsign, col: c, seed }));
     },
@@ -320,6 +323,9 @@ export default function App({ user, onUserChanged }: { user: User; onUserChanged
           break;
         case 'g':
           if (!e.repeat && current) editCell(current, 'gnd');
+          break;
+        case 'w':
+          if (!e.repeat && current) editCell(current, 'req');
           break;
         case 'p':
           if (current) editCell(current, 'rmk');
@@ -503,6 +509,15 @@ export default function App({ user, onUserChanged }: { user: User; onUserChanged
           const cs = groundMenu!.flight.callsign;
           setGroundMenu(undefined);
           run(cs, label, { type: 'setGroundState', callsign: cs, state });
+        }}
+      />
+      <RequestMenu
+        row={requestMenu}
+        onClose={() => setRequestMenu(undefined)}
+        onPick={(request) => {
+          const cs = requestMenu!.flight.callsign;
+          setRequestMenu(undefined);
+          run(cs, `REQ ${request}`, { type: 'vsidRequest', callsign: cs, request });
         }}
       />
       <HelpDialog open={help} onClose={() => setHelp(false)} />

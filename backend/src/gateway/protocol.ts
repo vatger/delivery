@@ -172,7 +172,10 @@ export const CDM_ACTIONS = [
 /** Ground states a departure can be set to by hand (plugin GROUND_STATE_CODES). */
 export const GROUND_STATES = ['NSTS', 'ONFREQ', 'DE-ICE', 'ST-UP', 'PUSH', 'TAXI', 'LINEUP', 'DEPA'] as const;
 
-export const uiMessageSchema = z.discriminatedUnion('type', [
+/** vSID's request menu entries without "RWY Startup", which vSID drops without a runway in the route. */
+export const VSID_REQUESTS = ['Clearance', 'Startup', 'Pushback', 'Taxi', 'Departure', 'No Req'] as const;
+
+export const uiMessageSchema =z.discriminatedUnion('type', [
   z.object({
     type: z.literal('assign'),
     callsign: z.string(),
@@ -197,6 +200,8 @@ export const uiMessageSchema = z.discriminatedUnion('type', [
       .max(100)
       .regex(/^[\x20-\x7E]*$/),
   }),
+  /** vSID request (vSID's request menu); "No Req" ends it */
+  z.object({ type: z.literal('vsidRequest'), callsign: z.string(), request: z.enum(VSID_REQUESTS) }),
   /** new code from CCAMS / TopSky */
   z.object({ type: z.literal('assignSquawk'), callsign: z.string() }),
   /** answers a DCL request; sid/rwy as just assigned, ES may not report them yet */

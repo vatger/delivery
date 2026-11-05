@@ -240,6 +240,9 @@ class CDeliveryPlugin : public CPlugIn {
     std::map<std::string, GrpState> grpStates; // callsign -> last GRP-only state seen in a broadcast
     struct VsidReq { std::string type; long long since; };
     std::map<std::string, VsidReq> vsidReqs;   // callsign -> last vSID request seen in a broadcast
+    // ES notifies plugins in load order, and vSID restores the scratchpad inside its own notification: loaded
+    // before us, it has wiped its request broadcast by the time we read it
+    bool vsidLoadedFirst = GetModuleHandleA("vSID.dll") != nullptr;
 
     // Hoppie worker: all fields below hmu are shared between ES' thread and the worker.
     struct HoppieSend { std::string id, to, type, packet; };
@@ -293,6 +296,8 @@ class CDeliveryPlugin : public CPlugIn {
         sidsSent = false;
         rx = std::thread([this] { RxLoop(); });
         Log("connected to " + server);
+        if (vsidLoadedFirst)
+            Log("vSID was loaded before this plugin, so vSID requests do not reach the REQ column: unload vSID and load it again");
         SendHello();
         SendVsid();
         SendStands();

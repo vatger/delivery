@@ -448,6 +448,20 @@ describe('AirportStateService', () => {
     expect(uiMessageSchema.safeParse({ type: 'setGroundState', callsign: 'DLH8EE', state: 'TXIN' }).success).toBe(false);
   });
 
+  it('sets a vSID request through its scratchpad broadcast and restores the RMK', async () => {
+    const plugin = fakePlugin(state);
+    state.pluginConnected('EDDF', plugin.link);
+    state.handlePluginMessage('EDDF', {
+      type: 'snapshot',
+      airport: 'EDDF',
+      runways: { dep: ['25C'], arr: ['25L'] },
+      flights: [{ ...DLH8EE, scratchpad: 'TUG', vsidReq: { type: 'startup', since: 1000 } }],
+    });
+    await state.handleUiMessage('EDDF', { type: 'vsidRequest', callsign: 'DLH8EE', request: 'Startup' });
+    expect(plugin.sent.map((c) => c.value)).toEqual(['.vsid_req_Startup/1000', 'TUG']);
+    expect(state.view('EDDF').flights[0].request).toEqual({ label: 'S1', type: 'startup', since: 1000 });
+  });
+
   describe('DCL', () => {
     const request = (packet: string, from = 'DLH8EE') =>
       state.handlePluginMessage('EDDF', { type: 'hoppie', raw: `ok {${from} telex {${packet}}}` });

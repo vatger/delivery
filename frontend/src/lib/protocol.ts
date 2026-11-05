@@ -150,7 +150,11 @@ export type CdmAction =
   | 'setCdt';
 
 /** Ground Radar plugin broadcast codes the backend accepts (backend GROUND_STATES); NSTS clears the state. */
-export type GroundStateCode = 'NSTS' | 'ONFREQ' | 'DE-ICE' | 'ST-UP' | 'PUSH' | 'TAXI' | 'LINEUP' | 'DEPA';
+/** vSID's request menu without "RWY Startup" (backend VSID_REQUESTS) */
+export const VSID_REQUESTS = ['Clearance', 'Startup', 'Pushback', 'Taxi', 'Departure', 'No Req'] as const;
+export type VsidRequest = (typeof VSID_REQUESTS)[number];
+
+export type GroundStateCode ='NSTS' | 'ONFREQ' | 'DE-ICE' | 'ST-UP' | 'PUSH' | 'TAXI' | 'LINEUP' | 'DEPA';
 
 export type UiRequest =
   | { type: 'assign'; callsign: string; sid: string; rwy: string; initial?: number }
@@ -160,6 +164,7 @@ export type UiRequest =
   | { type: 'assignSquawk'; callsign: string }
   | { type: 'setGroundState'; callsign: string; state: GroundStateCode }
   | { type: 'setScratchpad'; callsign: string; text: string }
+  | { type: 'vsidRequest'; callsign: string; request: VsidRequest }
   | { type: 'sendDcl'; callsign: string; sid: string; rwy: string; startup: boolean; remarks?: string }
   | { type: 'rejectDcl'; callsign: string }
   | { type: 'startup'; callsign: string }

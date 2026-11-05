@@ -653,6 +653,15 @@ export class AirportStateService {
         return this.send(icao, 'setGroundState', msg.callsign, msg.state);
       case 'setScratchpad':
         return this.send(icao, 'setScratchpad', msg.callsign, msg.text);
+      case 'vsidRequest': {
+        // vSID's own sync: broadcast ".vsid_req_<type>/<unix s>" through the scratchpad, then put the old text back;
+        // the same type again keeps its time, like vSID
+        const same = flight.vsidReq?.type === msg.request.toLowerCase();
+        const since = same ? flight.vsidReq!.since : Math.floor(Date.now() / 1000);
+        const r = await this.send(icao, 'setScratchpad', msg.callsign, `.vsid_req_${msg.request}/${since}`);
+        if (!r.ok) return r;
+        return this.send(icao, 'setScratchpad', msg.callsign, flight.scratchpad ?? '');
+      }
       case 'assignSquawk': {
         const vfr = flight.planType?.toUpperCase() === 'V';
         const s = this.state(icao);

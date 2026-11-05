@@ -7,7 +7,7 @@ import { awaitsStartup, formatAltitude, minutesUntil, REASON_LABEL, type Row, ST
 import { cn } from '@/lib/utils';
 
 /** Cells that can be focused with ←/→ and edited with Enter. */
-export const COLUMNS = ['rwy', 'sid', 'cfl', 'sqk', 'gnd', 'rmk'] as const;
+export const COLUMNS = ['req', 'rwy', 'sid', 'cfl', 'sqk', 'gnd', 'rmk'] as const;
 export type Column = (typeof COLUMNS)[number];
 
 // One grid for header and rows so every column lines up.
@@ -262,7 +262,7 @@ function FlightRow({
       <span role="img" className={cn('h-7 w-1 rounded-full', color.stripe)} aria-label={STATUS_LABEL[status]} />
 
       <span className={cn('font-semibold tracking-wide', !done && 'text-foreground')}>{f.callsign}</span>
-      <RequestCell request={f.request} now={now} />
+      {cell('req', <RequestCell request={f.request} now={now} />, { title: 'vSID request (W)' })}
       {/* TOBT from CDM; without CDM data the filed EOBT, dimmed */}
       {editingHere?.col === 'tobt' ? (
         <InlineEditor

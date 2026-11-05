@@ -174,9 +174,13 @@ function execute(cmd) {
     case 'setGroundState':
       fp.groundState = { STUP: 'ST-UP', NSTS: '' }[cmd.value] ?? cmd.value;
       return;
-    case 'setScratchpad':
+    case 'setScratchpad': {
       fp.scratchpad = cmd.value;
+      // like the plugin: a vSID request broadcast is remembered, "No Req" ends it
+      const req = /\.vsid_req_([^/]+)\/(\d+)/i.exec(cmd.value);
+      if (req) fp.vsidReq = req[1].toLowerCase() === 'no req' ? undefined : { type: req[1].toLowerCase(), since: Number(req[2]) };
       return;
+    }
     case 'assignSquawk':
       fp.squawk = cmd.value === 'vfr' ? '7000' : nextCode();
       return; // pretends to be CCAMS
