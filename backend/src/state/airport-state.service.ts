@@ -28,7 +28,7 @@ export interface FlightView extends Omit<PluginFlight, 'cdm'> {
   /** GRP stand the aircraft stands on, from its position */
   stand?: string;
   /** apron the flight is handed to after the clearance, by its stand (apron config) */
-  apron?: { name: string; frequency: string };
+  apron?: { name: string; frequency: string; color?: string };
   /** datalink clearance request and its progress */
   dcl?: DclView;
 }
@@ -81,8 +81,8 @@ export interface StateMessage {
   autoSid: boolean;
   /** GRP stands known for the airport, why there are none, and whether an apron config exists */
   stands: { count: number; problem: string | null; aprons: boolean };
-  /** aprons of the apron config, once per name: staffed in ES (online) and effectively on (override or online) */
-  aprons: { name: string; frequency: string; online: boolean; on: boolean }[];
+  /** every rule of the apron config (id = position): staffed in ES (online) and effectively on (override or online) */
+  aprons: { id: number; name: string; frequency: string; color?: string; online: boolean; on: boolean }[];
   /** Hoppie DCL station run by the plugin; null before plugin 0.10 */
   datalink: { station: string; enabled: boolean; status: string } | null;
   flights: FlightView[];
@@ -122,7 +122,7 @@ interface AirportState {
   frequency: string;
   /** primary frequencies of all controllers ES sees */
   online: string[];
-  /** apron on/off set by the controller, by name; others follow online */
+  /** apron on/off set by the controller, by rule position; others follow online */
   apronOverrides: Record<string, boolean>;
   datalink?: { station: string; enabled: boolean; status: string };
   /** MTOW and RNAV types from the owner's vSID folder */
@@ -179,7 +179,11 @@ export class AirportStateService {
     @Optional() private readonly aprons?: ApronConfigService,
   ) {
     cdm.changes.subscribe((icao) => this.changes.next(icao));
-    aprons?.changes.subscribe((icao) => this.changes.next(icao));
+    aprons?.changes.subscribe((icao) => {
+      // overrides are keyed by rule position, which a new config may shift
+      this.state(icao).apronOverrides = {};
+      this.changes.next(icao);
+    });
     // another config version became active: suggestions change, automatic SIDs follow
     rules.changes.subscribe((icao) => {
       this.autoAssignSids(icao);
@@ -488,25 +492,18 @@ export class AirportStateService {
   /** Stand from the aircraft position and the apron its stand belongs to. */
   private apronOf(icao: string, f: PluginFlight): Pick<FlightView, 'stand' | 'apron'> {
     const stand = standAt(this.state(icao).stands, f.position);
-    const on = new Set(
-      this.apronList(icao)
-        .filter((a) => a.on)
-        .map((a) => a.name),
-    );
-    const rule = apronFor(this.aprons?.get(icao), stand, (n) => on.has(n));
-    return { stand, apron: rule && { name: rule.name, frequency: rule.frequency } };
+    const list = this.apronList(icao);
+    const rule = apronFor(this.aprons?.get(icao), stand, (i) => list[i].on);
+    return { stand, apron: rule && { name: rule.name, frequency: rule.frequency, color: rule.color } };
   }
 
-  /** Aprons of the config once per name; staffed when a controller in ES (or this one) is on its frequency. */
+  /** Every apron rule of the config, by position; staffed when a controller in ES (or this one) is on its frequency. */
   private apronList(icao: string): StateMessage['aprons'] {
     const s = this.state(icao);
-    const out = new Map<string, StateMessage['aprons'][number]>();
-    for (const r of this.aprons?.get(icao)?.rules ?? []) {
-      if (out.has(r.name)) continue;
+    return (this.aprons?.get(icao)?.rules ?? []).map((r, id) => {
       const online = s.online.includes(r.frequency) || s.frequency === r.frequency;
-      out.set(r.name, { name: r.name, frequency: r.frequency, online, on: s.apronOverrides[r.name] ?? online });
-    }
-    return [...out.values()];
+      return { id, name: r.name, frequency: r.frequency, color: r.color, online, on: s.apronOverrides[id] ?? online };
+    });
   }
 
   pluginDisconnected(icao: string, link: PluginLink) {

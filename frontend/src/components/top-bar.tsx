@@ -279,11 +279,11 @@ function ApronToggles({ aprons, onSettings }: { aprons: StateMessage['aprons']; 
           <Group label="Aprons (from EuroScope, switch to override)">
             {aprons.map((a) => (
               <Toggle
-                key={a.name}
+                key={a.id}
                 label={`${a.name} ${a.frequency}${a.on !== a.online ? ' (manual)' : a.online ? ' (online)' : ''}`}
                 checked={a.on}
                 // switching back to what ES says drops the override
-                onChange={(c) => onSettings({ aprons: { [a.name]: c === a.online ? null : c } })}
+                onChange={(c) => onSettings({ aprons: { [a.id]: c === a.online ? null : c } })}
               />
             ))}
           </Group>

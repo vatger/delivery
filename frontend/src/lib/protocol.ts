@@ -45,7 +45,7 @@ export interface FlightView {
   /** GRP stand from the aircraft position */
   stand?: string;
   /** apron frequency the flight is handed to, by its stand */
-  apron?: { name: string; frequency: string };
+  apron?: { name: string; frequency: string; color?: string };
   /** datalink clearance (Hoppie DCL) request and its progress */
   dcl?: {
     status: 'RCD' | 'SENT' | 'DONE' | 'FAIL' | 'VOICE' | 'TIMEOUT';
@@ -106,8 +106,8 @@ export interface StateMessage {
   datalink: { station: string; enabled: boolean; status: string } | null;
   /** GRP stands known (from the plugin), why none, and whether an apron config exists */
   stands: { count: number; problem: string | null; aprons: boolean };
-  /** aprons of the apron config, once per name: staffed in ES (online) and effectively on (override or online) */
-  aprons: { name: string; frequency: string; online: boolean; on: boolean }[];
+  /** every rule of the apron config (id = position): staffed in ES (online) and effectively on (override or online) */
+  aprons: { id: number; name: string; frequency: string; color?: string; online: boolean; on: boolean }[];
   flights: FlightView[];
   allSids: { sid: string; rwys: string[]; initial: number }[];
 }
@@ -168,7 +168,7 @@ export type UiRequest =
       autoSid?: boolean;
       areas?: Record<string, boolean>;
       customRules?: Record<string, boolean>;
-      /** null drops the override, the apron then follows ES again */
+      /** by apron id (rule position); null drops the override, the apron then follows ES again */
       aprons?: Record<string, boolean | null>;
     };
 

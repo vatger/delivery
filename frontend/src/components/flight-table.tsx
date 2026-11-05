@@ -365,7 +365,7 @@ function FlightRow({
               : 'No stand: no position yet, or not on a known GRP stand'
         }
       >
-        {f.apron && <span className="text-foreground">{f.apron.frequency}</span>}
+        {f.apron && <span className="text-foreground" style={{ color: f.apron.color }}>{f.apron.frequency}</span>}
         <span className="font-sans text-muted-foreground">{f.stand ?? (f.apron ? '' : '–')}</span>
       </span>
 

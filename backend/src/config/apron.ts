@@ -6,7 +6,8 @@ import { distanceM, LatLon, parseCoordinate, pointInPolygon } from '../rules/geo
 //
 // { "rules": [ { "name": "Apron North", "frequency": "121.855", "stands": "A*,B*,C1-C9" } ] }
 // stands: comma-separated stand names; "*" at the end matches a prefix, "C1-C9" a numeric range with the same prefix.
-// The first matching rule wins.
+// The first matching rule wins. Optional "color": "#ff8800" colours the frequency in the flight list.
+// Rules are told apart by their position, so two rules may share a name.
 
 export const apronSchema = z
   .object({
@@ -16,6 +17,10 @@ export const apronSchema = z
           name: z.string().min(1),
           frequency: z.string().regex(/^1[1-3]\d\.\d{3}$/, 'frequency like 121.855'),
           stands: z.string().min(1),
+          color: z
+            .string()
+            .regex(/^#[0-9a-fA-F]{6}$/, 'color like #ff8800')
+            .optional(),
         })
         .strict(),
     ),
@@ -43,19 +48,19 @@ function standMatches(pattern: string, stand: string): boolean {
 export function apronFor(
   config: ApronConfig | undefined,
   stand: string | undefined,
-  on: (name: string) => boolean = () => true,
+  on: (index: number) => boolean = () => true,
 ): ApronRule | undefined {
   if (!config || !stand) return undefined;
   const s = stand.toUpperCase();
-  const rule = config.rules.find((r) =>
+  const i = config.rules.findIndex((r) =>
     r.stands
       .toUpperCase()
       .split(',')
       .some((p) => standMatches(p.trim(), s)),
   );
-  if (!rule) return undefined;
-  if (on(rule.name)) return rule;
-  return on(config.rules[0].name) ? config.rules[0] : undefined;
+  if (i < 0) return undefined;
+  if (on(i)) return config.rules[i];
+  return on(0) ? config.rules[0] : undefined;
 }
 
 /** A GRP stand: a point with radius, or a polygon. */

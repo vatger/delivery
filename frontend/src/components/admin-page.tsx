@@ -307,7 +307,8 @@ export function AdminPage({ user }: { user: User }) {
               </div>
               <p className="text-xs text-muted-foreground">
                 {'{ "rules": [ { "name": "Apron North", "frequency": "121.855", "stands": "A*,B1-B20,V107" } ] }'} – stands: names, prefix
-                with *, or a range like B1-B20. The first matching rule wins. Stand names as in GRP's GRpluginStands.txt.
+                with *, or a range like B1-B20. The first matching rule wins. Stand names as in GRP's GRpluginStands.txt. Optional {'"color": "#ff8800"'} colours
+                the frequency in the flight list.
               </p>
               <textarea
                 className={cn(input, 'min-h-0 flex-1 resize-none font-mono text-xs leading-relaxed')}
