@@ -70,7 +70,7 @@
   --color-border: var(--border);
   --color-input: var(--input);
   --color-ring: var(--ring);
-  --font-mono: "JetBrains Mono", ui-monospace, "Cascadia Mono", Consolas, monospace;
+  --font-mono: "Roboto Mono Variable", ui-monospace, "Cascadia Mono", Consolas, monospace;
 }
 
 @layer base {

@@ -5,6 +5,7 @@ import { LoginScreen } from '@/components/login-screen';
 import { TooltipProvider } from '@/components/ui/tooltip';
 import { useMe } from '@/lib/auth';
 import App from './App';
+import '@fontsource-variable/roboto-mono';
 import './index.css';
 
 function Root() {
