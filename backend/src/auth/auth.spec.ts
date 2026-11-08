@@ -3,7 +3,7 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { SESSION_MS, signSession, verifySession } from './session';
 import { TokenStore } from './token-store';
-import { parseControllers, VatsimFeedService } from './vatsim-feed.service';
+import { depAtis, parseAtis, parseControllers, VatsimFeedService } from './vatsim-feed.service';
 
 describe('session cookie', () => {
   const user = { cid: '1234567', name: 'Test User' };
@@ -57,5 +57,34 @@ describe('VATSIM feed check', () => {
 
   it('lets writes through when the feed is stale', () => {
     expect(feed.blockReason('999', 'EDDF_DEL', Date.now() + 6 * 60_000)).toBeUndefined();
+  });
+});
+
+describe('ATIS from the VATSIM feed', () => {
+  const atis = parseAtis({
+    atis: [
+      { callsign: 'EDDF_A_ATIS', atis_code: 'm' },
+      { callsign: 'EDDF_D_ATIS', atis_code: 'L' },
+      { callsign: 'EDDM_ATIS', atis_code: null, text_atis: ['MUENCHEN INFORMATION Q', 'TIME 1020'] },
+      { callsign: 'EDDK_ATIS' },
+      { callsign: 'EDDF_TWR', atis_code: 'X' },
+      { atis_code: 'Z' },
+    ],
+  });
+
+  it('splits DEP / ARR, falls back to the text and skips non-ATIS callsigns', () => {
+    expect(atis.get('EDDF')).toEqual([
+      { callsign: 'EDDF_D_ATIS', code: 'L', kind: 'DEP' },
+      { callsign: 'EDDF_A_ATIS', code: 'M', kind: 'ARR' },
+    ]);
+    expect(atis.get('EDDM')).toEqual([{ callsign: 'EDDM_ATIS', code: 'Q', kind: null }]);
+    expect(atis.get('EDDK')).toEqual([{ callsign: 'EDDK_ATIS', code: null, kind: null }]);
+    expect([...atis.keys()]).toEqual(['EDDF', 'EDDM', 'EDDK']);
+  });
+
+  it('picks the DEP letter, else the combined one', () => {
+    expect(depAtis(atis.get('EDDF')!)).toBe('L');
+    expect(depAtis(atis.get('EDDM')!)).toBe('Q');
+    expect(depAtis([{ callsign: 'EDDF_A_ATIS', code: 'M', kind: 'ARR' }])).toBeUndefined();
   });
 });

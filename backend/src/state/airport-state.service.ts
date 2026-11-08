@@ -1,7 +1,7 @@
 import { randomUUID } from 'node:crypto';
 import { Injectable, Logger, Optional } from '@nestjs/common';
 import { Subject } from 'rxjs';
-import { VatsimFeedService } from '../auth/vatsim-feed.service';
+import { type AtisInfo, depAtis, VatsimFeedService } from '../auth/vatsim-feed.service';
 import { airportFromVsidFiles, decodePluginFile, mtowTable, rnavTypes } from '../config/airport-config.service';
 import { apronFor, parseStands, Stand, standAt } from '../config/apron';
 import { ApronConfigService } from '../config/apron-config.service';
@@ -87,6 +87,8 @@ export interface StateMessage {
   aprons: { id: number; name: string; frequency: string; color?: string; online: boolean; on: boolean }[];
   /** Hoppie DCL station run by the plugin; null before plugin 0.10 */
   datalink: { station: string; enabled: boolean; status: string } | null;
+  /** ATIS stations of the airport from the VATSIM feed, DEP / combined first */
+  atis: AtisInfo[];
   flights: FlightView[];
   allSids: { sid: string; rwys: string[]; initial: number }[];
 }
@@ -181,6 +183,7 @@ export class AirportStateService {
     @Optional() private readonly aprons?: ApronConfigService,
   ) {
     cdm.changes.subscribe((icao) => this.changes.next(icao));
+    feed?.atisChanges.subscribe((icao) => this.changes.next(icao));
     aprons?.changes.subscribe((icao) => {
       // overrides are keyed by rule position, which a new config may shift
       this.state(icao).apronOverrides = {};
@@ -397,12 +400,17 @@ export class AirportStateService {
     const { atis, stand, remarks } = e.request;
     const view: DclView = { status: e.status, atis, stand, remarks, receivedAt: new Date(e.receivedAt).toISOString(), text: e.text };
     if (e.status === 'RCD' && f.sid && f.rwy && !needsSquawk(f.squawk) && s.frequency) {
-      const data = { dest: f.dest, rwy: f.rwy, sid: f.sid, squawk: f.squawk, frequency: s.frequency, atis };
+      const data = { dest: f.dest, rwy: f.rwy, sid: f.sid, squawk: f.squawk, frequency: s.frequency, atis: this.clearanceAtis(icao, e) };
       const startup = clearanceText(icao, { ...data, startup: true });
       const noStartup = clearanceText(icao, { ...data, startup: false });
       if (startup && noStartup) view.preview = { startup, noStartup };
     }
     return view;
+  }
+
+  /** The clearance carries the current DEP ATIS; the pilot's letter only when no ATIS is online. */
+  private clearanceAtis(icao: string, e: DclEntry): string | undefined {
+    return depAtis(this.feed?.atis(icao) ?? []) ?? e.request.atis;
   }
 
   private async sendDcl(icao: string, flight: PluginFlight, msg: Extract<UiMessage, { type: 'sendDcl' }>): Promise<CommandResult> {
@@ -417,7 +425,7 @@ export class AirportStateService {
       sid: msg.sid,
       squawk: flight.squawk,
       frequency: s.frequency,
-      atis: e.request.atis,
+      atis: this.clearanceAtis(icao, e),
       startup: msg.startup,
       remarks: msg.remarks,
     });
@@ -586,6 +594,7 @@ export class AirportStateService {
       config: { source: this.rules.configSource(icao).kind, detail: this.rules.configSource(icao).detail, problem: s.vsidProblem ?? null },
       autoSid: s.autoSid,
       datalink: s.datalink ?? null,
+      atis: this.feed?.atis(icao) ?? [],
       stands: { count: s.stands.length, problem: s.standsProblem ?? null, aprons: !!this.aprons?.get(icao) },
       aprons: this.apronList(icao),
       flights: s.flights.map((f) => {

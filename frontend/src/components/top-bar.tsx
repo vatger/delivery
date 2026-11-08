@@ -1,12 +1,12 @@
 import { CircleHelp, KeyRound, LogOut, Plug, RadioTower, Settings, SlidersHorizontal } from 'lucide-react';
 import { Popover } from 'radix-ui';
-import { type ReactNode, useEffect, useState } from 'react';
+import { type ReactNode, useEffect, useRef, useState } from 'react';
 import { Button } from '@/components/ui/button';
 import { Kbd } from '@/components/ui/kbd';
 import { Switch } from '@/components/ui/switch';
 import { logout, type User } from '@/lib/auth';
 import type { Row } from '@/lib/flight-status';
-import type { StateMessage, UiRequest } from '@/lib/protocol';
+import type { Atis, StateMessage, UiRequest } from '@/lib/protocol';
 import { cn } from '@/lib/utils';
 
 interface Props {
@@ -41,6 +41,7 @@ export function TopBar({ state, connected, rows, user, onSettings, onHelp, onTok
         <h1 className="font-mono text-lg font-semibold tracking-wider">{state?.airport ?? '····'}</h1>
         <span className="text-sm text-muted-foreground">Delivery</span>
         <UtcClock />
+        <AtisCodes atis={state?.atis} />
       </div>
 
       <div className="flex items-center gap-3 text-xs">
@@ -187,6 +188,55 @@ function UtcClock() {
     <time className="ml-2 font-mono text-lg tabular-nums" dateTime={now.toISOString()} title="UTC">
       {now.toISOString().slice(11, 19)}Z
     </time>
+  );
+}
+
+const ATIS_BLINK_MS = 30_000;
+
+/** Current ATIS letter(s); a new letter blinks for 30 s so the change is not missed. */
+function AtisCodes({ atis }: { atis?: Atis[] }) {
+  if (!atis?.length)
+    return (
+      <span className="ml-2 font-mono text-lg text-muted-foreground" title="No ATIS online in the VATSIM feed">
+        <span className="font-sans text-xs">ATIS</span> –
+      </span>
+    );
+  return (
+    <span className="ml-2 flex items-baseline gap-3">
+      {atis.map((a) => (
+        <AtisCode key={a.callsign} atis={a} />
+      ))}
+    </span>
+  );
+}
+
+function AtisCode({ atis }: { atis: Atis }) {
+  const prev = useRef(atis.code);
+  const [blink, setBlink] = useState(false);
+  useEffect(() => {
+    const was = prev.current;
+    prev.current = atis.code;
+    // first letter of a station that just came online is no "change"
+    if (!was || !atis.code || was === atis.code) return;
+    setBlink(true);
+    const t = setTimeout(() => setBlink(false), ATIS_BLINK_MS);
+    return () => {
+      clearTimeout(t);
+      setBlink(false);
+    };
+  }, [atis.code]);
+  return (
+    <span className="flex items-baseline gap-1.5" title={`${atis.callsign} (VATSIM feed)`}>
+      <span className="text-xs text-muted-foreground">{atis.kind ?? 'ATIS'}</span>
+      <span
+        className={cn(
+          'rounded px-1 font-mono text-lg font-semibold',
+          blink && 'animate-pulse bg-amber-400/20 text-amber-300 ring-1 ring-amber-400 ring-inset',
+        )}
+      >
+        {atis.code ?? '?'}
+      </span>
+    </span>
   );
 }
 

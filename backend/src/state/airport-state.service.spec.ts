@@ -1,7 +1,7 @@
 import { mkdtempSync, readFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
-import { VatsimFeedService } from '../auth/vatsim-feed.service';
+import { parseAtis, VatsimFeedService } from '../auth/vatsim-feed.service';
 import { AirportConfigService, mtowTable } from '../config/airport-config.service';
 import { ApronConfigService } from '../config/apron-config.service';
 import { ConfigStore } from '../config/config-store';
@@ -508,6 +508,26 @@ describe('AirportStateService', () => {
         ['setCleared', '1'],
         ['setGroundState', 'ST-UP'],
       ]);
+    });
+
+    it('clears with the current DEP ATIS from the feed, not the letter the pilot reported', async () => {
+      const feed = new VatsimFeedService(); // not started
+      feed.setAtis(parseAtis({ atis: [{ callsign: 'EDDF_D_ATIS', atis_code: 'L' }, { callsign: 'EDDF_A_ATIS', atis_code: 'M' }] }));
+      state = new AirportStateService(new RulesService(testConfigs()), cdm, feed);
+      state.handleUiMessage('EDDF', { type: 'settings', autoSid: false });
+      const pushed: string[] = [];
+      state.changes.subscribe((icao) => pushed.push(icao));
+      const plugin = online();
+      request('REQUEST PREDEP CLEARANCE DLH8EE A320 TO EDDM AT EDDF STAND V155 ATIS K');
+      expect(state.view('EDDF').atis.map((a) => a.code)).toEqual(['L', 'M']);
+      expect(state.view('EDDF').flights[0].dcl).toMatchObject({ atis: 'K' });
+      expect(state.view('EDDF').flights[0].dcl?.preview?.startup).toContain('ATIS L');
+      await state.handleUiMessage('EDDF', { type: 'sendDcl', callsign: 'DLH8EE', sid: 'CINDY8S', rwy: '18', startup: false });
+      expect(plugin.sent[1].value).toContain('NEXT FREQ 121.900 ATIS L REPORT');
+
+      pushed.length = 0;
+      feed.setAtis(parseAtis({ atis: [{ callsign: 'EDDF_D_ATIS', atis_code: 'N' }] }));
+      expect(pushed).toEqual(['EDDF']);
     });
 
     it('answers ARINC requests by telex and takes a CDA as readback', async () => {

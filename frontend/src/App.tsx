@@ -17,7 +17,7 @@ import { Kbd } from '@/components/ui/kbd';
 import { useAirport } from '@/hooks/use-airport';
 import type { User } from '@/lib/auth';
 import { awaitsStartup, formatAltitude, parseAltitude, type Row, splitRows, toRow } from '@/lib/flight-status';
-import type { UiRequest } from '@/lib/protocol';
+import { depAtis, type UiRequest } from '@/lib/protocol';
 import { cn } from '@/lib/utils';
 
 // ?airport=EDDK shows that airport; without it the list follows the airport of the user's own plugin
@@ -489,6 +489,7 @@ export default function App({ user, onUserChanged }: { user: User; onUserChanged
       <ClearanceDialog
         row={clearance}
         transAlt={transAlt}
+        atis={depAtis(state?.atis)}
         onClose={() => setClearance(undefined)}
         onConfirm={confirmClearance}
         onRejectDcl={rejectDcl}

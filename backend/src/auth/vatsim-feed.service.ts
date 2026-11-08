@@ -1,6 +1,8 @@
 import { Injectable, Logger, OnModuleDestroy, OnModuleInit } from '@nestjs/common';
+import { Subject } from 'rxjs';
 
 const DEFAULT_URL = 'https://data.vatsim.net/v3/vatsim-data.json';
+/** shortcut: a new ATIS letter shows up to ~45 s late (feed + poll); relay vATIS' local websocket via the plugin if that is too slow */
 const POLL_MS = 30_000;
 /** shortcut: older data counts as "feed down" and lets writes through (the token still binds the CID); fail closed if abused */
 const MAX_AGE_MS = 5 * 60_000;
@@ -15,6 +17,40 @@ export function parseControllers(json: unknown): Map<string, string> {
   return out;
 }
 
+export interface AtisInfo {
+  callsign: string;
+  /** letter, null when the station sends none */
+  code: string | null;
+  /** from EDDF_D_ATIS / EDDF_A_ATIS; null for a combined EDDF_ATIS */
+  kind: 'DEP' | 'ARR' | null;
+}
+
+/** ATIS stations per ICAO. vATIS fills atis_code; older clients only say "INFORMATION K" in the text. */
+export function parseAtis(json: unknown): Map<string, AtisInfo[]> {
+  const out = new Map<string, AtisInfo[]>();
+  const list = (json as { atis?: { callsign?: unknown; atis_code?: unknown; text_atis?: unknown }[] })?.atis;
+  for (const a of Array.isArray(list) ? list : []) {
+    if (typeof a.callsign !== 'string') continue;
+    const callsign = a.callsign.toUpperCase();
+    const m = /^([A-Z0-9]{4})(?:_([DA]))?_ATIS$/.exec(callsign);
+    if (!m) continue;
+    const text = Array.isArray(a.text_atis) ? a.text_atis.join(' ').toUpperCase() : '';
+    const code =
+      typeof a.atis_code === 'string' && /^[A-Z]$/i.test(a.atis_code)
+        ? a.atis_code.toUpperCase()
+        : (/\bINFORMATION ([A-Z])\b/.exec(text)?.[1] ?? null);
+    const entry: AtisInfo = { callsign, code, kind: m[2] === 'D' ? 'DEP' : m[2] === 'A' ? 'ARR' : null };
+    const rank = (a: AtisInfo) => (a.kind === 'ARR' ? 1 : 0); // DEP / combined first, as shown in the UI
+    out.set(m[1], [...(out.get(m[1]) ?? []), entry].sort((x, y) => rank(x) - rank(y)));
+  }
+  return out;
+}
+
+/** Letter for departures: the DEP ATIS, else the combined one. */
+export function depAtis(list: AtisInfo[]): string | undefined {
+  return (list.find((a) => a.kind === 'DEP') ?? list.find((a) => a.kind === null))?.code ?? undefined;
+}
+
 /**
  * Cross-check of a plugin's owner against the VATSIM data feed: the CID behind the plugin token must be online
  * as controller with the callsign the plugin reports. A leaked token alone is then not enough to take over an
@@ -26,10 +62,14 @@ export class VatsimFeedService implements OnModuleInit, OnModuleDestroy {
   private readonly url = process.env.VATSIM_FEED_URL ?? DEFAULT_URL;
   readonly enabled = process.env.VATSIM_FEED_CHECK !== 'off';
   private controllers?: { at: number; byCid: Map<string, string> };
+  private atisByIcao = new Map<string, AtisInfo[]>();
+  /** emits each ICAO whose ATIS stations or letters changed since the last poll */
+  readonly atisChanges = new Subject<string>();
   private timer?: ReturnType<typeof setInterval>;
 
   onModuleInit() {
-    if (!this.enabled) return this.log.warn('VATSIM_FEED_CHECK=off: plugin owners are not checked against the data feed');
+    // the ATIS letters are fetched even with the owner check off
+    if (!this.enabled) this.log.warn('VATSIM_FEED_CHECK=off: plugin owners are not checked against the data feed');
     this.fetch();
     this.timer = setInterval(() => this.fetch(), POLL_MS);
   }
@@ -42,7 +82,9 @@ export class VatsimFeedService implements OnModuleInit, OnModuleDestroy {
     try {
       const res = await fetch(this.url, { signal: AbortSignal.timeout(15_000) });
       if (!res.ok) throw new Error(`HTTP ${res.status}`);
-      this.controllers = { at: Date.now(), byCid: parseControllers(await res.json()) };
+      const json = await res.json();
+      this.controllers = { at: Date.now(), byCid: parseControllers(json) };
+      this.setAtis(parseAtis(json));
     } catch (e) {
       this.log.warn(`VATSIM data feed: ${(e as Error).message}`);
     }
@@ -57,6 +99,19 @@ export class VatsimFeedService implements OnModuleInit, OnModuleDestroy {
     const online = this.controllers.byCid.get(cid);
     if (online === callsign.toUpperCase()) return undefined;
     return `read-only: CID ${cid} is not online as controller ${callsign} on VATSIM`;
+  }
+
+  /** ATIS stations of the airport, DEP / combined first; [] when none is online. */
+  atis(icao: string): AtisInfo[] {
+    return this.atisByIcao.get(icao) ?? [];
+  }
+
+  /** Replaces the ATIS picture and reports the airports that changed (public for tests). */
+  setAtis(next: Map<string, AtisInfo[]>) {
+    const prev = this.atisByIcao;
+    this.atisByIcao = next;
+    for (const icao of new Set([...prev.keys(), ...next.keys()]))
+      if (JSON.stringify(prev.get(icao)) !== JSON.stringify(next.get(icao))) this.atisChanges.next(icao);
   }
 
   /** For tests. */

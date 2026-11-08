@@ -10,6 +10,8 @@ import { cn } from '@/lib/utils';
 interface Props {
   row?: Row;
   transAlt: number;
+  /** current DEP ATIS letter from the VATSIM feed; the DCL goes out with it */
+  atis?: string;
   onClose(): void;
   /** startup: also approve start-up (ground state ST-UP); dcl: answer the pilot's datalink request */
   onConfirm(row: Row, startup: boolean, dcl: boolean): void;
@@ -22,7 +24,7 @@ interface Props {
  * Enter confirms (held-down Enter from the list is ignored), U toggles start-up, Esc goes back.
  * With an open DCL request, Enter sends the clearance by datalink and V sends the pilot back to voice.
  */
-export function ClearanceDialog({ row, transAlt, onClose, onConfirm, onRejectDcl }: Props) {
+export function ClearanceDialog({ row, transAlt, atis, onClose, onConfirm, onRejectDcl }: Props) {
   const content = useRef<HTMLDivElement>(null);
   const f = row?.flight;
   const revoke = row?.status === 'cleared';
@@ -119,7 +121,15 @@ export function ClearanceDialog({ row, transAlt, onClose, onConfirm, onRejectDcl
             <div className="flex flex-wrap gap-x-4 gap-y-1">
               <span className="font-semibold text-amber-300">DCL request</span>
               <span className="text-muted-foreground">received {dcl.receivedAt.slice(11, 16)}Z</span>
-              {dcl.atis && <span>ATIS {dcl.atis}</span>}
+              {dcl.atis && (
+                <span
+                  className={cn(atis && dcl.atis !== atis && 'font-semibold text-red-300')}
+                  title={atis && dcl.atis !== atis ? `Pilot has ATIS ${dcl.atis}, current is ${atis} – the DCL says ${atis}` : undefined}
+                >
+                  ATIS {dcl.atis}
+                  {atis && dcl.atis !== atis && ` → ${atis}`}
+                </span>
+              )}
               {dcl.stand && <span>Stand {dcl.stand}</span>}
             </div>
             {dcl.remarks && <p className="text-amber-200">“{dcl.remarks}”</p>}

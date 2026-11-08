@@ -112,8 +112,21 @@ export interface StateMessage {
   stands: { count: number; problem: string | null; aprons: boolean };
   /** every rule of the apron config (id = position): staffed in ES (online) and effectively on (override or online) */
   aprons: { id: number; name: string; frequency: string; color?: string; online: boolean; on: boolean }[];
+  /** ATIS stations from the VATSIM feed, DEP / combined first; kind null = combined ATIS */
+  atis: Atis[];
   flights: FlightView[];
   allSids: { sid: string; rwys: string[]; initial: number }[];
+}
+
+export interface Atis {
+  callsign: string;
+  code: string | null;
+  kind: 'DEP' | 'ARR' | null;
+}
+
+/** Letter for departures: the DEP ATIS, else the combined one (backend depAtis). */
+export function depAtis(list: Atis[] = []): string | undefined {
+  return (list.find((a) => a.kind === 'DEP') ?? list.find((a) => a.kind === null))?.code ?? undefined;
 }
 
 /** CDM plugin functions the backend knows (backend CDM_ACTIONS). */
