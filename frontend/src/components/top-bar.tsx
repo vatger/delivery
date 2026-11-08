@@ -14,6 +14,8 @@ interface Props {
   connected: boolean;
   rows: Row[];
   user: User;
+  dclSound: boolean;
+  onDclSound(v: boolean): void;
   onSettings(patch: Omit<Extract<UiRequest, { type: 'settings' }>, 'type'>): void;
   onHelp(): void;
   onToken(): void;
@@ -33,7 +35,7 @@ function perRunway(rows: Row[], depRwys: string[] = []) {
   return counts;
 }
 
-export function TopBar({ state, connected, rows, user, onSettings, onHelp, onToken, onPluginHelp }: Props) {
+export function TopBar({ state, connected, rows, user, dclSound, onDclSound, onSettings, onHelp, onToken, onPluginHelp }: Props) {
   const s = state?.settings;
   return (
     <header className="flex flex-wrap items-center gap-x-6 gap-y-2 border-b px-4 py-2.5">
@@ -141,6 +143,11 @@ export function TopBar({ state, connected, rows, user, onSettings, onHelp, onTok
                 ? state.squawk.providers.map((p) => (p === 'ccams' ? 'CCAMS' : 'TopSky')).join(' / ')
                 : 'no CCAMS/TopSky'}
             </span>
+          </span>
+        )}
+        {state?.datalink?.enabled && (
+          <span title="Chime on a new DCL request (this browser only)">
+            <Toggle label="DCL sound" checked={dclSound} onChange={onDclSound} />
           </span>
         )}
         {state && <SidToggles toggles={state.toggles} onSettings={onSettings} />}

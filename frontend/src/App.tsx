@@ -17,6 +17,7 @@ import { Kbd } from '@/components/ui/kbd';
 import { useAirport } from '@/hooks/use-airport';
 import type { User } from '@/lib/auth';
 import { awaitsStartup, formatAltitude, parseAltitude, type Row, splitRows, toRow } from '@/lib/flight-status';
+import { playChime } from '@/lib/chime';
 import { depAtis, type UiRequest } from '@/lib/protocol';
 import { cn } from '@/lib/utils';
 
@@ -25,11 +26,21 @@ const airport = new URLSearchParams(location.search).get('airport')?.toUpperCase
 const ERROR_VISIBLE_MS = 6000;
 const SHOW_CLEARED_KEY = 'delivery.showCleared';
 
+const DCL_SOUND_KEY = 'delivery.dclSound';
+
 function loadShowCleared() {
   try {
     return localStorage.getItem(SHOW_CLEARED_KEY) === '1';
   } catch {
     return false;
+  }
+}
+
+function loadDclSound() {
+  try {
+    return localStorage.getItem(DCL_SOUND_KEY) !== '0';
+  } catch {
+    return true;
   }
 }
 
@@ -91,6 +102,30 @@ export default function App({ user, onUserChanged }: { user: User; onUserChanged
     if (visible.length && !visible.some((r) => r.flight.callsign === selected)) setSelected(visible[0].flight.callsign);
   }, [visible, selected, setSelected]);
   const current = visible.find((r) => r.flight.callsign === selected);
+
+  const [dclSound, setDclSoundState] = useState(loadDclSound);
+  const setDclSound = useCallback((v: boolean) => {
+    setDclSoundState(v);
+    try {
+      localStorage.setItem(DCL_SOUND_KEY, v ? '1' : '0');
+    } catch {
+      /* per-viewer convenience only */
+    }
+  }, []);
+
+  // Chime once per update that brings a new DCL request; requests already open on page load stay silent.
+  const knownDcl = useRef<Set<string>>(undefined);
+  const dclSoundRef = useRef(dclSound);
+  dclSoundRef.current = dclSound;
+  useEffect(() => {
+    if (!state) return;
+    const keys = new Set(
+      state.flights.filter((f) => f.dcl?.status === 'RCD').map((f) => `${f.callsign}|${f.dcl!.receivedAt}`),
+    );
+    const known = knownDcl.current;
+    knownDcl.current = keys;
+    if (known && dclSoundRef.current && [...keys].some((k) => !known.has(k))) playChime();
+  }, [state]);
 
   const toggleCleared = useCallback(() => {
     setShowCleared((v) => {
@@ -386,6 +421,8 @@ export default function App({ user, onUserChanged }: { user: User; onUserChanged
         connected={connected}
         rows={allRows}
         user={user}
+        dclSound={dclSound}
+        onDclSound={setDclSound}
         onSettings={settings}
         onHelp={() => setHelp(true)}
         onToken={() => setTokenOpen(true)}
