@@ -32,7 +32,10 @@ export const pluginFlightSchema = z.object({
   /** ES state (ST-UP, PUSH, TAXI, DEPA, TXIN, PARK) or a Ground Radar plugin state (ONFREQ, DE-ICE, LINEUP, plugin 0.9); "" = none */
   groundState: z.string(),
   /** pilot's EOBT as filed, normally "HHMM" UTC; missing before plugin 0.4 */
-  eobt: z.string().optional(),
+  eobt: z
+    .string()
+    .optional()
+    .transform((v) => (v && /^\d{1,3}$/.test(v.trim()) ? v.trim().padStart(4, '0') : v)), // pilots file "945" for 0945
   /** raw flight strip annotation 0 as written by the CDM plugin; missing before plugin 0.6 */
   cdm: z.string().optional(),
   position: position.optional(),

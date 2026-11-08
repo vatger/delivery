@@ -5,7 +5,7 @@ import { VatsimFeedService } from '../auth/vatsim-feed.service';
 import { AirportConfigService, mtowTable } from '../config/airport-config.service';
 import { ApronConfigService } from '../config/apron-config.service';
 import { ConfigStore } from '../config/config-store';
-import { PLUGIN_VERSION, PluginCommand, PluginFlight, uiMessageSchema } from '../gateway/protocol';
+import { PLUGIN_VERSION, PluginCommand, PluginFlight, pluginFlightSchema, uiMessageSchema } from '../gateway/protocol';
 import { RulesService } from '../rules/rules.service';
 import { AirportStateService, PluginLink } from './airport-state.service';
 import { CdmServerService } from './cdm-server.service';
@@ -446,6 +446,8 @@ describe('AirportStateService', () => {
     ]);
     expect(uiMessageSchema.safeParse({ type: 'setScratchpad', callsign: 'DLH8EE', text: 'Grüße' }).success).toBe(false);
     expect(uiMessageSchema.safeParse({ type: 'setGroundState', callsign: 'DLH8EE', state: 'TXIN' }).success).toBe(false);
+    // EOBT as filed ("945") gets its leading zero
+    expect(['945', '45', '1505', ''].map((eobt) => pluginFlightSchema.parse({ ...DLH8EE, eobt }).eobt)).toEqual(['0945', '0045', '1505', '']);
   });
 
   it('sets a vSID request through its scratchpad broadcast and restores the RMK', async () => {
