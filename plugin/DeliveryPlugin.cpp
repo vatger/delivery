@@ -24,7 +24,7 @@ using namespace EuroScopePlugIn;
 
 // Backend URL, changed with ".delivery server <url>" (saved in the ES settings).
 static const char* DEFAULT_SERVER = "ws://localhost:8080";
-static const char* VERSION = "0.21";
+static const char* VERSION = "0.22";
 // Departures beyond this are no longer sent to the backend (see GoneReason).
 static const int MAX_GROUND_SPEED_KT = 50;
 static const double MAX_DISTANCE_NM = 5.0;
@@ -622,7 +622,9 @@ class CDeliveryPlugin : public CPlugIn {
             + ",\"rfl\":" + std::to_string(d.GetFinalAltitude()) + ",\"cleared\":" + (fp.GetClearenceFlag() ? "true" : "false")
             + ",\"groundState\":" + JStr(GroundState(fp)) + ",\"eobt\":" + JStr(d.GetEstimatedDepartureTime())
             // the CDM plugin (rpuig2001) keeps ASRT/TSAC/TOBT/TSAT/TTOT/... slash-separated in annotation 0
-            + ",\"cdm\":" + JStr(a.GetFlightStripAnnotation(0)) + ",\"scratchpad\":" + JStr(a.GetScratchPadString());
+            + ",\"cdm\":" + JStr(a.GetFlightStripAnnotation(0)) + ",\"scratchpad\":" + JStr(a.GetScratchPadString())
+            // controller-set type (0 = unassigned) wins over the filed one (?/V/R/T), as in the ES tag item
+            + ",\"commType\":" + JStr(std::string(1, a.GetCommunicationType() ? a.GetCommunicationType() : d.GetCommunicationType()));
         CRadarTarget rt = fp.GetCorrelatedRadarTarget();
         CRadarTargetPositionData pos = rt.IsValid() ? rt.GetPosition() : fp.GetFPTrackPosition();
         // code the pilot squawks; only a radar target knows it

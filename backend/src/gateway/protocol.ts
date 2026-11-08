@@ -47,10 +47,12 @@ export const pluginFlightSchema = z.object({
   transponder: z.string().optional(),
   /** open vSID request as broadcast by vSID: type ("clearance", "rwy startup", ...) and unix seconds; plugin 0.21 */
   vsidReq: z.object({ type: z.string(), since: z.number() }).optional(),
+  /** ES communication type: V voice, R receive voice only, T text only, ? unknown; plugin 0.22 */
+  commType: z.string().optional(),
 });
 
 /** The plugin version this backend speaks to; keep equal to VERSION in plugin/DeliveryPlugin.cpp (checked by a test). */
-export const PLUGIN_VERSION = '0.21';
+export const PLUGIN_VERSION = '0.22';
 
 export const pluginMessageSchema = z.discriminatedUnion('type', [
   z.object({

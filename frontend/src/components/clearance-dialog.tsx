@@ -1,4 +1,4 @@
-import { TriangleAlert } from 'lucide-react';
+import { Check, Copy, TriangleAlert } from 'lucide-react';
 import { useEffect, useRef, useState } from 'react';
 import { Button } from '@/components/ui/button';
 import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle } from '@/components/ui/dialog';
@@ -44,6 +44,20 @@ export function ClearanceDialog({ row, transAlt, atis, onClose, onConfirm, onRej
   // A cleared flight shows what ES has; an open one what the clearance will contain.
   const plan = revoke && row?.current ? { ...row.current, initial: f!.clearedAlt } : row?.plan;
   const canConfirm = !!row && (revoke || !!plan);
+  // text-only pilots get the clearance pasted into the ES chat
+  const textClearance =
+    !revoke && f?.commType === 'T' && plan
+      ? `${[
+          `${f.callsign} cleared to ${f.dest} via ${plan.sid} departure`,
+          `runway ${plan.rwy}`,
+          plan.initial > 0 && `climb ${formatAltitude(plan.initial, transAlt)}`,
+          f.squawk && `squawk ${f.squawk}`,
+          atis && `information ${atis} is current`,
+        ]
+          .filter(Boolean)
+          .join(', ')}.`
+      : undefined;
+  const [copied, setCopied] = useState<string>();
 
   const changes: string[] = [];
   const warnings: string[] = [];
@@ -166,6 +180,18 @@ export function ClearanceDialog({ row, transAlt, atis, onClose, onConfirm, onRej
         </p>
 
         <DialogFooter>
+          {textClearance && (
+            <Button
+              variant="outline"
+              size="icon"
+              className="mr-auto"
+              aria-label="Copy text clearance"
+              title={`Text only pilot – copy: ${textClearance}`}
+              onClick={() => navigator.clipboard.writeText(textClearance).then(() => setCopied(textClearance))}
+            >
+              {copied === textClearance ?<Check className="text-emerald-300" /> : <Copy />}
+            </Button>
+          )}
           <Button variant="ghost" onClick={onClose} className="gap-2">
             Cancel <Kbd>Esc</Kbd>
           </Button>

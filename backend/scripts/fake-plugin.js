@@ -66,7 +66,7 @@ const flights = [
   f('LOT3CG', 'EPWA', 'E190', 'M', 2, 'J', 'TOBAK N858 FEDZA Y172 MAG L986 KOSIX', 'TOBAK9M', '25C', 50.0446, 8.5643, {
     vsidReq: { type: 'clearance', since: Math.floor(Date.now() / 1000) - 60 },
   }),
-  f('UAL961', 'KEWR', 'B78X', 'H', 2, 'J', 'OBOKA Z29 TORNU BREDA GALSO Q63 ERING', 'OBOKA4M', '25C', 50.046, 8.568),
+  f('UAL961', 'KEWR', 'B78X', 'H', 2, 'J', 'OBOKA Z29 TORNU BREDA GALSO Q63 ERING', 'OBOKA4M', '25C', 50.046, 8.568, { commType: 'T' }), // text only: dialog offers the text clearance
   f('DLH492', 'CYVR', 'B789', 'H', 2, 'J', 'MARUN Y152 ARPEG Z850 ABILU RORUS OMIMA', 'MARUN9M', '25C', 50.0464, 8.5727),
   f('DLH216', 'EDDC', 'A319', 'M', 2, 'J', 'SULUS L984 KULOK Z715 ABKIS Q240 DRN', 'SULUS7S', '18', 50.048, 8.5835),
   f('DLH630', 'OMDB', 'A388', 'J', 4, 'J', 'CINDY Z74 LAMPU NOMBO Y161 RIDAR UZ98 MIQ', 'CINDY8S', '18', 50.046, 8.5708),

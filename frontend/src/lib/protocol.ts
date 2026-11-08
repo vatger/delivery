@@ -42,6 +42,8 @@ export interface FlightView {
   scratchpad?: string;
   /** code the pilot's transponder shows; missing without radar target */
   transponder?: string;
+  /** ES communication type: V voice, R receive voice only, T text only, ? unknown */
+  commType?: string;
   /** open vSID request: queue label ("C2"), type and unix seconds it was made */
   request?: { label: string; type: string; since: number };
   /** default for "start-up approved" with the clearance; missing once past start-up */
