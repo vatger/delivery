@@ -1,4 +1,4 @@
-import { cldMessage, clearanceText, fsmMessage, parseCpdlc, parseDclRequest, parsePoll } from './dcl';
+import { cldMessage, clearanceText, dclTemplate, fsmMessage, parseCpdlc, parseDclRequest, parsePoll } from './dcl';
 
 describe('parsePoll', () => {
   it('splits a poll answer, with and without message ids', () => {
@@ -63,14 +63,34 @@ describe('clearance messages', () => {
   const now = new Date('2026-10-25T13:14:00Z');
   const data = { dest: 'EKCH', rwy: '25C', sid: 'MARUN9M', squawk: '2514', frequency: '121.900', atis: 'K' };
 
-  it('fills the EDDF template', () => {
-    expect(clearanceText('EDDF', { ...data, startup: true })).toBe(
+  // TopSkyCPDLC.txt as in the EDGG and EDMM packages (2026-10/11)
+  const edgg = [
+    '[DCL]',
+    '// ****************** ACDM + own freq ******************',
+    'DCL:EDDF,EDDL,EDDS,EDDK:SID:CLRD TO <ades> OFF <drwy> VIA <sid> SQUAWK <assr> NEXT FREQ <freq_own> <atis> REPORT TOBT AT VATS.IM/VDGS <startup_own> ACC TSAT <rmk>',
+    'DCL:EDDG,EDDR:SID:CLRD TO <ades> OFF <drwy> VIA <sid> SQUAWK <assr> NEXT FREQ <freq_own> <atis> REPORT EOBT AT VATS.IM/VDGS <startup_own> <rmk>',
+  ].join('\r\n');
+  const edmm =
+    'DCL:EDDM,EDDN,EDDP:SID:CLRD TO <ades> OFF <drwy> VIA <sid> SQUAWK <assr> ADT <aobtMDI> NEXT FREQUENCY <freq_own> <atis> REQ STARTUP ACC EOBT OR CTOT ON <freq_own> <rmk>';
+
+  it('picks the DCL line listing the airport', () => {
+    expect(dclTemplate(edgg, 'EDDK')).toMatch(/^CLRD TO <ades> .* ACC TSAT <rmk>$/);
+    expect(dclTemplate(edgg, 'EDDG')).toContain('REPORT EOBT');
+    expect(dclTemplate(edgg, 'EDDP')).toBeUndefined();
+    expect(dclTemplate(edmm, 'EDDP')).toContain('ADT <aobtMDI>');
+  });
+
+  it('fills the template, fields we do not know stay empty', () => {
+    const eddf = dclTemplate(edgg, 'EDDF')!;
+    expect(clearanceText(eddf, { ...data, startup: true })).toBe(
       'CLRD TO EKCH OFF 25C VIA MARUN9M SQUAWK 2514 NEXT FREQ 121.900 ATIS K REPORT TOBT AT VATS.IM/VDGS START-UP APPROVED ACC TSAT',
     );
-    expect(clearanceText('EDDF', { ...data, atis: undefined, startup: false, remarks: 'EXPECT DELAY' })).toBe(
+    expect(clearanceText(eddf, { ...data, atis: undefined, startup: false, remarks: 'EXPECT DELAY' })).toBe(
       'CLRD TO EKCH OFF 25C VIA MARUN9M SQUAWK 2514 NEXT FREQ 121.900 REPORT TOBT AT VATS.IM/VDGS REPORT READY ON 121.900 ACC TSAT EXPECT DELAY',
     );
-    expect(clearanceText('EDDM', { ...data, startup: true })).toBeUndefined();
+    expect(clearanceText(dclTemplate(edmm, 'EDDP')!, { ...data, startup: true })).toBe(
+      'CLRD TO EKCH OFF 25C VIA MARUN9M SQUAWK 2514 ADT NEXT FREQUENCY 121.900 ATIS K REQ STARTUP ACC EOBT OR CTOT ON 121.900',
+    );
   });
 
   it('puts the TopSky headers in front, line breaks only for telex', () => {

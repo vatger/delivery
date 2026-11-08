@@ -5,6 +5,7 @@ import { parseAtis, VatsimFeedService } from '../auth/vatsim-feed.service';
 import { AirportConfigService, mtowTable } from '../config/airport-config.service';
 import { ApronConfigService } from '../config/apron-config.service';
 import { ConfigStore } from '../config/config-store';
+import { DclConfigService } from '../config/dcl-config.service';
 import { PLUGIN_VERSION, PluginCommand, PluginFlight, pluginFlightSchema, uiMessageSchema } from '../gateway/protocol';
 import { RulesService } from '../rules/rules.service';
 import { AirportStateService, PluginLink } from './airport-state.service';
@@ -33,13 +34,16 @@ const DLH8EE: PluginFlight = {
 /** Fake plugin: records commands and answers them with the given result. */
 function fakePlugin(state: AirportStateService, answer: (cmd: PluginCommand) => { ok: boolean; error?: string } = () => ({ ok: true })) {
   const sent: PluginCommand[] = [];
+  /** values of the dclAllowed commands, kept apart so the other tests can count their commands */
+  const dclAllowed: string[] = [];
   const link: PluginLink = {
     send: (cmd) => {
+      if (cmd.action === 'dclAllowed') return void dclAllowed.push(cmd.value);
       sent.push(cmd);
       queueMicrotask(() => state.handlePluginMessage('EDDF', { type: 'result', id: cmd.id, ...answer(cmd) }));
     },
   };
-  return { link, sent };
+  return { link, sent, dclAllowed };
 }
 
 describe('AirportStateService', () => {
@@ -447,7 +451,12 @@ describe('AirportStateService', () => {
     expect(uiMessageSchema.safeParse({ type: 'setScratchpad', callsign: 'DLH8EE', text: 'Grüße' }).success).toBe(false);
     expect(uiMessageSchema.safeParse({ type: 'setGroundState', callsign: 'DLH8EE', state: 'TXIN' }).success).toBe(false);
     // EOBT as filed ("945") gets its leading zero
-    expect(['945', '45', '1505', ''].map((eobt) => pluginFlightSchema.parse({ ...DLH8EE, eobt }).eobt)).toEqual(['0945', '0045', '1505', '']);
+    expect(['945', '45', '1505', ''].map((eobt) => pluginFlightSchema.parse({ ...DLH8EE, eobt }).eobt)).toEqual([
+      '0945',
+      '0045',
+      '1505',
+      '',
+    ]);
   });
 
   it('sets a vSID request through its scratchpad broadcast and restores the RMK', async () => {
@@ -469,8 +478,13 @@ describe('AirportStateService', () => {
       state.handlePluginMessage('EDDF', { type: 'hoppie', raw: `ok {${from} telex {${packet}}}` });
     const flush = () => new Promise((r) => setTimeout(r, 0));
 
-    function online(flight = { ...DLH8EE, squawk: '2514' }) {
+    // DCL lines as the plugin sends them from TopSkyCPDLC.txt (EDGG package)
+    const TOPSKY_DCL =
+      'DCL:EDDF,EDDL:SID:CLRD TO <ades> OFF <drwy> VIA <sid> SQUAWK <assr> NEXT FREQ <freq_own> <atis> REPORT TOBT AT VATS.IM/VDGS <startup_own> ACC TSAT <rmk>\r\n';
+
+    function online(flight = { ...DLH8EE, squawk: '2514' }, dcl = TOPSKY_DCL) {
       const plugin = connect();
+      state.handlePluginMessage('EDDF', { type: 'dcl', path: 'F:\\TopSky\\TopSkyCPDLC.txt', content: dcl, error: '' });
       state.handlePluginMessage('EDDF', {
         type: 'snapshot',
         airport: 'EDDF',
@@ -512,7 +526,14 @@ describe('AirportStateService', () => {
 
     it('clears with the current DEP ATIS from the feed, not the letter the pilot reported', async () => {
       const feed = new VatsimFeedService(); // not started
-      feed.setAtis(parseAtis({ atis: [{ callsign: 'EDDF_D_ATIS', atis_code: 'L' }, { callsign: 'EDDF_A_ATIS', atis_code: 'M' }] }));
+      feed.setAtis(
+        parseAtis({
+          atis: [
+            { callsign: 'EDDF_D_ATIS', atis_code: 'L' },
+            { callsign: 'EDDF_A_ATIS', atis_code: 'M' },
+          ],
+        }),
+      );
       state = new AirportStateService(new RulesService(testConfigs()), cdm, feed);
       state.handleUiMessage('EDDF', { type: 'settings', autoSid: false });
       const pushed: string[] = [];
@@ -555,6 +576,43 @@ describe('AirportStateService', () => {
       expect(await state.handleUiMessage('EDDF', { type: 'rejectDcl', callsign: 'DLH8EE' })).toEqual({ ok: true });
       expect(plugin.sent.at(-1)!.value).toContain('REVERT TO VOICE PROCEDURES');
       expect(state.view('EDDF').flights[0].dcl?.status).toBe('VOICE');
+    });
+
+    it('without any PDC text keeps DCL off and sends requests to voice', async () => {
+      const plugin = online(undefined, 'DCL:EDDM,EDDP:SID:CLRD TO <ades>\r\n');
+      expect(plugin.dclAllowed.at(-1)).toBe(
+        'no PDC text for EDDF in the admin area, and none from TopSky (no DCL line for EDDF in F:\\TopSky\\TopSkyCPDLC.txt)',
+      );
+      expect(state.view('EDDF').dcl).toMatchObject({ source: null });
+      request('REQUEST PREDEP CLEARANCE DLH8EE A320 TO EDDM AT EDDF STAND V155 ATIS K');
+      await flush();
+      expect(plugin.sent[0].value).toContain('REVERT TO VOICE PROCEDURES');
+      expect(state.view('EDDF').flights[0].dcl).toBeUndefined();
+    });
+
+    it('prefers the admin text over the TopSky line and tells the plugin when it changes', async () => {
+      const texts = new DclConfigService(join(mkdtempSync(join(tmpdir(), 'delivery-dcl-')), 'dcl.json'));
+      state = new AirportStateService(new RulesService(testConfigs()), cdm, undefined, undefined, texts);
+      state.handleUiMessage('EDDF', { type: 'settings', autoSid: false });
+      const plugin = online(undefined, '');
+      expect(plugin.dclAllowed.at(-1)).not.toBe('');
+
+      texts.save(
+        {
+          texts: [{ name: 'Test', airports: ['EDDF'], text: 'CLRD TO <ades> VIA <sid> <vdgs> <startup_own>' }],
+          constants: { vdgs: 'SEE VDGS' },
+        },
+        '111',
+      );
+      expect(plugin.dclAllowed.at(-1)).toBe('');
+      expect(state.view('EDDF').dcl).toEqual({ source: 'server', problem: null });
+      state.handlePluginMessage('EDDF', { type: 'dcl', path: 'x', content: TOPSKY_DCL, error: '' });
+      request('REQUEST PREDEP CLEARANCE DLH8EE A320 TO EDDM AT EDDF STAND V155 ATIS K');
+      expect(state.view('EDDF').flights[0].dcl?.preview?.startup).toBe('CLRD TO EDDM VIA CINDY8S SEE VDGS START-UP APPROVED');
+
+      texts.save({ texts: [], constants: {} }, '111');
+      expect(state.view('EDDF').dcl.source).toBe('topsky');
+      expect(state.view('EDDF').flights[0].dcl?.preview?.startup).toContain('REPORT TOBT AT VATS.IM/VDGS');
     });
 
     it('falls back to voice when a request stays unanswered', async () => {
@@ -631,7 +689,7 @@ describe('AirportStateService owner', () => {
     state.handlePluginMessage('EDDF', { type: 'snapshot', airport: 'EDDF', runways: { dep: ['18'], arr: [] }, flights: [DLH8EE] });
     expect(state.view('EDDF', '333').readOnly).toBe('read-only: CID 333 is not online as controller EDDF_DEL on VATSIM');
     expect((await state.handleUiMessage('EDDF', { type: 'setCleared', callsign: 'DLH8EE', cleared: true })).ok).toBe(false);
-    expect(sent).toHaveLength(0);
+    expect(sent.filter((c) => c.action !== 'dclAllowed')).toHaveLength(0); // dclAllowed writes nothing to ES
   });
 });
 

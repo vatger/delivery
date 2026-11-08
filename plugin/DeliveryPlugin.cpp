@@ -1,7 +1,7 @@
 // Delivery plugin: reports departures of its airport (see DetectAirport) to the backend over WebSocket and executes its commands in ES.
 // Protocol: one JSON object per text frame, see backend/src/gateway/protocol.ts.
-//   plugin -> server: hello, sids (sector file SIDs, once per connection), vsid, stands, snapshot (every 5 s and after commands), result
-//   server -> plugin: {"type":"cmd","id":..,"action":"setRoute|setSquawk|setClearedAlt|setCleared|assignSquawk|setGroundState|setScratchpad|hoppieSend|cdm","callsign":..,"value":..}
+//   plugin -> server: hello, sids (sector file SIDs, once per connection), vsid, stands, dcl, snapshot (every 5 s and after commands), result
+//   server -> plugin: {"type":"cmd","id":..,"action":"setRoute|setSquawk|setClearedAlt|setCleared|assignSquawk|setGroundState|setScratchpad|hoppieSend|cdm|dclAllowed","callsign":..,"value":..}
 //   plugin -> server: hoppie (raw answer of a Hoppie poll); the DCL logic itself lives in the backend.
 #include <windows.h>
 #include <winhttp.h>
@@ -24,7 +24,7 @@ using namespace EuroScopePlugIn;
 
 // Backend URL, changed with ".delivery server <url>" (saved in the ES settings).
 static const char* DEFAULT_SERVER = "ws://localhost:8080";
-static const char* VERSION = "0.22";
+static const char* VERSION = "0.23";
 // Departures beyond this are no longer sent to the backend (see GoneReason).
 static const int MAX_GROUND_SPEED_KT = 50;
 static const double MAX_DISTANCE_NM = 5.0;
@@ -252,6 +252,8 @@ class CDeliveryPlugin : public CPlugIn {
     std::vector<std::string> hoppieOutbox; // frames for the backend, sent from ES' thread
     std::string hoppieLogon, hoppieStation, hoppieStatus = "off";
     bool hoppieOn = false, hoppieMayPoll = false;
+    // set by the backend (dclAllowed): why DCL may not run, "" when it may; blocked until the backend said so
+    std::string dclBlocked = "no answer from the backend yet";
     DWORD hoppieNextPoll = 0;
     std::thread hoppieThread;
 
@@ -294,6 +296,7 @@ class CDeliveryPlugin : public CPlugIn {
         if (!hWs) { Log("upgrade failed, HTTP " + std::to_string(status)); return false; }
         alive = true;
         sidsSent = false;
+        { std::lock_guard<std::mutex> l(hmu); dclBlocked = "no answer from the backend yet"; } // this backend decides anew
         rx = std::thread([this] { RxLoop(); });
         Log("connected to " + server);
         if (vsidLoadedFirst)
@@ -301,6 +304,7 @@ class CDeliveryPlugin : public CPlugIn {
         SendHello();
         SendVsid();
         SendStands();
+        SendDclTexts();
         return true;
     }
 
@@ -408,6 +412,24 @@ class CDeliveryPlugin : public CPlugIn {
         Log(n > 0 ? "sent " + std::to_string(n) + " stands from " + file : "stands: " + error);
     }
 
+    // The DCL lines of the TopSkyCPDLC.txt next to the loaded TopSky.dll (the package's own clearance texts); the
+    // backend picks the one for its airport.
+    void SendDclTexts() {
+        std::string file, lines, error;
+        HMODULE t = GetModuleHandleA("TopSky.dll");
+        if (!t) error = "TopSky not loaded";
+        else if (!IsFile(file = DirOf(t) + "\\TopSkyCPDLC.txt")) { error = "no " + file; file.clear(); }
+        int n = 0;
+        if (!file.empty()) {
+            std::istringstream in(ReadFile(file));
+            for (std::string line; std::getline(in, line);)
+                if (_strnicmp(line.c_str(), "DCL:", 4) == 0) { lines += line + "\n"; n++; }
+            if (n == 0) error = "no DCL lines in " + file;
+        }
+        Send(std::string("{\"type\":\"dcl\",\"path\":") + JStr(file) + ",\"content\":" + JStr(lines) + ",\"error\":" + JStr(error) + "}");
+        Log(n > 0 ? "sent " + std::to_string(n) + " DCL texts from " + file : "DCL texts: " + error);
+    }
+
     // The airport to serve: the one set with ".delivery airport <ICAO>"; else the callsign's prefix if it is an airport
     // of the sector file (EDDK_DEL -> EDDK, but not EDGG_CTR); else the first airport with an active departure runway
     // in ES' runway dialog; else the one served so far.
@@ -445,6 +467,7 @@ class CDeliveryPlugin : public CPlugIn {
         SendHello();
         SendVsid();
         SendStands();
+        SendDclTexts();
         sidsSent = false;
     }
 
@@ -505,6 +528,14 @@ class CDeliveryPlugin : public CPlugIn {
         std::map<std::string, std::string> c;
         if (!ParseFlat(frame, c) || c["type"] != "cmd") { Log("unreadable command: " + frame.substr(0, 120)); return; }
         const std::string &id = c["id"], &action = c["action"], &cs = c["callsign"], &value = c["value"];
+        if (action == "dclAllowed") { // no result: the backend does not wait for one
+            std::lock_guard<std::mutex> l(hmu);
+            bool changed = dclBlocked != value;
+            dclBlocked = value;
+            if (!value.empty() && hoppieOn) { hoppieOn = false; Log("DCL off: " + value); }
+            else if (changed) Log(value.empty() ? "DCL available (.delivery dcl on)" : "DCL not available: " + value);
+            return;
+        }
         std::string error = WriteBlocked();
         if (!error.empty()) {
             Log(cs + " " + action + " refused, " + error);
@@ -882,6 +913,7 @@ public:
         if (_strnicmp(s.c_str(), ".delivery dcl ", 14) == 0) {
             std::string arg = s.substr(14);
             std::lock_guard<std::mutex> l(hmu);
+            if (arg == "on" && !dclBlocked.empty()) { Log("DCL not available: " + dclBlocked); return true; }
             if (arg == "on") { hoppieOn = true; hoppieNextPoll = GetTickCount(); }
             else if (arg == "off") hoppieOn = false;
             else if (_strnicmp(arg.c_str(), "station ", 8) == 0 && arg.size() > 8) {

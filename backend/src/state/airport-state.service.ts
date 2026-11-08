@@ -5,12 +5,35 @@ import { type AtisInfo, depAtis, VatsimFeedService } from '../auth/vatsim-feed.s
 import { airportFromVsidFiles, decodePluginFile, mtowTable, rnavTypes } from '../config/airport-config.service';
 import { apronFor, parseStands, Stand, standAt } from '../config/apron';
 import { ApronConfigService } from '../config/apron-config.service';
+import { DclConfigService } from '../config/dcl-config.service';
 import { PLUGIN_VERSION, PluginAction, PluginCommand, PluginFlight, PluginMessage, UiMessage } from '../gateway/protocol';
 import { RulesService } from '../rules/rules.service';
 import { Suggestion } from '../rules/types';
 import { CdmServerService } from './cdm-server.service';
-import { cldMessage, clearanceText, DclRequest, FSM, fsmMessage, HoppieMessage, parseCpdlc, parseDclRequest, parsePoll } from './dcl';
-import { AircraftData, buildRoute, CdmTimes, canStartUp, explicitSid, mergeCdm, parseCdm, requestLabels, startupDefault, toEngineFlight } from './flight';
+import {
+  cldMessage,
+  clearanceText,
+  DclRequest,
+  dclTemplate,
+  FSM,
+  fsmMessage,
+  HoppieMessage,
+  parseCpdlc,
+  parseDclRequest,
+  parsePoll,
+} from './dcl';
+import {
+  AircraftData,
+  buildRoute,
+  CdmTimes,
+  canStartUp,
+  explicitSid,
+  mergeCdm,
+  parseCdm,
+  requestLabels,
+  startupDefault,
+  toEngineFlight,
+} from './flight';
 
 export interface PluginLink {
   send(cmd: PluginCommand): void;
@@ -87,6 +110,8 @@ export interface StateMessage {
   aprons: { id: number; name: string; frequency: string; color?: string; online: boolean; on: boolean }[];
   /** Hoppie DCL station run by the plugin; null before plugin 0.10 */
   datalink: { station: string; enabled: boolean; status: string } | null;
+  /** where the PDC text comes from; null source: DCL cannot be switched on, problem says why */
+  dcl: { source: 'server' | 'topsky' | null; problem: string | null };
   /** ATIS stations of the airport from the VATSIM feed, DEP / combined first */
   atis: AtisInfo[];
   flights: FlightView[];
@@ -137,6 +162,9 @@ interface AirportState {
   stands: Stand[];
   /** why there are no stands (file not found), shown in the UI */
   standsProblem?: string;
+  /** clearance text from the owner's TopSkyCPDLC.txt, or why there is none */
+  dclTemplate?: string;
+  dclProblem?: string;
   dcl: Map<string, DclEntry>;
   /** last CPDLC message id and running clearance number sent from this station */
   dclMsgId: number;
@@ -181,7 +209,14 @@ export class AirportStateService {
     private readonly cdm: CdmServerService,
     @Optional() private readonly feed?: VatsimFeedService,
     @Optional() private readonly aprons?: ApronConfigService,
+    @Optional() private readonly dclTexts?: DclConfigService,
   ) {
+    dclTexts?.changes.subscribe((icaos) => {
+      for (const icao of icaos) {
+        this.sendDclAllowed(icao);
+        this.changes.next(icao);
+      }
+    });
     cdm.changes.subscribe((icao) => this.changes.next(icao));
     feed?.atisChanges.subscribe((icao) => this.changes.next(icao));
     aprons?.changes.subscribe((icao) => {
@@ -354,6 +389,11 @@ export class AirportStateService {
       this.uplink(icao, callsign, fsmMessage(icao, callsign, FSM.noFlightPlan, request.telex, now), request.telex, 'NE');
       return;
     }
+    // the plugin should not even be online then; a request that still comes in is sent to voice right away
+    if (!this.dclSource(icao).template) {
+      this.uplink(icao, callsign, fsmMessage(icao, callsign, FSM.voice, request.telex, now), request.telex, 'NE');
+      return;
+    }
     s.dcl.set(callsign, { status: 'RCD', request, receivedAt: now.getTime() });
     this.uplink(icao, callsign, fsmMessage(icao, callsign, FSM.received, request.telex, now), request.telex, 'NE');
   }
@@ -399,11 +439,13 @@ export class AirportStateService {
     if (!e) return undefined;
     const { atis, stand, remarks } = e.request;
     const view: DclView = { status: e.status, atis, stand, remarks, receivedAt: new Date(e.receivedAt).toISOString(), text: e.text };
-    if (e.status === 'RCD' && f.sid && f.rwy && !needsSquawk(f.squawk) && s.frequency) {
+    const { template, constants } = this.dclSource(icao);
+    if (e.status === 'RCD' && template && f.sid && f.rwy && !needsSquawk(f.squawk) && s.frequency) {
       const data = { dest: f.dest, rwy: f.rwy, sid: f.sid, squawk: f.squawk, frequency: s.frequency, atis: this.clearanceAtis(icao, e) };
-      const startup = clearanceText(icao, { ...data, startup: true });
-      const noStartup = clearanceText(icao, { ...data, startup: false });
-      if (startup && noStartup) view.preview = { startup, noStartup };
+      view.preview = {
+        startup: clearanceText(template, { ...data, startup: true }, constants),
+        noStartup: clearanceText(template, { ...data, startup: false }, constants),
+      };
     }
     return view;
   }
@@ -419,17 +461,22 @@ export class AirportStateService {
     if (e?.status !== 'RCD') return { ok: false, error: 'no open DCL request' };
     if (needsSquawk(flight.squawk)) return { ok: false, error: 'no squawk assigned yet' };
     if (!s.frequency) return { ok: false, error: 'no primary frequency set in EuroScope' };
-    const body = clearanceText(icao, {
-      dest: flight.dest,
-      rwy: msg.rwy,
-      sid: msg.sid,
-      squawk: flight.squawk,
-      frequency: s.frequency,
-      atis: this.clearanceAtis(icao, e),
-      startup: msg.startup,
-      remarks: msg.remarks,
-    });
-    if (!body) return { ok: false, error: `no DCL text defined for ${icao}` };
+    const source = this.dclSource(icao);
+    if (!source.template) return { ok: false, error: `DCL not available: ${source.problem}` };
+    const body = clearanceText(
+      source.template,
+      {
+        dest: flight.dest,
+        rwy: msg.rwy,
+        sid: msg.sid,
+        squawk: flight.squawk,
+        frequency: s.frequency,
+        atis: this.clearanceAtis(icao, e),
+        startup: msg.startup,
+        remarks: msg.remarks,
+      },
+      source.constants,
+    );
     const telex = e.request.telex;
     const min = ++s.dclMsgId;
     // marked SENT before the uplink so an early readback finds it
@@ -472,11 +519,14 @@ export class AirportStateService {
       s.aircraft = undefined;
       s.pluginVersion = undefined;
       s.vsidProblem = undefined;
+      s.dclTemplate = undefined;
+      s.dclProblem = undefined;
       this.rules.useLiveConfig(icao);
     }
     s.plugin = link;
     s.owner = owner;
     s.readOnly = undefined; // the new plugin reports its own state with the next snapshot
+    this.sendDclAllowed(icao); // an admin text allows DCL before the TopSky file arrives
     this.changes.next(icao);
     return undefined;
   }
@@ -524,6 +574,8 @@ export class AirportStateService {
     // the owner's vSID config leaves with their plugin
     s.aircraft = undefined;
     s.vsidProblem = undefined;
+    s.dclTemplate = undefined;
+    s.dclProblem = undefined;
     this.rules.useLiveConfig(icao);
     this.changes.next(icao);
   }
@@ -561,6 +613,13 @@ export class AirportStateService {
         s.standsProblem = s.stands.length ? undefined : msg.error || `no stands for ${icao} in ${msg.path || 'GRpluginStands.txt'}`;
         break;
       }
+      case 'dcl': {
+        const s = this.state(icao);
+        s.dclTemplate = dclTemplate(decodePluginFile(msg.content), icao);
+        s.dclProblem = s.dclTemplate ? undefined : msg.error || `no DCL line for ${icao} in ${msg.path}`;
+        this.sendDclAllowed(icao);
+        break;
+      }
       case 'vsid':
         this.useVsid(icao, msg);
         break;
@@ -594,6 +653,7 @@ export class AirportStateService {
       config: { source: this.rules.configSource(icao).kind, detail: this.rules.configSource(icao).detail, problem: s.vsidProblem ?? null },
       autoSid: s.autoSid,
       datalink: s.datalink ?? null,
+      dcl: { source: this.dclSource(icao).source, problem: this.dclSource(icao).problem ?? null },
       atis: this.feed?.atis(icao) ?? [],
       stands: { count: s.stands.length, problem: s.standsProblem ?? null, aprons: !!this.aprons?.get(icao) },
       aprons: this.apronList(icao),
@@ -690,6 +750,32 @@ export class AirportStateService {
           return { ok: false, error: `${msg.action} needs a time (HHMM)` };
         return this.send(icao, 'cdm', msg.callsign, `${msg.action}:${msg.time}`);
     }
+  }
+
+  /**
+   * The PDC text for the airport: the admin's text first, else the DCL line of the owner's TopSkyCPDLC.txt.
+   * Without either, problem says why and DCL stays off.
+   */
+  private dclSource(icao: string): {
+    source: 'server' | 'topsky' | null;
+    template?: string;
+    constants?: Record<string, string>;
+    problem?: string;
+  } {
+    const own = this.dclTexts?.textFor(icao);
+    if (own) return { source: 'server', template: own.template, constants: own.constants };
+    const s = this.state(icao);
+    if (s.dclTemplate) return { source: 'topsky', template: s.dclTemplate };
+    const topsky = s.dclProblem ?? (s.plugin ? 'TopSkyCPDLC.txt not received yet' : 'plugin not connected');
+    return { source: null, problem: `no PDC text for ${icao} in the admin area, and none from TopSky (${topsky})` };
+  }
+
+  /** Tells the plugin whether it may run the DCL station; sent even while read-only, the plugin then polls nothing anyway. */
+  private sendDclAllowed(icao: string) {
+    const plugin = this.state(icao).plugin;
+    if (!plugin) return;
+    const { template, problem } = this.dclSource(icao);
+    plugin.send({ type: 'cmd', id: randomUUID(), action: 'dclAllowed', callsign: '', value: template ? '' : problem! });
   }
 
   private send(

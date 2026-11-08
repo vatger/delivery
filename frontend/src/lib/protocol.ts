@@ -110,6 +110,8 @@ export interface StateMessage {
   autoSid: boolean;
   /** Hoppie DCL station run by the plugin; null before plugin 0.10 */
   datalink: { station: string; enabled: boolean; status: string } | null;
+  /** where the PDC text comes from (admin area or the TopSky file); source null: DCL cannot be switched on */
+  dcl: { source: 'server' | 'topsky' | null; problem: string | null };
   /** GRP stands known (from the plugin), why none, and whether an apron config exists */
   stands: { count: number; problem: string | null; aprons: boolean };
   /** every rule of the apron config (id = position): staffed in ES (online) and effectively on (override or online) */
@@ -169,7 +171,7 @@ export type CdmAction =
 export const VSID_REQUESTS = ['Clearance', 'Startup', 'Pushback', 'Taxi', 'Departure', 'No Req'] as const;
 export type VsidRequest = (typeof VSID_REQUESTS)[number];
 
-export type GroundStateCode ='NSTS' | 'ONFREQ' | 'DE-ICE' | 'ST-UP' | 'PUSH' | 'TAXI' | 'LINEUP' | 'DEPA';
+export type GroundStateCode = 'NSTS' | 'ONFREQ' | 'DE-ICE' | 'ST-UP' | 'PUSH' | 'TAXI' | 'LINEUP' | 'DEPA';
 
 export type UiRequest =
   | { type: 'assign'; callsign: string; sid: string; rwy: string; initial?: number }

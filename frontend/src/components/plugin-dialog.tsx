@@ -14,7 +14,10 @@ const COMMANDS: { cmd: string; text: string }[] = [
   },
   { cmd: '.delivery grp [<file> | auto]', text: 'Sends the GRP stands again (GRpluginStands.txt), for the apron frequency.' },
   { cmd: '.delivery hoppie <logon code>', text: 'Your Hoppie logon code for datalink clearances (DCL).' },
-  { cmd: '.delivery dcl on | off', text: 'DCL station on / off. Not together with TopSky’s DCL on the same station.' },
+  {
+    cmd: '.delivery dcl on | off',
+    text: 'DCL station on / off; only with a PDC text for the airport (admin area, else TopSkyCPDLC.txt). Not together with TopSky’s DCL on the same station.',
+  },
   { cmd: '.delivery dcl station <ICAO>', text: 'Hoppie station name, default the airport.' },
   { cmd: '.delivery readonly on | off', text: 'Blocks every write to EuroScope (observer stays read-only anyway).' },
   {
@@ -32,7 +35,7 @@ const STEPS = [
 ];
 
 const OPTIONAL =
-  'Optional in EuroScope: CCAMS or TopSky (squawks), CDM plugin (TOBT/TSAT, CDM menu M), Ground Radar plugin (ground states, stands), vSID folder (SID rules), Hoppie logon (DCL).';
+  'Optional in EuroScope: CCAMS or TopSky (squawks), CDM plugin (TOBT/TSAT, CDM menu M), Ground Radar plugin (ground states, stands), vSID folder (SID rules), Hoppie logon (DCL), TopSkyCPDLC.txt (PDC text when the admin area has none).';
 
 export function PluginDialog({ open, onClose }: { open: boolean; onClose(): void }) {
   return (

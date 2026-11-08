@@ -85,10 +85,25 @@ export function parseCpdlc(packet: string): CpdlcPacket | undefined {
   return { min: Number(m[1]), mrn: m[2] ? Number(m[2]) : undefined, ra: m[3].toUpperCase(), text: m[4].trim().toUpperCase() };
 }
 
-/** Clearance texts per airport, copied from the vACC's TopSkyCPDLC.txt (EDGG package, 2026-07). */
-export const DCL_TEMPLATES: Record<string, string> = {
-  EDDF: 'CLRD TO <ades> OFF <drwy> VIA <sid> SQUAWK <assr> NEXT FREQ <freq_own> <atis> REPORT TOBT AT VATS.IM/VDGS <startup_own> ACC TSAT <rmk>',
-};
+/**
+ * The clearance text for airport from TopSkyCPDLC.txt lines "DCL:<ICAO>,<ICAO>:<type>:<text>"; the first line
+ * listing the airport wins. shortcut: the type (SID) is not looked at, read it once a package has several per airport.
+ */
+export function dclTemplate(content: string, airport: string): string | undefined {
+  for (const line of content.split(/\r?\n/)) {
+    const m = /^DCL:([^:]*):[^:]*:(.*)$/i.exec(line.trim());
+    if (
+      m &&
+      m[1]
+        .toUpperCase()
+        .split(',')
+        .map((a) => a.trim())
+        .includes(airport)
+    )
+      return m[2].trim();
+  }
+  return undefined;
+}
 
 export interface ClearanceData {
   dest: string;
@@ -102,11 +117,25 @@ export interface ClearanceData {
   remarks?: string;
 }
 
-/** Body of the clearance (without header), as it is shown to the controller. */
-export function clearanceText(airport: string, d: ClearanceData): string | undefined {
-  const template = DCL_TEMPLATES[airport];
-  if (!template) return undefined;
+/** Placeholders filled from the flight (TopSky names), with what they become; shown in the admin editor. */
+export const DCL_FIELDS: Record<string, string> = {
+  ades: 'destination, e.g. EDDM',
+  drwy: 'departure runway',
+  sid: 'SID',
+  assr: 'assigned squawk',
+  freq_own: 'own primary frequency',
+  atis: '"ATIS K", empty without ATIS',
+  startup_own: '"START-UP APPROVED" or "REPORT READY ON <freq_own>"',
+  rmk: 'remarks typed in the clearance dialog',
+};
+
+/**
+ * Body of the clearance (without header), as it is shown to the controller. constants are the admin's own
+ * placeholders; anything else we do not fill stays empty.
+ */
+export function clearanceText(template: string, d: ClearanceData, constants: Record<string, string> = {}): string {
   const fields: Record<string, string> = {
+    ...constants,
     ades: d.dest,
     drwy: d.rwy,
     sid: d.sid,
@@ -117,7 +146,7 @@ export function clearanceText(airport: string, d: ClearanceData): string | undef
     rmk: d.remarks ?? '',
   };
   return template
-    .replace(/<([a-z_/]+)>/g, (_, k: string) => fields[k] ?? '')
+    .replace(/<([a-z_/]+)>/gi, (_, k: string) => fields[k] ?? '')
     .replace(/\s+/g, ' ')
     .trim();
 }

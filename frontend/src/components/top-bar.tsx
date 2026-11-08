@@ -85,7 +85,7 @@ export function TopBar({ state, connected, rows, user, dclSound, onDclSound, onS
         )}
         {state?.pluginConnected && state.datalink?.enabled && (
           <span
-            title={`Hoppie DCL station ${state.datalink.station}: ${state.datalink.status}. Switch with .delivery dcl on/off`}
+            title={`Hoppie DCL station ${state.datalink.station}: ${state.datalink.status}. PDC text from ${state.dcl?.source === 'server' ? 'the admin area' : 'TopSkyCPDLC.txt'}. Switch with .delivery dcl on/off`}
             className={cn(
               'flex items-center gap-1.5',
               state.datalink.status === 'online' ? 'text-muted-foreground' : 'font-medium text-amber-300',

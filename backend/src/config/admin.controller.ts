@@ -2,10 +2,12 @@ import { BadRequestException, Body, Controller, Delete, Get, NotFoundException, 
 import type { Request } from 'express';
 import { z } from 'zod';
 import { requireAdmin } from '../auth/session';
+import { DCL_FIELDS } from '../state/dcl';
 import { AirportConfigService, validateAirport } from './airport-config.service';
 import { ApronConfig } from './apron';
 import { ApronConfigService, validateApron } from './apron-config.service';
 import { airacAt, nextAiracs } from './config-store';
+import { DclConfigService, dclConfigSchema, dclPreviews, validateDcl } from './dcl-config.service';
 
 const icaoParam = (icao: string) => {
   if (!/^[A-Z]{4}$/.test(icao)) throw new BadRequestException('ICAO must be four letters');
@@ -20,6 +22,7 @@ export class AdminController {
   constructor(
     private readonly configs: AirportConfigService,
     private readonly aprons: ApronConfigService,
+    private readonly dcl: DclConfigService,
   ) {}
 
   @Get()
@@ -27,7 +30,10 @@ export class AdminController {
     requireAdmin(req);
     const store = this.configs.store;
     // every airport anything is known for: stored SID versions, an apron config, or a plugin's live vSID config
-    const icaos = [...new Set([...store.airports(), ...this.aprons.airports(), ...this.configs.liveAirports()])].sort();
+    const dclTexts = this.dcl.meta().config.texts;
+    const icaos = [
+      ...new Set([...store.airports(), ...this.aprons.airports(), ...this.configs.liveAirports(), ...dclTexts.flatMap((t) => t.airports)]),
+    ].sort();
     const airports = Object.fromEntries(
       icaos.map((icao) => [
         icao,
@@ -46,7 +52,8 @@ export class AdminController {
       ]),
     );
     const apron = Object.fromEntries(icaos.map((icao) => [icao, this.aprons.meta(icao) ?? null]));
-    return { airports, apron, airac: { current: airacAt(Date.now()), next: nextAiracs(Date.now(), 6) } };
+    const dcl = Object.fromEntries(icaos.map((icao) => [icao, dclTexts.find((t) => t.airports.includes(icao))?.name ?? null]));
+    return { airports, apron, dcl, airac: { current: airacAt(Date.now()), next: nextAiracs(Date.now(), 6) } };
   }
 
   /** Apron frequencies by stand; one config per airport, no versions. */
@@ -64,6 +71,25 @@ export class AdminController {
     if (errors.length) throw new BadRequestException(errors);
     this.aprons.save(icaoParam(icao), body.config as ApronConfig, user.cid);
     return { ok: true, errors: [] };
+  }
+
+  /** PDC texts of all airports, with the flight placeholders the editor offers. */
+  @Get('dcl')
+  getDcl(@Req() req: Request) {
+    requireAdmin(req);
+    const { config, updatedBy, updatedAt } = this.dcl.meta();
+    return { config, updatedBy, updatedAt, fields: DCL_FIELDS, previews: dclPreviews(config) };
+  }
+
+  /** Validates (validateOnly) or saves the PDC texts; both answer with the filled previews. */
+  @Post('dcl')
+  saveDcl(@Body() body: { config?: unknown; validateOnly?: boolean }, @Req() req: Request) {
+    const user = requireAdmin(req);
+    const errors = validateDcl(body.config);
+    if (errors.length) return { ok: false, errors, previews: [] };
+    const config = dclConfigSchema.parse(body.config);
+    if (!body.validateOnly) this.dcl.save(config, user.cid);
+    return { ok: true, errors: [], previews: dclPreviews(config) };
   }
 
   /** The vSID config a connected plugin sends for the airport, to take over as a stored version. */

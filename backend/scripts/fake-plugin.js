@@ -268,6 +268,8 @@ function connect() {
   });
   ws.on('message', (m) => {
     const cmd = JSON.parse(m.toString());
+    // like plugin 0.23: no result, only the log line
+    if (cmd.action === 'dclAllowed') return console.log(cmd.value ? `DCL not available: ${cmd.value}` : 'DCL available');
     const error = execute(cmd);
     if (!error && cmd.action === 'hoppieSend') pilotAnswer(ws, cmd);
     console.log(cmd.callsign, cmd.action, cmd.value, error ? `-> ${error}` : '-> ok');

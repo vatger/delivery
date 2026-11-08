@@ -1,5 +1,6 @@
 import { ArrowLeft } from 'lucide-react';
 import { useCallback, useEffect, useState } from 'react';
+import { DclEditor } from '@/components/dcl-editor';
 import { Button } from '@/components/ui/button';
 import { api, type User } from '@/lib/auth';
 import { cn } from '@/lib/utils';
@@ -21,6 +22,8 @@ interface Airac {
 interface ListResponse {
   airports: Record<string, { activeId: string | null; versions: VersionInfo[]; live: { source: string } | null }>;
   apron: Record<string, { updatedBy: string; updatedAt: string } | null>;
+  /** name of the PDC text the airport is listed in */
+  dcl: Record<string, string | null>;
   airac: { current: Airac; next: Airac[] };
 }
 
@@ -50,6 +53,11 @@ export function AdminPage({ user }: { user: User }) {
   /** airports added here that have nothing stored yet */
   const [added, setAdded] = useState<string[]>([]);
   const [newIcao, setNewIcao] = useState('');
+  /** the PDC text editor is open instead of a draft */
+  const [pdc, setPdc] = useState(false);
+  useEffect(() => {
+    if (draft) setPdc(false);
+  }, [draft]);
 
   const reload = useCallback(
     () =>
@@ -212,6 +220,17 @@ export function AdminPage({ user }: { user: User }) {
               Add airport
             </Button>
           </form>
+          <button
+            type="button"
+            onClick={() => {
+              setDraft(undefined);
+              setPdc(true);
+            }}
+            className={cn('mb-4 w-full rounded-md px-2 py-1.5 text-left hover:bg-muted', pdc && 'bg-muted ring-1 ring-border')}
+          >
+            PDC texts
+            <span className="block truncate text-xs text-muted-foreground">datalink clearance texts and their airports</span>
+          </button>
           {list &&
             [
               ...Object.entries(list.airports),
@@ -289,12 +308,17 @@ export function AdminPage({ user }: { user: User }) {
                     {list.apron[icao] ? `by stand · ${list.apron[icao]!.updatedBy}` : 'not set up'}
                   </span>
                 </button>
+                <p className="px-2 pt-1 text-xs text-muted-foreground" title="PDC text from the admin area, else TopSkyCPDLC.txt">
+                  PDC: {list.dcl[icao] ?? 'TopSky file only'}
+                </p>
               </section>
             ))}
         </nav>
 
         <main className="flex min-w-0 flex-1 flex-col gap-3 p-4">
-          {!draft ? (
+          {pdc ? (
+            <DclEditor onSaved={reload} />
+          ) : !draft ? (
             <p className="text-muted-foreground">
               Pick a version on the left. To prepare a future AIRAC, open the active version and use “New version from this”. For a new
               airport use “Add airport”, then “New SID config” (or take over the live vSID config a plugin sends) and “Apron frequencies”.
@@ -307,8 +331,8 @@ export function AdminPage({ user }: { user: User }) {
               </div>
               <p className="text-xs text-muted-foreground">
                 {'{ "rules": [ { "name": "Apron North", "frequency": "121.855", "stands": "A*,B1-B20,V107" } ] }'} – stands: names, prefix
-                with *, or a range like B1-B20. The first matching rule wins. Stand names as in GRP's GRpluginStands.txt. Optional {'"color": "#ff8800"'} colours
-                the frequency in the flight list.
+                with *, or a range like B1-B20. The first matching rule wins. Stand names as in GRP's GRpluginStands.txt. Optional{' '}
+                {'"color": "#ff8800"'} colours the frequency in the flight list.
               </p>
               <textarea
                 className={cn(input, 'min-h-0 flex-1 resize-none font-mono text-xs leading-relaxed')}

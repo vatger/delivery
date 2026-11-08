@@ -52,7 +52,7 @@ export const pluginFlightSchema = z.object({
 });
 
 /** The plugin version this backend speaks to; keep equal to VERSION in plugin/DeliveryPlugin.cpp (checked by a test). */
-export const PLUGIN_VERSION = '0.22';
+export const PLUGIN_VERSION = '0.23';
 
 export const pluginMessageSchema = z.discriminatedUnion('type', [
   z.object({
@@ -97,6 +97,8 @@ export const pluginMessageSchema = z.discriminatedUnion('type', [
    * error set when the file was not found.
    */
   z.object({ type: z.literal('stands'), path: z.string(), content: z.string(), error: z.string().default('') }),
+  /** The "DCL:" lines of the TopSkyCPDLC.txt next to the loaded TopSky.dll (plugin 0.23), sent after hello. */
+  z.object({ type: z.literal('dcl'), path: z.string(), content: z.string(), error: z.string().default('') }),
   z.object({
     type: z.literal('vsid'),
     path: z.string(),
@@ -119,6 +121,8 @@ export type PluginMessage = z.infer<typeof pluginMessageSchema>;
  * hoppieSend: value is the Hoppie packet for callsign, msgType "telex" or "cpdlc" (plugin 0.10).
  * cdm: value is a CDM plugin function, "setTobt:HHMM" with the time (plugin 0.11). The CDM plugin gives no
  * feedback; "ok" means the function was started, not that CDM accepted it.
+ * dclAllowed: value "" allows DCL for the airport, otherwise it is the reason why not (plugin 0.23); the plugin
+ * switches DCL off and refuses ".delivery dcl on". Sent without waiting for a result.
  */
 export type PluginAction =
   | 'setRoute'
@@ -129,7 +133,8 @@ export type PluginAction =
   | 'setGroundState'
   | 'setScratchpad'
   | 'hoppieSend'
-  | 'cdm';
+  | 'cdm'
+  | 'dclAllowed';
 
 /** Kept flat with a string value so the plugin can parse it without a JSON library. */
 export interface PluginCommand {
@@ -180,7 +185,7 @@ export const GROUND_STATES = ['NSTS', 'ONFREQ', 'DE-ICE', 'ST-UP', 'PUSH', 'TAXI
 /** vSID's request menu entries without "RWY Startup", which vSID drops without a runway in the route. */
 export const VSID_REQUESTS = ['Clearance', 'Startup', 'Pushback', 'Taxi', 'Departure', 'No Req'] as const;
 
-export const uiMessageSchema =z.discriminatedUnion('type', [
+export const uiMessageSchema = z.discriminatedUnion('type', [
   z.object({
     type: z.literal('assign'),
     callsign: z.string(),

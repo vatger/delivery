@@ -1,0 +1,100 @@
+import { copyFileSync, existsSync, mkdirSync, readFileSync, renameSync, writeFileSync } from 'node:fs';
+import { dirname, join, resolve } from 'node:path';
+import { Injectable, Optional } from '@nestjs/common';
+import { Subject } from 'rxjs';
+import { z } from 'zod';
+import { clearanceText, DCL_FIELDS } from '../state/dcl';
+
+// PDC texts set up by admins: { "texts": [ { "name", "airports": ["EDDF"], "text": "CLRD TO <ades> ..." } ],
+// "constants": { "vdgs": "VATS.IM/VDGS" } }. Placeholders are the flight fields (DCL_FIELDS) or a constant.
+
+export const dclConfigSchema = z
+  .object({
+    texts: z.array(
+      z
+        .object({
+          name: z.string().trim().min(1),
+          airports: z.array(z.string().regex(/^[A-Z]{4}$/, 'ICAO must be four capital letters')),
+          text: z.string().trim().min(1),
+        })
+        .strict(),
+    ),
+    constants: z.record(z.string().regex(/^[a-z_]+$/, 'name: lower-case letters and _ only'), z.string()).default({}),
+  })
+  .strict();
+
+export type DclConfig = z.infer<typeof dclConfigSchema>;
+
+/** Validation errors, empty when the config is fine. */
+export function validateDcl(config: unknown): string[] {
+  const r = dclConfigSchema.safeParse(config);
+  if (!r.success) return r.error.issues.map((i) => `${i.path.join('.')}: ${i.message}`);
+  const errors: string[] = [];
+  for (const name of Object.keys(r.data.constants))
+    if (name in DCL_FIELDS) errors.push(`constant <${name}> is already a flight placeholder`);
+  const seen = new Map<string, string>();
+  for (const t of r.data.texts) {
+    for (const a of t.airports) {
+      if (seen.has(a)) errors.push(`${a} is in "${seen.get(a)}" and "${t.name}"; an airport can have one text only`);
+      seen.set(a, t.name);
+    }
+    for (const [, k] of t.text.matchAll(/<([^<>]*)>/g))
+      if (!(k in DCL_FIELDS) && !(k in r.data.constants)) errors.push(`"${t.name}": unknown placeholder <${k}>`);
+  }
+  return errors;
+}
+
+const SAMPLE = { dest: 'EDDM', rwy: '25C', sid: 'MARUN7F', squawk: '1000', frequency: '121.900', atis: 'K', remarks: '' };
+
+/** Each text filled with sample data, with and without start-up, for the admin editor. */
+export function dclPreviews(config: DclConfig): { startup: string; noStartup: string }[] {
+  return config.texts.map((t) => ({
+    startup: clearanceText(t.text, { ...SAMPLE, startup: true }, config.constants),
+    noStartup: clearanceText(t.text, { ...SAMPLE, startup: false }, config.constants),
+  }));
+}
+
+interface Stored {
+  config: DclConfig;
+  updatedBy: string;
+  updatedAt: string;
+}
+
+/** {DATA_DIR}/dcl.json, one file for all airports; every save keeps the previous file in dcl-history/. */
+@Injectable()
+export class DclConfigService {
+  private readonly file: string;
+  private stored?: Stored;
+  /** emits the ICAO codes whose text may have changed after a save */
+  readonly changes = new Subject<string[]>();
+
+  constructor(@Optional() file?: string) {
+    this.file = file ?? resolve(process.env.DATA_DIR ?? resolve(__dirname, '../../data'), 'dcl.json');
+    if (!existsSync(this.file)) return;
+    const stored = JSON.parse(readFileSync(this.file, 'utf8'));
+    if (validateDcl(stored.config).length === 0) this.stored = { ...stored, config: dclConfigSchema.parse(stored.config) };
+  }
+
+  meta(): Stored {
+    return this.stored ?? { config: { texts: [], constants: {} }, updatedBy: '', updatedAt: '' };
+  }
+
+  /** The text for the airport and the constants to fill it with. */
+  textFor(icao: string): { name: string; template: string; constants: Record<string, string> } | undefined {
+    const c = this.stored?.config;
+    const t = c?.texts.find((x) => x.airports.includes(icao));
+    return t && { name: t.name, template: t.text, constants: c!.constants };
+  }
+
+  /** Validated by the caller. */
+  save(config: DclConfig, by: string) {
+    const before = this.meta().config.texts.flatMap((t) => t.airports);
+    const history = join(dirname(this.file), 'dcl-history');
+    mkdirSync(history, { recursive: true });
+    if (existsSync(this.file)) copyFileSync(this.file, join(history, `dcl_${Date.now()}_${by}.json`));
+    this.stored = { config: dclConfigSchema.parse(config), updatedBy: by, updatedAt: new Date().toISOString() };
+    writeFileSync(`${this.file}.tmp`, JSON.stringify(this.stored, null, 2));
+    renameSync(`${this.file}.tmp`, this.file);
+    this.changes.next([...new Set([...before, ...config.texts.flatMap((t) => t.airports)])]);
+  }
+}
