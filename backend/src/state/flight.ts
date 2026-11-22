@@ -78,6 +78,10 @@ export interface CdmTimes {
   ecfmpId?: string;
   /** most penalising ATFCM regulation behind the CTOT, e.g. "LOWW" */
   regulation?: string;
+  /** CDM network status from the CDM server ("REA", "COMPLY", "FLS-CDM", ...) */
+  status?: string;
+  /** the TOBT was confirmed (pilot or ATC); only the CDM server knows, undefined without its data */
+  tobtConfirmed?: boolean;
 }
 
 /** Server values first; what a controller set locally in the strip annotation (e.g. ASRT) wins. */

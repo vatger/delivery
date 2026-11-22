@@ -82,19 +82,54 @@ export function awaitsStartup(r: Row): boolean {
   return r.status === 'cleared' && BEFORE_STARTUP.includes(r.flight.groundState);
 }
 
+export type Section = 'awaiting' | 'open' | 'cleared';
+export const SORT_KEYS = ['tobt', 'tsat', 'asrt', 'rwy', 'sid'] as const;
+export type SortKey = (typeof SORT_KEYS)[number];
+/** A section's column sort; none means by TSAT / TOBT / EOBT. */
+export interface Sort {
+  key: SortKey;
+  desc: boolean;
+}
+
+/** Sorted by the chosen column, values nobody has last (also when descending); the planned time breaks ties. */
+export function sortRows(rows: Row[], now: Date, sort?: Sort): Row[] {
+  const base = sortByEobt(rows, now);
+  if (!sort) return base;
+  const value = (r: Row): number | string | undefined => {
+    const f = r.flight;
+    if (sort.key === 'rwy') return r.plan?.rwy ?? r.current?.rwy;
+    if (sort.key === 'sid') return r.plan?.sid ?? r.current?.sid;
+    return minutesUntil(sort.key === 'tobt' ? (f.cdm?.tobt ?? f.eobt) : f.cdm?.[sort.key], now);
+  };
+  return base
+    .map((r, i) => ({ r, i, v: value(r) }))
+    .sort((a, b) => {
+      if (a.v === undefined || b.v === undefined) return a.v === b.v ? a.i - b.i : a.v === undefined ? 1 : -1;
+      const c = typeof a.v === 'number' ? a.v - (b.v as number) : String(a.v).localeCompare(String(b.v));
+      return (sort.desc ? -c : c) || a.i - b.i;
+    })
+    .map((x) => x.r);
+}
+
 /** awaiting: cleared, no start-up yet (top); open: not cleared; cleared: cleared with start-up or later (bottom). */
-export function splitRows(rows: Row[], now: Date): { awaiting: Row[]; open: Row[]; cleared: Row[] } {
+export function splitRows(
+  rows: Row[],
+  now: Date,
+  sorts: Partial<Record<Section, Sort>> = {},
+): { awaiting: Row[]; open: Row[]; cleared: Row[] } {
   const cleared = rows.filter((r) => r.status === 'cleared');
   const waits = awaitsStartup;
   return {
-    awaiting: sortByEobt(cleared.filter(waits), now),
-    open: sortByEobt(
+    awaiting: sortRows(cleared.filter(waits), now, sorts.awaiting),
+    open: sortRows(
       rows.filter((r) => r.status !== 'cleared'),
       now,
+      sorts.open,
     ),
-    cleared: sortByEobt(
+    cleared: sortRows(
       cleared.filter((r) => !waits(r)),
       now,
+      sorts.cleared,
     ),
   };
 }

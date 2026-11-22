@@ -23,6 +23,8 @@ export interface AtisInfo {
   code: string | null;
   /** from EDDF_D_ATIS / EDDF_A_ATIS; null for a combined EDDF_ATIS */
   kind: 'DEP' | 'ARR' | null;
+  /** the ATIS text lines as the station sends them */
+  text: string[];
 }
 
 /** ATIS stations per ICAO. vATIS fills atis_code; older clients only say "INFORMATION K" in the text. */
@@ -34,14 +36,18 @@ export function parseAtis(json: unknown): Map<string, AtisInfo[]> {
     const callsign = a.callsign.toUpperCase();
     const m = /^([A-Z0-9]{4})(?:_([DA]))?_ATIS$/.exec(callsign);
     if (!m) continue;
-    const text = Array.isArray(a.text_atis) ? a.text_atis.join(' ').toUpperCase() : '';
+    const lines = Array.isArray(a.text_atis) ? a.text_atis.filter((l): l is string => typeof l === 'string') : [];
+    const text = lines.join(' ').toUpperCase();
     const code =
       typeof a.atis_code === 'string' && /^[A-Z]$/i.test(a.atis_code)
         ? a.atis_code.toUpperCase()
         : (/\bINFORMATION ([A-Z])\b/.exec(text)?.[1] ?? null);
-    const entry: AtisInfo = { callsign, code, kind: m[2] === 'D' ? 'DEP' : m[2] === 'A' ? 'ARR' : null };
+    const entry: AtisInfo = { callsign, code, kind: m[2] === 'D' ? 'DEP' : m[2] === 'A' ? 'ARR' : null, text: lines };
     const rank = (a: AtisInfo) => (a.kind === 'ARR' ? 1 : 0); // DEP / combined first, as shown in the UI
-    out.set(m[1], [...(out.get(m[1]) ?? []), entry].sort((x, y) => rank(x) - rank(y)));
+    out.set(
+      m[1],
+      [...(out.get(m[1]) ?? []), entry].sort((x, y) => rank(x) - rank(y)),
+    );
   }
   return out;
 }

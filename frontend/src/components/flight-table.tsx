@@ -3,16 +3,28 @@ import { type ReactNode, useEffect, useRef, useState } from 'react';
 import { Button } from '@/components/ui/button';
 import { Kbd } from '@/components/ui/kbd';
 import { Tooltip, TooltipContent, TooltipTrigger } from '@/components/ui/tooltip';
-import { awaitsStartup, formatAltitude, minutesUntil, REASON_LABEL, type Row, STATUS_COLOR, STATUS_LABEL } from '@/lib/flight-status';
+import {
+  awaitsStartup,
+  formatAltitude,
+  minutesUntil,
+  REASON_LABEL,
+  type Row,
+  type Section,
+  SORT_KEYS,
+  type Sort,
+  type SortKey,
+  STATUS_COLOR,
+  STATUS_LABEL,
+} from '@/lib/flight-status';
 import { cn } from '@/lib/utils';
 
 /** Cells that can be focused with ←/→ and edited with Enter. */
-export const COLUMNS = ['req', 'rwy', 'sid', 'cfl', 'sqk', 'gnd', 'rmk'] as const;
+export const COLUMNS = ['req', 'tobt', 'rwy', 'sid', 'cfl', 'sqk', 'gnd', 'rmk'] as const;
 export type Column = (typeof COLUMNS)[number];
 
 // One grid for header and rows so every column lines up.
 const GRID =
-  'grid grid-cols-[4px_7.5rem_5rem_3.5rem_3.5rem_3.5rem_3.5rem_4.5rem_2rem_4rem_3.5rem_10rem_5.5rem_4.5rem_5.5rem_7rem_3rem_7rem_minmax(6rem,1fr)_8.5rem] items-center gap-x-3';
+  'grid grid-cols-[4px_7.5rem_5rem_3.5rem_3.5rem_3.5rem_3.5rem_4.5rem_4.5rem_2rem_4rem_3.5rem_10rem_5.5rem_4.5rem_5.5rem_7rem_4.5rem_7rem_minmax(6rem,1fr)_8.5rem] items-center gap-x-3';
 
 export interface RowState {
   pending?: string;
@@ -32,6 +44,9 @@ interface Props {
   open: Row[];
   cleared: Row[];
   showCleared: boolean;
+  /** column sort per section, none = planned time */
+  sorts: Partial<Record<Section, Sort>>;
+  onSort(section: Section, key: SortKey): void;
   selected?: string;
   col?: Column;
   editing?: Editing;
@@ -49,9 +64,10 @@ interface Props {
 }
 
 export function FlightTable(props: Props) {
-  const { awaiting, open, cleared, showCleared, onToggleCleared } = props;
+  const { awaiting, open, cleared, showCleared, onToggleCleared, sorts, onSort } = props;
+  const sortButtons = (section: Section) => <SortButtons sort={sorts[section]} onSort={(k) => onSort(section, k)} />;
   return (
-    <div role="grid" aria-label="Departures" className="min-w-[107rem] font-mono text-sm">
+    <div role="grid" aria-label="Departures" className="min-w-[113rem] font-mono text-sm">
       <div
         role="row"
         className={cn(
@@ -75,6 +91,9 @@ export function FlightTable(props: Props) {
         </span>
         <span role="columnheader" title="CTOT – slot from CDM/ECFMP">
           CTOT
+        </span>
+        <span role="columnheader" title="CDM network status (REA, COMPLY, FLS-CDM, ...)">
+          CDM
         </span>
         <span role="columnheader">Type</span>
         <span role="columnheader">WTC</span>
@@ -103,40 +122,79 @@ export function FlightTable(props: Props) {
 
       {awaiting.length > 0 && (
         <>
-          <SectionHeader>Cleared, awaiting start-up ({awaiting.length})</SectionHeader>
+          <SectionHeader sort={sortButtons('awaiting')}>Cleared, awaiting start-up ({awaiting.length})</SectionHeader>
           {awaiting.map((row) => (
             <FlightRow key={row.flight.callsign} row={row} {...props} />
           ))}
-          <SectionHeader>Clearance ({open.length})</SectionHeader>
         </>
       )}
+      <SectionHeader sort={sortButtons('open')}>Clearance ({open.length})</SectionHeader>
       {open.map((row) => (
         <FlightRow key={row.flight.callsign} row={row} {...props} />
       ))}
       {open.length === 0 && <p className="px-6 py-6 font-sans text-muted-foreground">No departures waiting for clearance.</p>}
 
-      <button
-        type="button"
-        tabIndex={-1}
-        onClick={onToggleCleared}
-        className="flex h-9 w-full items-center gap-2 border-y bg-muted/30 px-3 font-sans text-xs font-medium uppercase tracking-wide text-muted-foreground hover:bg-muted/50"
-      >
-        <ChevronRight className={cn('size-4 transition-transform', showCleared && 'rotate-90')} />
-        Start-up given ({cleared.length})<Kbd className="ml-1">X</Kbd>
-      </button>
+      <div className="flex h-9 items-center border-y bg-muted/30 pr-3 font-sans text-xs font-medium uppercase tracking-wide text-muted-foreground">
+        <button
+          type="button"
+          tabIndex={-1}
+          onClick={onToggleCleared}
+          className="flex h-full flex-1 items-center gap-2 px-3 text-left hover:bg-muted/50"
+        >
+          <ChevronRight className={cn('size-4 transition-transform', showCleared && 'rotate-90')} />
+          Start-up given ({cleared.length})<Kbd className="ml-1">X</Kbd>
+        </button>
+        {showCleared && sortButtons('cleared')}
+      </div>
       {showCleared && cleared.map((row) => <FlightRow key={row.flight.callsign} row={row} {...props} />)}
     </div>
   );
 }
 
-function SectionHeader({ children }: { children: ReactNode }) {
+function SectionHeader({ children, sort }: { children: ReactNode; sort?: ReactNode }) {
   return (
     <div
       role="row"
-      className="flex h-8 items-center border-b bg-muted/30 px-3 font-sans text-xs font-medium uppercase tracking-wide text-muted-foreground"
+      className="flex h-8 items-center justify-between border-b bg-muted/30 px-3 font-sans text-xs font-medium uppercase tracking-wide text-muted-foreground"
     >
-      {children}
+      <span>{children}</span>
+      {sort}
     </div>
+  );
+}
+
+/** Sort chips of one section: first click ascending, second descending, third back to the planned time. */
+function SortButtons({ sort, onSort }: { sort?: Sort; onSort(key: SortKey): void }) {
+  return (
+    <span className="flex items-center gap-1 normal-case tracking-normal">
+      <span className="mr-1">sort</span>
+      {SORT_KEYS.map((k) => {
+        const active = sort?.key === k;
+        return (
+          <button
+            key={k}
+            type="button"
+            tabIndex={-1}
+            onClick={() => onSort(k)}
+            aria-pressed={active}
+            title={
+              active
+                ? sort.desc
+                  ? 'descending – click for planned time'
+                  : 'ascending – click for descending'
+                : `sort by ${k.toUpperCase()}`
+            }
+            className={cn(
+              'rounded px-1.5 py-0.5 font-mono uppercase hover:bg-muted',
+              active && 'bg-muted text-foreground ring-1 ring-border ring-inset',
+            )}
+          >
+            {k}
+            {active && (sort.desc ? ' ↓' : ' ↑')}
+          </button>
+        );
+      })}
+    </span>
   );
 }
 
@@ -229,6 +287,8 @@ function FlightRow({
   const tobt = f.cdm?.tobt;
   const tobtIn = minutesUntil(tobt ?? f.eobt, now);
   const tsatIn = minutesUntil(f.cdm?.tsat, now);
+  // TOBT passed and, with a TSAT, its start-up window (+5 min) passed too
+  const tobtExpired = !!tobt && timesLive && tobtIn !== undefined && tobtIn < 0 && (tsatIn === undefined || tsatIn < -5);
 
   const cell = (c: Column, content: ReactNode, opts?: { disabled?: boolean; title?: string }) => (
     <Cell
@@ -273,12 +333,27 @@ function FlightRow({
           onCancel={onCancelEdit}
         />
       ) : (
-        <span
-          className={cn(!tobt && 'text-muted-foreground italic', tobtIn !== undefined && tobtIn < 0 && timesLive && 'text-orange-300')}
-          title={tobt ? 'TOBT (UTC) – T: TOBT now, B: edit' : 'EOBT (UTC) – no CDM data'}
-        >
-          {tobt ?? (f.eobt || '–')}
-        </span>
+        cell(
+          'tobt',
+          <span
+            className={cn(
+              !tobt
+                ? 'text-muted-foreground italic'
+                : tobtExpired
+                  ? 'font-semibold text-red-400'
+                  : f.cdm?.tobtConfirmed === false
+                    ? 'text-muted-foreground'
+                    : 'text-foreground',
+            )}
+          >
+            {tobt ?? (f.eobt || '–')}
+          </span>,
+          {
+            title: !tobt
+              ? 'EOBT (UTC) – no CDM data; Enter/B: set TOBT'
+              : `TOBT (UTC)${f.cdm?.tobtConfirmed === false ? ', not confirmed' : f.cdm?.tobtConfirmed ? ', confirmed' : ''}${tobtExpired ? ', expired' : ''} – T: TOBT now, Enter/B: edit`,
+          },
+        )
       )}
       <span className={cn('justify-self-start', timesLive && tsatColor(tsatIn))} title="TSAT (UTC), start-up window ±5 min">
         {f.cdm?.tsat ?? '–'}
@@ -292,6 +367,12 @@ function FlightRow({
         title={f.cdm?.regulation ? `CTOT (UTC) – regulation ${f.cdm.regulation}` : 'CTOT (UTC)'}
       >
         {f.cdm?.ctot ?? '–'}
+      </span>
+      <span
+        className={cn('truncate text-xs', f.cdm?.status === 'REA' && timesLive ? 'font-semibold text-sky-300' : 'text-muted-foreground')}
+        title="CDM network status"
+      >
+        {f.cdm?.status ?? '–'}
       </span>
       <span>{f.acftType}</span>
       <span className={WTC_COLOR[f.wtc] ?? ''}>{f.wtc}</span>

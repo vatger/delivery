@@ -74,17 +74,17 @@ describe('ATIS from the VATSIM feed', () => {
 
   it('splits DEP / ARR, falls back to the text and skips non-ATIS callsigns', () => {
     expect(atis.get('EDDF')).toEqual([
-      { callsign: 'EDDF_D_ATIS', code: 'L', kind: 'DEP' },
-      { callsign: 'EDDF_A_ATIS', code: 'M', kind: 'ARR' },
+      { callsign: 'EDDF_D_ATIS', code: 'L', kind: 'DEP', text: [] },
+      { callsign: 'EDDF_A_ATIS', code: 'M', kind: 'ARR', text: [] },
     ]);
-    expect(atis.get('EDDM')).toEqual([{ callsign: 'EDDM_ATIS', code: 'Q', kind: null }]);
-    expect(atis.get('EDDK')).toEqual([{ callsign: 'EDDK_ATIS', code: null, kind: null }]);
+    expect(atis.get('EDDM')).toEqual([{ callsign: 'EDDM_ATIS', code: 'Q', kind: null, text: ['MUENCHEN INFORMATION Q', 'TIME 1020'] }]);
+    expect(atis.get('EDDK')).toEqual([{ callsign: 'EDDK_ATIS', code: null, kind: null, text: [] }]);
     expect([...atis.keys()]).toEqual(['EDDF', 'EDDM', 'EDDK']);
   });
 
   it('picks the DEP letter, else the combined one', () => {
     expect(depAtis(atis.get('EDDF')!)).toBe('L');
     expect(depAtis(atis.get('EDDM')!)).toBe('Q');
-    expect(depAtis([{ callsign: 'EDDF_A_ATIS', code: 'M', kind: 'ARR' }])).toBeUndefined();
+    expect(depAtis([{ callsign: 'EDDF_A_ATIS', code: 'M', kind: 'ARR', text: [] }])).toBeUndefined();
   });
 });

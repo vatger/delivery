@@ -80,6 +80,10 @@ export interface FlightView {
     ecfmpId?: string;
     /** ATFCM regulation behind the CTOT */
     regulation?: string;
+    /** CDM network status ("REA", "COMPLY", "FLS-CDM", ...) */
+    status?: string;
+    /** TOBT confirmed by pilot or ATC; undefined without CDM server data */
+    tobtConfirmed?: boolean;
   };
   position?: { lat: number; lon: number };
   rnav: boolean;
@@ -128,6 +132,8 @@ export interface Atis {
   callsign: string;
   code: string | null;
   kind: 'DEP' | 'ARR' | null;
+  /** ATIS text lines as the station sends them */
+  text: string[];
 }
 
 /** Letter for departures: the DEP ATIS, else the combined one (backend depAtis). */

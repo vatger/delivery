@@ -16,8 +16,9 @@ const response = [
     eobt: '1444',
     tobt: '1444',
     ctot: '',
+    cdmSts: 'REA', // fields of 2026-11-22
     atfcmData: { mostPenalisingRegulation: '' },
-    cdmData: { tobt: '144400', tsat: '144400', ttot: '145800', ctot: '', asrt: '1443' },
+    cdmData: { tobt: '144400', tsat: '144400', ttot: '145800', ctot: '', asrt: '1443', confirmed: true },
   },
   {
     callsign: 'DLH9922',
@@ -36,7 +37,14 @@ describe('parseDepAirport', () => {
 
   it('reads CDM times as HHMM and the CTOT with its regulation', () => {
     expect(flights.get('QTR2G')).toEqual({ tobt: '1505', tsat: '1505', ttot: '1526', ctot: '1526', regulation: 'LB-VARNA-O' });
-    expect(flights.get('DLH590')).toEqual({ tobt: '1444', tsat: '1444', ttot: '1458', asrt: '1443' });
+    expect(flights.get('DLH590')).toEqual({
+      tobt: '1444',
+      tsat: '1444',
+      ttot: '1458',
+      asrt: '1443',
+      status: 'REA',
+      tobtConfirmed: true,
+    });
   });
 
   it('falls back to the top-level CTOT', () => {

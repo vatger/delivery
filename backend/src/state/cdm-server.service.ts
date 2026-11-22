@@ -15,8 +15,10 @@ interface ServerFlight {
   tobt?: string;
   ctot?: string;
   atot?: string;
+  /** CDM network status, e.g. "REA", "COMPLY", "FLS-CDM", "AIRB"; "" when none */
+  cdmSts?: string;
   atfcmData?: { mostPenalisingRegulation?: string };
-  cdmData?: { tobt?: string; tsat?: string; ttot?: string; ctot?: string; asrt?: string };
+  cdmData?: { tobt?: string; tsat?: string; ttot?: string; ctot?: string; asrt?: string; confirmed?: boolean };
 }
 
 /** "151500" or "1515" -> "1515"; anything else -> undefined */
@@ -38,6 +40,8 @@ export function parseDepAirport(json: unknown): Map<string, CdmTimes> {
       asrt: hhmm(c.asrt),
       ctot: hhmm(c.ctot) ?? hhmm(f.ctot),
       regulation: f.atfcmData?.mostPenalisingRegulation || undefined,
+      status: f.cdmSts?.trim() || undefined,
+      tobtConfirmed: typeof c.confirmed === 'boolean' && hhmm(c.tobt) ? c.confirmed : undefined,
     };
     if (!times.ctot) delete times.regulation; // a regulation without slot is not news for delivery
     const defined = Object.fromEntries(Object.entries(times).filter(([, v]) => v !== undefined)) as CdmTimes;

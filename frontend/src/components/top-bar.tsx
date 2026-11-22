@@ -4,6 +4,7 @@ import { type ReactNode, useEffect, useRef, useState } from 'react';
 import { Button } from '@/components/ui/button';
 import { Kbd } from '@/components/ui/kbd';
 import { Switch } from '@/components/ui/switch';
+import { Tooltip, TooltipContent, TooltipTrigger } from '@/components/ui/tooltip';
 import { logout, type User } from '@/lib/auth';
 import type { Row } from '@/lib/flight-status';
 import type { Atis, StateMessage, UiRequest } from '@/lib/protocol';
@@ -233,17 +234,34 @@ function AtisCode({ atis }: { atis: Atis }) {
     };
   }, [atis.code]);
   return (
-    <span className="flex items-baseline gap-1.5" title={`${atis.callsign} (VATSIM feed)`}>
-      <span className="text-xs text-muted-foreground">{atis.kind ?? 'ATIS'}</span>
-      <span
-        className={cn(
-          'rounded px-1 font-mono text-lg font-semibold',
-          blink && 'animate-pulse bg-amber-400/20 text-amber-300 ring-1 ring-amber-400 ring-inset',
+    <Tooltip>
+      <TooltipTrigger asChild>
+        <span className="flex items-baseline gap-1.5">
+          <span className="text-xs text-muted-foreground">{atis.kind ?? 'ATIS'}</span>
+          <span
+            className={cn(
+              'rounded px-1 font-mono text-lg font-semibold',
+              blink && 'animate-pulse bg-amber-400/20 text-amber-300 ring-1 ring-amber-400 ring-inset',
+            )}
+          >
+            {atis.code ?? '?'}
+          </span>
+        </span>
+      </TooltipTrigger>
+      <TooltipContent side="bottom" className="max-w-xl text-left">
+        <p className="mb-1 font-semibold">{atis.callsign}</p>
+        {atis.text.length ? (
+          atis.text.map((line, i) => (
+            // biome-ignore lint/suspicious/noArrayIndexKey: ATIS lines may repeat, their order is their identity
+            <p key={i} className="font-mono">
+              {line}
+            </p>
+          ))
+        ) : (
+          <p>No ATIS text in the VATSIM feed.</p>
         )}
-      >
-        {atis.code ?? '?'}
-      </span>
-    </span>
+      </TooltipContent>
+    </Tooltip>
   );
 }
 

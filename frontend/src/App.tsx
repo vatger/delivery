@@ -5,10 +5,10 @@ import { ClearanceDialog } from '@/components/clearance-dialog';
 import { DetailPanel } from '@/components/detail-panel';
 import { COLUMNS, type Column, type Editing, FlightTable, type RowState } from '@/components/flight-table';
 import { GroundMenu } from '@/components/ground-menu';
-import { RequestMenu } from '@/components/request-menu';
 import { HelpDialog } from '@/components/help-dialog';
 import { JumpDialog } from '@/components/jump-dialog';
 import { PluginDialog } from '@/components/plugin-dialog';
+import { RequestMenu } from '@/components/request-menu';
 import { SHORTCUTS } from '@/components/shortcuts';
 import { RwyPicker, SidPicker } from '@/components/sid-picker';
 import { TokenDialog } from '@/components/token-dialog';
@@ -16,8 +16,18 @@ import { TopBar } from '@/components/top-bar';
 import { Kbd } from '@/components/ui/kbd';
 import { useAirport } from '@/hooks/use-airport';
 import type { User } from '@/lib/auth';
-import { awaitsStartup, formatAltitude, parseAltitude, type Row, splitRows, toRow } from '@/lib/flight-status';
 import { playChime } from '@/lib/chime';
+import {
+  awaitsStartup,
+  formatAltitude,
+  parseAltitude,
+  type Row,
+  type Section,
+  type Sort,
+  type SortKey,
+  splitRows,
+  toRow,
+} from '@/lib/flight-status';
 import { depAtis, type UiRequest } from '@/lib/protocol';
 import { cn } from '@/lib/utils';
 
@@ -27,6 +37,15 @@ const ERROR_VISIBLE_MS = 6000;
 const SHOW_CLEARED_KEY = 'delivery.showCleared';
 
 const DCL_SOUND_KEY = 'delivery.dclSound';
+const SORT_KEY = 'delivery.sort';
+
+function loadSorts(): Partial<Record<Section, Sort>> {
+  try {
+    return JSON.parse(localStorage.getItem(SORT_KEY) ?? '{}');
+  } catch {
+    return {};
+  }
+}
 
 function loadShowCleared() {
   try {
@@ -62,7 +81,21 @@ export default function App({ user, onUserChanged }: { user: User; onUserChanged
   const now = useNow();
   const transAlt = state?.airportInfo.transAlt ?? 0;
   const allRows = useMemo(() => (state?.flights ?? []).map(toRow), [state]);
-  const { awaiting, open, cleared } = useMemo(() => splitRows(allRows, now), [allRows, now]);
+  const [sorts, setSorts] = useState(loadSorts);
+  /** a click on the sorted column reverses it, a third click goes back to the planned time */
+  const sortBy = useCallback((section: Section, key: SortKey) => {
+    setSorts((prev) => {
+      const cur = prev[section];
+      const next = { ...prev, [section]: cur?.key !== key ? { key, desc: false } : cur.desc ? undefined : { key, desc: true } };
+      try {
+        localStorage.setItem(SORT_KEY, JSON.stringify(next));
+      } catch {
+        // private mode: the sort just is not kept
+      }
+      return next;
+    });
+  }, []);
+  const { awaiting, open, cleared } = useMemo(() => splitRows(allRows, now, sorts), [allRows, now, sorts]);
 
   const [showCleared, setShowCleared] = useState(loadShowCleared);
   const visible = useMemo(() => [...awaiting, ...open, ...(showCleared ? cleared : [])], [awaiting, open, cleared, showCleared]);
@@ -95,7 +128,8 @@ export default function App({ user, onUserChanged }: { user: User; onUserChanged
   const [requestMenu, setRequestMenu] = useState<Row>();
   const [pluginHelp, setPluginHelp] = useState(false);
   const [jump, setJump] = useState(false);
-  const dialogOpen = !!rwyPicker || !!sidPicker || !!clearance || help || jump || tokenOpen || !!cdmMenu || !!groundMenu || !!requestMenu || pluginHelp;
+  const dialogOpen =
+    !!rwyPicker || !!sidPicker || !!clearance || help || jump || tokenOpen || !!cdmMenu || !!groundMenu || !!requestMenu || pluginHelp;
 
   // Keep a valid selection: first visible flight when nothing (or a vanished/hidden flight) is selected.
   useEffect(() => {
@@ -119,9 +153,7 @@ export default function App({ user, onUserChanged }: { user: User; onUserChanged
   dclSoundRef.current = dclSound;
   useEffect(() => {
     if (!state) return;
-    const keys = new Set(
-      state.flights.filter((f) => f.dcl?.status === 'RCD').map((f) => `${f.callsign}|${f.dcl!.receivedAt}`),
-    );
+    const keys = new Set(state.flights.filter((f) => f.dcl?.status === 'RCD').map((f) => `${f.callsign}|${f.dcl!.receivedAt}`));
     const known = knownDcl.current;
     knownDcl.current = keys;
     if (known && dclSoundRef.current && [...keys].some((k) => !known.has(k))) playChime();
@@ -436,6 +468,8 @@ export default function App({ user, onUserChanged }: { user: User; onUserChanged
             open={open}
             cleared={cleared}
             showCleared={showCleared}
+            sorts={sorts}
+            onSort={sortBy}
             selected={selected}
             col={col}
             editing={editing}
