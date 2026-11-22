@@ -51,6 +51,21 @@ describe('LOCAL_CID', () => {
     expect(load().sessionOf(noCookie)).toBeUndefined();
     expect(() => load('me')).toThrow('LOCAL_CID must be a numeric VATSIM CID');
   });
+
+  it('refuses LOCAL_CID and DEV_LOGIN in production (the Docker image)', () => {
+    const { NODE_ENV, DEV_LOGIN } = process.env;
+    process.env.NODE_ENV = 'production';
+    try {
+      expect(() => load('1234567')).toThrow('refused with NODE_ENV=production');
+      process.env.DEV_LOGIN = '1';
+      expect(() => load()).toThrow('refused with NODE_ENV=production');
+      process.env.DEV_LOGIN = '';
+      expect(load().sessionOf(noCookie)).toBeUndefined();
+    } finally {
+      process.env.NODE_ENV = NODE_ENV;
+      process.env.DEV_LOGIN = DEV_LOGIN;
+    }
+  });
 });
 
 describe('plugin tokens', () => {

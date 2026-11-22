@@ -577,7 +577,9 @@ describe('AirportStateService', () => {
       state.handlePluginMessage('EDDF', { type: 'hoppie', raw: `ok {DLH8EE cpdlc {/data2/10/${min}/N/UNABLE}}` });
       await flush();
       expect(state.view('EDDF').flights[0].dcl).toMatchObject({ status: 'VOICE', answer: 'UNABLE' });
-      expect(plugin.sent.at(-1)!.value).toContain('REVERT TO VOICE PROCEDURES');
+      // the clearance was sent, so it is cancelled – not "RCD REJECTED" as for a refused request
+      expect(plugin.sent.at(-1)!.value).toContain('CLEARANCE CANCELLED REVERT TO VOICE PROCEDURES');
+      expect(plugin.sent.at(-1)!.value).not.toContain('RCD REJECTED');
       expect(plugin.sent.some((c) => c.action === 'setCleared')).toBe(false);
     });
 

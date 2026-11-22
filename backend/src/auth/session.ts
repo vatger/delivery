@@ -17,6 +17,9 @@ if (!process.env.SESSION_SECRET) new Logger('Session').warn('SESSION_SECRET not 
 /** Local use only: everyone without a session is this CID, as admin – no VATSIM login. Never on a public server. */
 const LOCAL_CID = process.env.LOCAL_CID?.trim() || undefined;
 if (LOCAL_CID && !/^\d+$/.test(LOCAL_CID)) throw new Error('LOCAL_CID must be a numeric VATSIM CID');
+// the Docker image runs with NODE_ENV=production: a local .env passed to it must not open the server to everyone
+if (process.env.NODE_ENV === 'production' && (LOCAL_CID || process.env.DEV_LOGIN === '1'))
+  throw new Error('LOCAL_CID and DEV_LOGIN are for local use only and refused with NODE_ENV=production');
 if (LOCAL_CID)
   new Logger('Session').warn(`LOCAL_CID=${LOCAL_CID}: every visitor is logged in as ${LOCAL_CID} with admin rights – local use only`);
 

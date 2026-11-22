@@ -86,7 +86,7 @@ export function TopBar({ state, connected, rows, user, dclSound, onDclSound, onS
         )}
         {state?.pluginConnected && state.datalink && state.dcl?.source === null && (
           // no PDC text: the plugin keeps DCL off and incoming requests go back to voice
-          <span title={`DCL not available: ${state.dcl.problem ?? 'no PDC text'}`} className="font-medium text-amber-300">
+          <span title={`DCL not available: ${state.dcl.problem ?? 'no PDC text'}`} className="text-muted-foreground">
             DCL off – no PDC text
           </span>
         )}
