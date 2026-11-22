@@ -111,6 +111,12 @@ export function sortRows(rows: Row[], now: Date, sort?: Sort): Row[] {
     .map((x) => x.r);
 }
 
+/** Flights whose pilot asked for clearance (vSID request) on top, the oldest request first; the rest keep their order. */
+function clearanceRequestsFirst(rows: Row[]): Row[] {
+  const asked = (r: Row) => r.flight.request?.type === 'clearance';
+  return [...rows.filter(asked).sort((a, b) => a.flight.request!.since - b.flight.request!.since), ...rows.filter((r) => !asked(r))];
+}
+
 /** awaiting: cleared, no start-up yet (top); open: not cleared; cleared: cleared with start-up or later (bottom). */
 export function splitRows(
   rows: Row[],
@@ -121,10 +127,12 @@ export function splitRows(
   const waits = awaitsStartup;
   return {
     awaiting: sortRows(cleared.filter(waits), now, sorts.awaiting),
-    open: sortRows(
-      rows.filter((r) => r.status !== 'cleared'),
-      now,
-      sorts.open,
+    open: clearanceRequestsFirst(
+      sortRows(
+        rows.filter((r) => r.status !== 'cleared'),
+        now,
+        sorts.open,
+      ),
     ),
     cleared: sortRows(
       cleared.filter((r) => !waits(r)),

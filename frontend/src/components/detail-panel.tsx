@@ -1,8 +1,9 @@
 import { formatAltitude, REASON_LABEL, type Row, STATUS_COLOR, STATUS_LABEL } from '@/lib/flight-status';
+import type { Candidate } from '@/lib/protocol';
 import { cn } from '@/lib/utils';
 
-/** Everything about the selected flight that does not fit into one row. */
-export function DetailPanel({ row, transAlt }: { row?: Row; transAlt: number }) {
+/** Everything about the selected flight that does not fit into one row. A click on a variant writes it to ES. */
+export function DetailPanel({ row, transAlt, onPick }: { row?: Row; transAlt: number; onPick(row: Row, c: Candidate): void }) {
   if (!row) {
     return <div className="border-t px-4 py-3 text-sm text-muted-foreground">No flight selected – arrow keys or click.</div>;
   }
@@ -38,21 +39,28 @@ export function DetailPanel({ row, transAlt }: { row?: Row; transAlt: number }) 
       <div className="space-y-1.5">
         {shown.length > 0 ? (
           <>
-            <p className="text-xs text-muted-foreground">Matching variants (best first)</p>
+            <p className="text-xs text-muted-foreground">Matching variants (best first) – click writes SID, runway and climb to ES</p>
             <div className="flex flex-wrap gap-1.5">
-              {shown.map((c, i) => (
-                <span
-                  key={`${c.variantId}/${c.rwy}`}
-                  title={`${c.variantId}, prio ${c.prio}`}
-                  className={cn(
-                    'rounded px-1.5 py-0.5 font-mono text-xs ring-1 ring-inset ring-border',
-                    i === 0 && c.equipOk && 'bg-amber-400/15 text-amber-200 ring-amber-400/40',
-                    !c.equipOk && 'text-red-300 ring-red-500/40',
-                  )}
-                >
-                  {c.sid}/{c.rwy} <span className="text-muted-foreground">{formatAltitude(c.initial, transAlt)}</span>
-                </span>
-              ))}
+              {shown.map((c, i) => {
+                const inEs = row.current?.sid === c.sid && row.current?.rwy === c.rwy;
+                return (
+                  <button
+                    type="button"
+                    tabIndex={-1}
+                    key={`${c.variantId}/${c.rwy}`}
+                    title={`${c.variantId}, prio ${c.prio}${inEs ? ' – in ES now' : ''}`}
+                    onClick={() => onPick(row, c)}
+                    className={cn(
+                      'rounded px-1.5 py-0.5 font-mono text-xs ring-1 ring-inset ring-border hover:bg-muted',
+                      i === 0 && c.equipOk && 'bg-amber-400/15 text-amber-200 ring-amber-400/40',
+                      !c.equipOk && 'text-red-300 ring-red-500/40',
+                      inEs && 'ring-2 ring-emerald-500/70',
+                    )}
+                  >
+                    {c.sid}/{c.rwy} <span className="text-muted-foreground">{formatAltitude(c.initial, transAlt)}</span>
+                  </button>
+                );
+              })}
               {candidates.length > shown.length && (
                 <span className="text-xs text-muted-foreground">+{candidates.length - shown.length}</span>
               )}

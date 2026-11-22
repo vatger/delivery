@@ -374,13 +374,26 @@ export default function App({ user, onUserChanged }: { user: User; onUserChanged
           else openClearance(current);
           break;
         case 'c':
-          if (!e.repeat && current) openClearance(current);
+          if (e.repeat || !current) break;
+          // Shift+C: the pilot asked for clearance (vSID request, the flight moves to the top of Clearance)
+          if (e.shiftKey)
+            run(current.flight.callsign, 'REQ Clearance', { type: 'vsidRequest', callsign: current.flight.callsign, request: 'Clearance' });
+          else openClearance(current);
           break;
         case 'r':
           if (current) editCell(current, 'rwy');
           break;
         case 's':
-          if (current) editCell(current, 'sid');
+          if (!current) break;
+          if (!e.shiftKey) {
+            editCell(current, 'sid');
+            break;
+          }
+          // Shift+S: the pilot asked for start-up: vSID request, and ASRT now unless the CDM plugin has one (toggleAsrt would clear it)
+          if (e.repeat) break;
+          run(current.flight.callsign, 'REQ Startup', { type: 'vsidRequest', callsign: current.flight.callsign, request: 'Startup' });
+          if (!current.flight.cdm?.asrt)
+            run(current.flight.callsign, 'ASRT now', { type: 'cdm', callsign: current.flight.callsign, action: 'toggleAsrt' });
           break;
         case 'a':
           if (current) editCell(current, 'cfl');
@@ -498,7 +511,7 @@ export default function App({ user, onUserChanged }: { user: User; onUserChanged
         )}
       </main>
 
-      <DetailPanel row={current} transAlt={transAlt} />
+      <DetailPanel row={current} transAlt={transAlt} onPick={(row, c) => assign(row, c.sid, c.rwy, c.initial)} />
 
       <footer className="flex items-center gap-4 border-t bg-muted/30 px-4 py-1.5 text-xs text-muted-foreground">
         {state && (
