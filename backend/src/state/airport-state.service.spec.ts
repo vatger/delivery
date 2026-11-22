@@ -522,6 +522,21 @@ describe('AirportStateService', () => {
         ['setCleared', '1'],
         ['setGroundState', 'ST-UP'],
       ]);
+      expect(state.view('EDDF').flights[0].dcl?.answer).toBe('WILCO');
+    });
+
+    it('shows the answer as sent: STANDBY waits again, UNABLE sends the pilot to voice', async () => {
+      const plugin = online();
+      request('REQUEST PREDEP CLEARANCE DLH8EE A320 TO EDDM AT EDDF STAND V155 ATIS K');
+      await state.handleUiMessage('EDDF', { type: 'sendDcl', callsign: 'DLH8EE', sid: 'CINDY8S', rwy: '18', startup: false });
+      const min = /^\/data2\/(\d+)\//.exec(plugin.sent[1].value)![1];
+      state.handlePluginMessage('EDDF', { type: 'hoppie', raw: `ok {DLH8EE cpdlc {/data2/9/${min}/N/STANDBY}}` });
+      expect(state.view('EDDF').flights[0].dcl).toMatchObject({ status: 'SENT', answer: 'STANDBY' });
+      state.handlePluginMessage('EDDF', { type: 'hoppie', raw: `ok {DLH8EE cpdlc {/data2/10/${min}/N/UNABLE}}` });
+      await flush();
+      expect(state.view('EDDF').flights[0].dcl).toMatchObject({ status: 'VOICE', answer: 'UNABLE' });
+      expect(plugin.sent.at(-1)!.value).toContain('REVERT TO VOICE PROCEDURES');
+      expect(plugin.sent.some((c) => c.action === 'setCleared')).toBe(false);
     });
 
     it('clears with the current DEP ATIS from the feed, not the letter the pilot reported', async () => {

@@ -58,7 +58,7 @@ export interface FlightView extends Omit<PluginFlight, 'cdm'> {
   request?: { label: string; type: string; since: number };
 }
 
-export type DclStatus = 'RCD' | 'SENT' | 'DONE' | 'FAIL' | 'VOICE' | 'TIMEOUT';
+export type DclStatus = 'RCD' | 'SENT' | 'DONE' | 'VOICE' | 'TIMEOUT';
 
 export interface DclView {
   status: DclStatus;
@@ -67,6 +67,8 @@ export interface DclView {
   remarks?: string;
   /** ISO time the request came in */
   receivedAt: string;
+  /** the pilot's last answer to the clearance as sent (WILCO, UNABLE, STANDBY, CDA, ...) */
+  answer?: string;
   /** clearance text that was sent, or (status RCD) what would go out with ES' current SID/runway */
   text?: string;
   preview?: { startup: string; noStartup: string };
@@ -81,6 +83,7 @@ interface DclEntry {
   min?: number;
   startup?: boolean;
   text?: string;
+  answer?: string;
 }
 
 export interface StateMessage {
@@ -373,12 +376,11 @@ export class AirportStateService {
     if (m.type === 'telex') {
       const request = parseDclRequest(m.packet);
       if (request) return this.dclRequest(icao, m.from, request);
-      if (entry?.status === 'SENT' && /^CDA\b/i.test(m.packet)) return this.dclAnswered(icao, m.from, true);
+      if (entry?.status === 'SENT' && /^CDA\b/i.test(m.packet)) return this.dclAnswered(icao, m.from, 'CDA');
     } else if (m.type === 'cpdlc') {
       const p = parseCpdlc(m.packet);
       if (!p || entry?.status !== 'SENT' || p.mrn !== entry.min) return;
-      if (p.text.startsWith('WILCO')) this.dclAnswered(icao, m.from, true);
-      else if (p.text.startsWith('UNABLE')) this.dclAnswered(icao, m.from, false);
+      this.dclAnswered(icao, m.from, p.text);
     }
   }
 
@@ -398,13 +400,22 @@ export class AirportStateService {
     this.uplink(icao, callsign, fsmMessage(icao, callsign, FSM.received, request.telex, now), request.telex, 'NE');
   }
 
-  /** Readback (WILCO/CDA) or UNABLE. A confirmed clearance sets the ES clearance flag and, if given, start-up. */
-  private async dclAnswered(icao: string, callsign: string, ok: boolean) {
+  /**
+   * The pilot's answer to the clearance, kept as sent. WILCO/CDA confirm it: ES clearance flag and, if given,
+   * start-up. UNABLE sends the pilot to voice; STANDBY waits again; anything else is only shown.
+   */
+  private async dclAnswered(icao: string, callsign: string, answer: string) {
     const s = this.state(icao);
     const e = s.dcl.get(callsign)!;
-    e.status = ok ? 'DONE' : 'FAIL';
+    e.answer = answer;
     this.changes.next(icao);
-    if (!ok) return;
+    if (answer.startsWith('STANDBY')) e.sentAt = Date.now(); // the readback timeout starts again
+    if (answer.startsWith('UNABLE')) {
+      e.status = 'VOICE';
+      this.uplink(icao, callsign, fsmMessage(icao, callsign, FSM.voice, e.request.telex, new Date()), e.request.telex, 'NE');
+    }
+    if (!/^(WILCO|CDA)\b/.test(answer)) return;
+    e.status = 'DONE';
     this.uplink(icao, callsign, fsmMessage(icao, callsign, FSM.confirmed, e.request.telex, new Date()), e.request.telex, 'NE');
     const r = await this.send(icao, 'setCleared', callsign, '1');
     const flight = s.flights.find((f) => f.callsign === callsign);
@@ -438,10 +449,18 @@ export class AirportStateService {
     const e = s.dcl.get(f.callsign);
     if (!e) return undefined;
     const { atis, stand, remarks } = e.request;
-    const view: DclView = { status: e.status, atis, stand, remarks, receivedAt: new Date(e.receivedAt).toISOString(), text: e.text };
+    const view: DclView = { status: e.status, atis, stand, remarks, receivedAt: new Date(e.receivedAt).toISOString(), text: e.text, answer: e.answer };
     const { template, constants } = this.dclSource(icao);
     if (e.status === 'RCD' && template && f.sid && f.rwy && !needsSquawk(f.squawk) && s.frequency) {
-      const data = { dest: f.dest, rwy: f.rwy, sid: f.sid, squawk: f.squawk, frequency: s.frequency, atis: this.clearanceAtis(icao, e) };
+      const data = {
+        dest: f.dest,
+        rwy: f.rwy,
+        sid: f.sid,
+        squawk: f.squawk,
+        frequency: s.frequency,
+        nextFrequency: this.apronOf(icao, f).apron?.frequency,
+        atis: this.clearanceAtis(icao, e),
+      };
       view.preview = {
         startup: clearanceText(template, { ...data, startup: true }, constants),
         noStartup: clearanceText(template, { ...data, startup: false }, constants),
@@ -471,6 +490,7 @@ export class AirportStateService {
         sid: msg.sid,
         squawk: flight.squawk,
         frequency: s.frequency,
+        nextFrequency: this.apronOf(icao, flight).apron?.frequency,
         atis: this.clearanceAtis(icao, e),
         startup: msg.startup,
         remarks: msg.remarks,

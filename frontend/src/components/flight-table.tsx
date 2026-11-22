@@ -122,7 +122,7 @@ export function FlightTable(props: Props) {
         className="flex h-9 w-full items-center gap-2 border-y bg-muted/30 px-3 font-sans text-xs font-medium uppercase tracking-wide text-muted-foreground hover:bg-muted/50"
       >
         <ChevronRight className={cn('size-4 transition-transform', showCleared && 'rotate-90')} />
-        Cleared ({cleared.length})<Kbd className="ml-1">X</Kbd>
+        Start-up given ({cleared.length})<Kbd className="ml-1">X</Kbd>
       </button>
       {showCleared && cleared.map((row) => <FlightRow key={row.flight.callsign} row={row} {...props} />)}
     </div>
@@ -174,12 +174,12 @@ const GROUND_STATE_COLOR: Record<string, string> = {
 };
 
 // DCL states as TopSky's List DCL item names them; VOICE/TIMEOUT mean the pilot was sent back to voice.
-const DCL_LABEL: Record<string, string> = { RCD: 'RCD', SENT: 'SENT', DONE: 'DONE', FAIL: 'FAIL', VOICE: 'R/T', TIMEOUT: 'T/O' };
+// Once the pilot answered, the column shows the answer as sent instead (WILCO, UNABLE, STANDBY, ...).
+const DCL_LABEL: Record<string, string> = { RCD: 'RCD', SENT: 'SENT', DONE: 'DONE', VOICE: 'R/T', TIMEOUT: 'T/O' };
 const DCL_COLOR: Record<string, string> = {
   RCD: 'font-semibold text-amber-300',
   SENT: 'text-sky-300',
   DONE: 'text-emerald-300',
-  FAIL: 'font-semibold text-red-300',
   VOICE: 'text-muted-foreground',
   TIMEOUT: 'text-orange-300',
 };
@@ -385,15 +385,27 @@ function FlightRow({
               : 'No stand: no position yet, or not on a known GRP stand'
         }
       >
-        {f.apron && <span className="text-foreground" style={{ color: f.apron.color }}>{f.apron.frequency}</span>}
+        {f.apron && (
+          <span className="text-foreground" style={{ color: f.apron.color }}>
+            {f.apron.frequency}
+          </span>
+        )}
         <span className="font-sans text-muted-foreground">{f.stand ?? (f.apron ? '' : '–')}</span>
       </span>
 
       <span
-        className={cn('font-sans text-xs', f.dcl ? DCL_COLOR[f.dcl.status] : 'text-muted-foreground')}
-        title={f.dcl ? `DCL ${f.dcl.status}${f.dcl.remarks ? ` – ${f.dcl.remarks}` : ''}` : undefined}
+        className={cn(
+          'truncate font-sans text-xs',
+          f.dcl ? DCL_COLOR[f.dcl.status] : 'text-muted-foreground',
+          f.dcl?.answer?.startsWith('UNABLE') && 'font-semibold text-red-300',
+        )}
+        title={
+          f.dcl
+            ? `DCL ${f.dcl.status}${f.dcl.answer ? `, pilot: ${f.dcl.answer}` : ''}${f.dcl.remarks ? ` – ${f.dcl.remarks}` : ''}`
+            : undefined
+        }
       >
-        {f.dcl ? DCL_LABEL[f.dcl.status] : '–'}
+        {f.dcl ? (f.dcl.answer ?? DCL_LABEL[f.dcl.status]) : '–'}
         {f.dcl?.remarks && f.dcl.status === 'RCD' && '•'}
       </span>
 

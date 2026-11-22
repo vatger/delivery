@@ -112,6 +112,8 @@ export interface ClearanceData {
   squawk: string;
   /** own primary frequency, e.g. "121.900" */
   frequency: string;
+  /** apron frequency of the stand, if its apron is staffed */
+  nextFrequency?: string;
   atis?: string;
   startup: boolean;
   remarks?: string;
@@ -124,6 +126,7 @@ export const DCL_FIELDS: Record<string, string> = {
   sid: 'SID',
   assr: 'assigned squawk',
   freq_own: 'own primary frequency',
+  freq_next: 'apron frequency of the stand, empty without a staffed apron',
   atis: '"ATIS K", empty without ATIS',
   startup_own: '"START-UP APPROVED" or "REPORT READY ON <freq_own>"',
   rmk: 'remarks typed in the clearance dialog',
@@ -141,6 +144,7 @@ export function clearanceText(template: string, d: ClearanceData, constants: Rec
     sid: d.sid,
     assr: d.squawk,
     freq_own: d.frequency,
+    freq_next: d.nextFrequency ?? '',
     atis: d.atis ? `ATIS ${d.atis}` : '',
     startup_own: d.startup ? 'START-UP APPROVED' : `REPORT READY ON ${d.frequency}`,
     rmk: d.remarks ?? '',

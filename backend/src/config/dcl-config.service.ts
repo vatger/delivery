@@ -44,7 +44,7 @@ export function validateDcl(config: unknown): string[] {
   return errors;
 }
 
-const SAMPLE = { dest: 'EDDM', rwy: '25C', sid: 'MARUN7F', squawk: '1000', frequency: '121.900', atis: 'K', remarks: '' };
+const SAMPLE = { dest: 'EDDM', rwy: '25C', sid: 'MARUN7F', squawk: '1000', frequency: '121.900', nextFrequency: '121.855', atis: 'K', remarks: '' };
 
 /** Each text filled with sample data, with and without start-up, for the admin editor. */
 export function dclPreviews(config: DclConfig): { startup: string; noStartup: string }[] {

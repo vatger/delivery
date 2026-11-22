@@ -113,6 +113,7 @@ export function ClearanceDialog({ row, transAlt, atis, onClose, onConfirm, onRej
             <Field label="Runway" value={plan.rwy} />
             <Field label="Initial climb" value={plan.initial > 0 ? formatAltitude(plan.initial, transAlt) : '–'} />
             <Field label="Squawk" value={f.squawk || '––––'} warn={!f.squawk} />
+            <Field label="TOBT" value={f.cdm?.tobt ? `${f.cdm.tobt}Z` : '–'} />
             {f.cdm?.tsat ? <Field label="TSAT" value={`${f.cdm.tsat}Z`} /> : <Field label="EOBT" value={f.eobt ? `${f.eobt}Z` : '–'} />}
             <Field
               label={f.apron ? `Next: ${f.apron.name}` : 'Next frequency'}
@@ -189,7 +190,7 @@ export function ClearanceDialog({ row, transAlt, atis, onClose, onConfirm, onRej
               title={`Text only pilot – copy: ${textClearance}`}
               onClick={() => navigator.clipboard.writeText(textClearance).then(() => setCopied(textClearance))}
             >
-              {copied === textClearance ?<Check className="text-emerald-300" /> : <Copy />}
+              {copied === textClearance ? <Check className="text-emerald-300" /> : <Copy />}
             </Button>
           )}
           <Button variant="ghost" onClick={onClose} className="gap-2">

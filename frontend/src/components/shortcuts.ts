@@ -24,7 +24,7 @@ export const SHORTCUTS: { keys: string[]; label: string; footer?: string }[] = [
   { keys: ['B'], label: 'CDM: edit TOBT (HHMM, empty removes it)' },
   { keys: ['E'], label: 'CDM: ASRT + REA on / off' },
   { keys: ['N'], label: 'CDM: set REA (Shift+N: remove REA)' },
-  { keys: ['X'], label: 'Show / hide cleared flights', footer: 'Cleared' },
+  { keys: ['X'], label: 'Show / hide flights with start-up given', footer: 'Start-up given' },
   { keys: ['F', '/'], label: 'Find callsign', footer: 'Find' },
   { keys: ['Home', 'End'], label: 'First / last flight' },
   { keys: ['L'], label: 'LVP on / off' },

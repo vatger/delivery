@@ -54,7 +54,9 @@ export interface FlightView {
   apron?: { name: string; frequency: string; color?: string };
   /** datalink clearance (Hoppie DCL) request and its progress */
   dcl?: {
-    status: 'RCD' | 'SENT' | 'DONE' | 'FAIL' | 'VOICE' | 'TIMEOUT';
+    status: 'RCD' | 'SENT' | 'DONE' | 'VOICE' | 'TIMEOUT';
+    /** the pilot's last answer as sent: WILCO, UNABLE, STANDBY, CDA, ... */
+    answer?: string;
     atis?: string;
     stand?: string;
     remarks?: string;
