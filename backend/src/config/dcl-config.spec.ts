@@ -41,6 +41,29 @@ describe('DCL texts', () => {
     });
   });
 
+  it('fills <startup_own> with the own wording and refuses it inside', () => {
+    const own = { texts: [{ ...config.texts[0], startup: 'GO', noStartup: 'CALL <freq_own>' }], constants: config.constants };
+    expect(validateDcl(own)).toEqual([]);
+    expect(dclPreviews(own)[0].startup).toMatch(/VDGS GO$/);
+    expect(dclPreviews(own)[0].noStartup).toMatch(/VDGS CALL 121.900$/);
+    expect(validateDcl({ texts: [{ ...own.texts[0], startup: '<startup_own> <x>' }], constants: config.constants })).toEqual([
+      '"EDGG ACDM": unknown placeholder <x>',
+      '"EDGG ACDM": the start-up texts cannot contain <startup_own>',
+    ]);
+  });
+
+  it('adopts a TopSky line: own text, joins one with the same wording, never replaces one', () => {
+    const texts = new DclConfigService(join(mkdtempSync(join(tmpdir(), 'delivery-dcl-')), 'dcl.json'));
+    const line = 'CLRD TO <ades> ADT <aobtMDI> <startup_own>';
+    expect(texts.adopt('EDDM', line)).toBe(true);
+    expect(texts.adopt('EDDN', line)).toBe(true);
+    expect(texts.adopt('EDDN', 'OTHER')).toBe(false);
+    expect(texts.meta().config).toEqual({
+      texts: [{ name: 'EDDM (TopSky)', airports: ['EDDM', 'EDDN'], text: 'CLRD TO <ades> ADT <aobtmdi> <startup_own>' }],
+      constants: { aobtmdi: '' },
+    });
+  });
+
   it('saves, keeps the previous file and loads it again', () => {
     const dir = mkdtempSync(join(tmpdir(), 'delivery-dcl-'));
     const file = join(dir, 'dcl.json');
@@ -57,7 +80,7 @@ describe('DCL texts', () => {
     expect(readdirSync(join(dir, 'dcl-history'))).toHaveLength(1);
     const again = new DclConfigService(file);
     expect(again.textFor('EDDF')).toBeUndefined();
-    expect(again.textFor('EDDP')).toEqual({ name: 'EDMM', template: 'CLRD TO <ades> SQUAWK <assr>', constants: {} });
+    expect(again.textFor('EDDP')).toMatchObject({ name: 'EDMM', template: 'CLRD TO <ades> SQUAWK <assr>', constants: {} });
     expect(again.meta().updatedBy).toBe('222');
   });
 });

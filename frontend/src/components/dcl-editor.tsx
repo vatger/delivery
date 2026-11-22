@@ -5,7 +5,7 @@ import { api } from '@/lib/auth';
 import { cn } from '@/lib/utils';
 
 interface DclConfig {
-  texts: { name: string; airports: string[]; text: string }[];
+  texts: { name: string; airports: string[]; text: string; startup?: string; noStartup?: string }[];
   constants: Record<string, string>;
 }
 interface Preview {
@@ -20,14 +20,14 @@ interface CheckResult {
 
 /** Editor rows: airports as typed, constants as ordered pairs so a row can be renamed. */
 interface Form {
-  texts: { name: string; airports: string; text: string }[];
+  texts: { name: string; airports: string; text: string; startup: string; noStartup: string }[];
   constants: { name: string; value: string }[];
 }
 
 const input = 'rounded-md border bg-transparent px-2 py-1 text-sm focus:outline-none focus:ring-2 focus:ring-ring';
 
 const toForm = (c: DclConfig): Form => ({
-  texts: c.texts.map((t) => ({ ...t, airports: t.airports.join(', ') })),
+  texts: c.texts.map((t) => ({ ...t, airports: t.airports.join(', '), startup: t.startup ?? '', noStartup: t.noStartup ?? '' })),
   constants: Object.entries(c.constants).map(([name, value]) => ({ name, value })),
 });
 
@@ -39,6 +39,9 @@ const toConfig = (f: Form): DclConfig => ({
       .map((a) => a.trim().toUpperCase())
       .filter(Boolean),
     text: t.text,
+    // empty: the default wording
+    ...(t.startup.trim() && { startup: t.startup }),
+    ...(t.noStartup.trim() && { noStartup: t.noStartup }),
   })),
   constants: Object.fromEntries(f.constants.filter((c) => c.name.trim()).map((c) => [c.name.trim(), c.value])),
 });
@@ -117,8 +120,8 @@ export function DclEditor({ onSaved }: { onSaved(): void }) {
       <div className="flex flex-wrap items-baseline gap-3 text-sm">
         <span className="font-semibold">PDC texts</span>
         <span className="text-muted-foreground">
-          Each airport gets the text it is listed in. Without one, the DCL line of the controller’s TopSkyCPDLC.txt applies; without that
-          either, DCL cannot be switched on.
+          Each airport gets the text it is listed in. An airport without one gets the DCL line of the first controller’s TopSkyCPDLC.txt as
+          its text; without that either, DCL cannot be switched on.
           {meta && ` Last saved ${meta.updatedAt.replace('T', ' ').slice(0, 16)}Z by ${meta.updatedBy}.`}
         </span>
       </div>
@@ -164,6 +167,30 @@ export function DclEditor({ onSaved }: { onSaved(): void }) {
               value={t.text}
               onChange={(e) => setText(i, { text: e.target.value })}
             />
+            <div className="grid grid-cols-[max-content_1fr] items-center gap-x-3 gap-y-1 text-xs">
+              <label htmlFor={`dcl-startup-${i}`} className="text-muted-foreground">
+                &lt;startup_own&gt; with start-up
+              </label>
+              <input
+                id={`dcl-startup-${i}`}
+                className={cn(input, 'font-mono text-xs uppercase')}
+                spellCheck={false}
+                placeholder="START-UP APPROVED"
+                value={t.startup}
+                onChange={(e) => setText(i, { startup: e.target.value })}
+              />
+              <label htmlFor={`dcl-nostartup-${i}`} className="text-muted-foreground">
+                &lt;startup_own&gt; without start-up
+              </label>
+              <input
+                id={`dcl-nostartup-${i}`}
+                className={cn(input, 'font-mono text-xs uppercase')}
+                spellCheck={false}
+                placeholder="REPORT READY ON <freq_own>"
+                value={t.noStartup}
+                onChange={(e) => setText(i, { noStartup: e.target.value })}
+              />
+            </div>
             <div className="flex flex-wrap gap-1">
               {[...Object.entries(fields), ...constantNames.map((n) => [n, 'own constant'] as const)].map(([name, hint]) => (
                 <button
@@ -196,7 +223,7 @@ export function DclEditor({ onSaved }: { onSaved(): void }) {
         <Button
           variant="outline"
           size="sm"
-          onClick={() => setForm({ ...form, texts: [...form.texts, { name: '', airports: '', text: '' }] })}
+          onClick={() => setForm({ ...form, texts: [...form.texts, { name: '', airports: '', text: '', startup: '', noStartup: '' }] })}
         >
           <Plus className="size-4" /> New text
         </Button>

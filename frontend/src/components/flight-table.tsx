@@ -369,10 +369,14 @@ function FlightRow({
         {f.cdm?.ctot ?? '–'}
       </span>
       <span
-        className={cn('truncate text-xs', f.cdm?.status === 'REA' && timesLive ? 'font-semibold text-sky-300' : 'text-muted-foreground')}
-        title="CDM network status"
+        className={cn(
+          'truncate text-xs',
+          f.cdm?.status === 'REA' && timesLive ? 'font-semibold text-sky-300' : 'text-muted-foreground',
+          f.cdm?.statusPending && 'italic opacity-50',
+        )}
+        title={f.cdm?.statusPending ? 'CDM network status – updating, the CDM server has not got the new TOBT yet' : 'CDM network status'}
       >
-        {f.cdm?.status ?? '–'}
+        {f.cdm?.statusPending ? `${f.cdm.status ?? ''}…` : (f.cdm?.status ?? '–')}
       </span>
       <span>{f.acftType}</span>
       <span className={WTC_COLOR[f.wtc] ?? ''}>{f.wtc}</span>

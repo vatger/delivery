@@ -10,6 +10,10 @@ const DEFAULT_URL = 'https://api.viffsys.com';
 const POLL_MS = 20_000;
 /** older data is dropped rather than shown as current */
 const MAX_AGE_MS = 5 * 60_000;
+/** a strip TOBT the server does not have yet is fetched again at most this often ... */
+const REFRESH_MS = 4_000;
+/** ... and this many times, then the 20 s poll takes over */
+const MAX_REFRESHES = 4;
 
 interface ServerFlight {
   callsign?: string;
@@ -60,6 +64,9 @@ export class CdmServerService implements OnModuleInit, OnModuleDestroy {
   private readonly data = new Map<string, { at: number; flights: Map<string, CdmTimes> }>();
   private timer?: ReturnType<typeof setInterval>;
   private failing = false;
+  private readonly lastFetch = new Map<string, number>();
+  /** per airport: "CALLSIGN:TOBT" -> refreshes spent on it */
+  private readonly refreshes = new Map<string, Map<string, number>>();
   /** emits the ICAO code when new times arrived */
   readonly changes = new Subject<string>();
 
@@ -85,6 +92,23 @@ export class CdmServerService implements OnModuleInit, OnModuleDestroy {
     return d.flights.get(callsign.toUpperCase());
   }
 
+  /** The strip has a TOBT the server does not show yet (e.g. just set): its status and confirmation are behind. */
+  stale(icao: string, callsign: string, stripTobt: string | undefined): boolean {
+    const tobt = this.get(icao, callsign)?.tobt;
+    return !!tobt && !!stripTobt && tobt !== stripTobt;
+  }
+
+  /** Fetches early for the stale flights ("CALLSIGN:TOBT"), throttled, and gives up on each after MAX_REFRESHES. */
+  refreshSoon(icao: string, stale: string[]) {
+    const old = this.refreshes.get(icao);
+    const spent = new Map(stale.map((k) => [k, old?.get(k) ?? 0])); // keeps only what is still stale
+    this.refreshes.set(icao, spent);
+    if (!this.airports.has(icao) || ![...spent.values()].some((n) => n < MAX_REFRESHES)) return;
+    if (Date.now() - (this.lastFetch.get(icao) ?? 0) < REFRESH_MS) return;
+    for (const [k, n] of spent) spent.set(k, n + 1);
+    void this.fetch(icao);
+  }
+
   /** for tests and manual feeding */
   set(icao: string, flights: Map<string, CdmTimes>) {
     this.data.set(icao, { at: Date.now(), flights });
@@ -92,6 +116,7 @@ export class CdmServerService implements OnModuleInit, OnModuleDestroy {
   }
 
   private async fetch(icao: string) {
+    this.lastFetch.set(icao, Date.now());
     try {
       const res = await fetch(`${this.url}/ifps/depAirport?airport=${encodeURIComponent(icao)}`, { signal: AbortSignal.timeout(10_000) });
       if (!res.ok) throw new Error(`HTTP ${res.status}`);

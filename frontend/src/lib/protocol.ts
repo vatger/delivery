@@ -90,6 +90,8 @@ export interface FlightView {
     status?: string;
     /** TOBT confirmed by pilot or ATC; undefined without CDM server data */
     tobtConfirmed?: boolean;
+    /** the TOBT just changed and the CDM server has not caught up: status and confirmation are old */
+    statusPending?: boolean;
   };
   position?: { lat: number; lon: number };
   rnav: boolean;

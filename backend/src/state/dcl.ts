@@ -128,7 +128,7 @@ export const DCL_FIELDS: Record<string, string> = {
   freq_own: 'own primary frequency',
   freq_next: 'apron frequency of the stand, empty without a staffed apron',
   atis: '"ATIS K", empty without ATIS',
-  startup_own: '"START-UP APPROVED" or "REPORT READY ON <freq_own>"',
+  startup_own: 'the start-up text of the PDC text, by default "START-UP APPROVED" or "REPORT READY ON <freq_own>"',
   rmk: 'remarks typed in the clearance dialog',
 };
 
@@ -136,7 +136,12 @@ export const DCL_FIELDS: Record<string, string> = {
  * Body of the clearance (without header), as it is shown to the controller. constants are the admin's own
  * placeholders; anything else we do not fill stays empty.
  */
-export function clearanceText(template: string, d: ClearanceData, constants: Record<string, string> = {}): string {
+export function clearanceText(
+  template: string,
+  d: ClearanceData,
+  constants: Record<string, string> = {},
+  startupTexts: StartupTexts = {},
+): string {
   const fields: Record<string, string> = {
     ...constants,
     ades: d.dest,
@@ -146,13 +151,22 @@ export function clearanceText(template: string, d: ClearanceData, constants: Rec
     freq_own: d.frequency,
     freq_next: d.nextFrequency ?? '',
     atis: d.atis ? `ATIS ${d.atis}` : '',
-    startup_own: d.startup ? 'START-UP APPROVED' : `REPORT READY ON ${d.frequency}`,
     rmk: d.remarks ?? '',
   };
-  return template
-    .replace(/<([a-z_/]+)>/gi, (_, k: string) => fields[k] ?? '')
-    .replace(/\s+/g, ' ')
-    .trim();
+  const fill = (text: string) =>
+    text
+      .replace(/<([a-z_/]+)>/gi, (_, k: string) => fields[k] ?? '')
+      .replace(/\s+/g, ' ')
+      .trim();
+  const own = d.startup ? startupTexts.startup : startupTexts.noStartup;
+  fields.startup_own = fill(own || (d.startup ? 'START-UP APPROVED' : 'REPORT READY ON <freq_own>'));
+  return fill(template);
+}
+
+/** The admin's wording for <startup_own>; empty or missing means the default. */
+export interface StartupTexts {
+  startup?: string;
+  noStartup?: string;
 }
 
 /** "1314 260215": UTC time and date as used in the CLD/FSM headers. */

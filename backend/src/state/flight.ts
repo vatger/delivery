@@ -82,6 +82,8 @@ export interface CdmTimes {
   status?: string;
   /** the TOBT was confirmed (pilot or ATC); only the CDM server knows, undefined without its data */
   tobtConfirmed?: boolean;
+  /** the strip TOBT is newer than the server's: status and confirmation are not updated yet */
+  statusPending?: boolean;
 }
 
 /** Server values first; what a controller set locally in the strip annotation (e.g. ASRT) wins. */

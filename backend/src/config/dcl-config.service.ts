@@ -3,7 +3,7 @@ import { dirname, join, resolve } from 'node:path';
 import { Injectable, Optional } from '@nestjs/common';
 import { Subject } from 'rxjs';
 import { z } from 'zod';
-import { clearanceText, DCL_FIELDS } from '../state/dcl';
+import { clearanceText, DCL_FIELDS, type StartupTexts } from '../state/dcl';
 
 // PDC texts set up by admins: { "texts": [ { "name", "airports": ["EDDF"], "text": "CLRD TO <ades> ..." } ],
 // "constants": { "vdgs": "VATS.IM/VDGS" } }. Placeholders are the flight fields (DCL_FIELDS) or a constant.
@@ -16,6 +16,9 @@ export const dclConfigSchema = z
           name: z.string().trim().min(1, 'name is missing'),
           airports: z.array(z.string().regex(/^[A-Z]{4}$/, 'ICAO must be four capital letters')),
           text: z.string().trim().min(1, 'text is missing'),
+          /** fill <startup_own>; empty means the default wording */
+          startup: z.string().trim().optional(),
+          noStartup: z.string().trim().optional(),
         })
         .strict(),
     ),
@@ -41,19 +44,30 @@ export function validateDcl(config: unknown): string[] {
       if (seen.has(a)) errors.push(`${a} is in "${seen.get(a)}" and "${t.name}"; an airport can have one text only`);
       seen.set(a, t.name);
     }
-    for (const [, k] of t.text.matchAll(/<([^<>]*)>/g))
+    for (const [, k] of [t.text, t.startup ?? '', t.noStartup ?? ''].join(' ').matchAll(/<([^<>]*)>/g))
       if (!(k in DCL_FIELDS) && !(k in r.data.constants)) errors.push(`"${t.name}": unknown placeholder <${k}>`);
+    if (/<startup_own>/.test(`${t.startup ?? ''} ${t.noStartup ?? ''}`))
+      errors.push(`"${t.name}": the start-up texts cannot contain <startup_own>`);
   }
   return errors;
 }
 
-const SAMPLE = { dest: 'EDDM', rwy: '25C', sid: 'MARUN7F', squawk: '1000', frequency: '121.900', nextFrequency: '121.855', atis: 'K', remarks: '' };
+const SAMPLE = {
+  dest: 'EDDM',
+  rwy: '25C',
+  sid: 'MARUN7F',
+  squawk: '1000',
+  frequency: '121.900',
+  nextFrequency: '121.855',
+  atis: 'K',
+  remarks: '',
+};
 
 /** Each text filled with sample data, with and without start-up, for the admin editor. */
 export function dclPreviews(config: DclConfig): { startup: string; noStartup: string }[] {
   return config.texts.map((t) => ({
-    startup: clearanceText(t.text, { ...SAMPLE, startup: true }, config.constants),
-    noStartup: clearanceText(t.text, { ...SAMPLE, startup: false }, config.constants),
+    startup: clearanceText(t.text, { ...SAMPLE, startup: true }, config.constants, t),
+    noStartup: clearanceText(t.text, { ...SAMPLE, startup: false }, config.constants, t),
   }));
 }
 
@@ -83,10 +97,39 @@ export class DclConfigService {
   }
 
   /** The text for the airport and the constants to fill it with. */
-  textFor(icao: string): { name: string; template: string; constants: Record<string, string> } | undefined {
+  textFor(icao: string): { name: string; template: string; constants: Record<string, string>; startupTexts: StartupTexts } | undefined {
     const c = this.stored?.config;
     const t = c?.texts.find((x) => x.airports.includes(icao));
-    return t && { name: t.name, template: t.text, constants: c!.constants };
+    return t && { name: t.name, template: t.text, constants: c!.constants, startupTexts: { startup: t.startup, noStartup: t.noStartup } };
+  }
+
+  /**
+   * First text for an airport without one, taken from its TopSky DCL line: joins a text with the same wording,
+   * else becomes a text of its own. TopSky placeholders we do not fill become empty constants (lower case, as
+   * constants are named), so the admin sees them. Returns false when the airport already has a text or the
+   * line does not pass the check.
+   */
+  adopt(icao: string, template: string): boolean {
+    if (this.textFor(icao)) return false;
+    const { texts, constants } = this.meta().config;
+    const added: Record<string, string> = {};
+    const text = template.replace(/<([^<>]*)>/g, (all, k: string) => {
+      if (k in DCL_FIELDS || k in constants) return all;
+      const name = k.toLowerCase();
+      if (!/^[a-z_]+$/.test(name)) return '';
+      if (!(name in DCL_FIELDS) && !(name in constants)) added[name] = '';
+      return `<${name}>`;
+    });
+    const same = texts.find((t) => t.text === text);
+    const config: DclConfig = {
+      texts: same
+        ? texts.map((t) => (t === same ? { ...t, airports: [...t.airports, icao] } : t))
+        : [...texts, { name: `${icao} (TopSky)`, airports: [icao], text }],
+      constants: { ...constants, ...added },
+    };
+    if (validateDcl(config).length) return false;
+    this.save(config, 'topsky');
+    return true;
   }
 
   /** Validated by the caller. */

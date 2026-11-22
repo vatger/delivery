@@ -29,6 +29,7 @@ import {
   parseCpdlc,
   parseDclRequest,
   parsePoll,
+  type StartupTexts,
 } from './dcl';
 import {
   AircraftData,
@@ -168,6 +169,8 @@ interface AirportState {
   squawkRequested: Map<string, { at: number; attempts: number }>;
   /** an automatic request is on its way; the next one waits for it plus a gap */
   squawkBusy: boolean;
+  /** callsigns whose finished vSID request is being ended ("No Req" sent, not yet gone from the snapshot) */
+  endingRequests: Set<string>;
   autoSid: boolean;
   /** "SID/RWY" we wrote automatically per callsign; an explicit route SID that differs was set by hand */
   sidAuto: Map<string, { value: string; attempts: number; at: number }>;
@@ -297,6 +300,7 @@ export class AirportStateService {
         autoSquawk: true,
         squawkRequested: new Map(),
         squawkBusy: false,
+        endingRequests: new Set(),
         autoSid: true,
         sidAuto: new Map(),
         sidBusy: false,
@@ -492,7 +496,7 @@ export class AirportStateService {
       text: e.text,
       answer: e.answer,
     };
-    const { template, constants } = this.dclSource(icao);
+    const { template, constants, startupTexts } = this.dclSource(icao);
     if (e.status === 'RCD' && template && f.sid && f.rwy && !needsSquawk(f.squawk) && s.frequency) {
       const data = {
         dest: f.dest,
@@ -504,8 +508,8 @@ export class AirportStateService {
         atis: this.clearanceAtis(icao, e),
       };
       view.preview = {
-        startup: clearanceText(template, { ...data, startup: true }, constants),
-        noStartup: clearanceText(template, { ...data, startup: false }, constants),
+        startup: clearanceText(template, { ...data, startup: true }, constants, startupTexts),
+        noStartup: clearanceText(template, { ...data, startup: false }, constants, startupTexts),
       };
     }
     return view;
@@ -538,6 +542,7 @@ export class AirportStateService {
         remarks: msg.remarks,
       },
       source.constants,
+      source.startupTexts,
     );
     const telex = e.request.telex;
     const min = ++s.dclMsgId;
@@ -704,8 +709,16 @@ export class AirportStateService {
         s.online = msg.online ?? [];
         s.datalink = msg.datalink;
         this.expireDcl(icao);
+        this.endFinishedRequests(icao);
         this.autoAssignSids(icao);
         this.autoAssignSquawks(icao);
+        this.cdm.refreshSoon(
+          icao,
+          msg.flights.flatMap((f) => {
+            const tobt = parseCdm(f.cdm)?.tobt;
+            return this.cdm.stale(icao, f.callsign, tobt) ? [`${f.callsign}:${tobt}`] : [];
+          }),
+        );
         break;
       }
       case 'stands': {
@@ -718,6 +731,12 @@ export class AirportStateService {
         const s = this.state(icao);
         s.dclTemplate = dclTemplate(decodePluginFile(msg.content), icao);
         s.dclProblem = s.dclTemplate ? undefined : msg.error || `no DCL line for ${icao} in ${msg.path}`;
+        // the first TopSky line of an airport becomes its server text, edited in the admin area from then on
+        try {
+          if (s.dclTemplate && this.dclTexts?.adopt(icao, s.dclTemplate)) this.log.log(`${icao} DCL text taken from TopSky`);
+        } catch (err) {
+          this.log.warn(`${icao} could not save the TopSky DCL text: ${(err as Error).message}`);
+        }
         this.sendDclAllowed(icao);
         break;
       }
@@ -764,7 +783,9 @@ export class AirportStateService {
       aprons: this.apronList(icao),
       flights: s.flights.map((f) => {
         const flight = toEngineFlight(f, s.aircraft);
-        const cdm = mergeCdm(this.cdm.get(icao, f.callsign), parseCdm(f.cdm));
+        const strip = parseCdm(f.cdm);
+        const cdm = mergeCdm(this.cdm.get(icao, f.callsign), strip);
+        if (cdm && this.cdm.stale(icao, f.callsign, strip?.tobt)) cdm.statusPending = true;
         return {
           ...f,
           cdm,
@@ -838,15 +859,8 @@ export class AirportStateService {
         if (!re.test(msg.value)) return { ok: false, error: `${msg.field}: ${hint}` };
         return this.send(icao, 'setFlightPlan', msg.callsign, `${msg.field}:${msg.value}`);
       }
-      case 'vsidRequest': {
-        // vSID's own sync: broadcast ".vsid_req_<type>/<unix s>" through the scratchpad, then put the old text back;
-        // the same type again keeps its time, like vSID
-        const same = flight.vsidReq?.type === msg.request.toLowerCase();
-        const since = same ? flight.vsidReq!.since : Math.floor(Date.now() / 1000);
-        const r = await this.send(icao, 'setScratchpad', msg.callsign, `.vsid_req_${msg.request}/${since}`);
-        if (!r.ok) return r;
-        return this.send(icao, 'setScratchpad', msg.callsign, flight.scratchpad ?? '');
-      }
+      case 'vsidRequest':
+        return this.broadcastRequest(icao, flight, msg.request);
       case 'assignSquawk': {
         const vfr = flight.planType?.toUpperCase() === 'V';
         const s = this.state(icao);
@@ -868,6 +882,31 @@ export class AirportStateService {
     }
   }
 
+  /** vSID's own sync: broadcast ".vsid_req_<type>/<unix s>" through the scratchpad, then put the old text back; the same type again keeps its time, like vSID. */
+  private async broadcastRequest(icao: string, flight: PluginFlight, request: string): Promise<CommandResult> {
+    const same = flight.vsidReq?.type === request.toLowerCase();
+    const since = same ? flight.vsidReq!.since : Math.floor(Date.now() / 1000);
+    const r = await this.send(icao, 'setScratchpad', flight.callsign, `.vsid_req_${request}/${since}`);
+    if (!r.ok) return r;
+    return this.send(icao, 'setScratchpad', flight.callsign, flight.scratchpad ?? '');
+  }
+
+  /** A clearance request ends with the clearance, a start-up request with the start-up, however they were given (app, DCL, ES). */
+  private endFinishedRequests(icao: string) {
+    const s = this.state(icao);
+    if (!s.plugin || this.writeBlocked(s)) return;
+    const done = s.flights.filter(
+      (f) => (f.vsidReq?.type === 'clearance' && f.cleared) || (f.vsidReq?.type === 'startup' && !canStartUp(f.groundState)),
+    );
+    for (const cs of s.endingRequests) if (!done.some((f) => f.callsign === cs)) s.endingRequests.delete(cs);
+    for (const f of done) {
+      if (s.endingRequests.has(f.callsign)) continue;
+      s.endingRequests.add(f.callsign);
+      // failed: try again with a later snapshot
+      void this.broadcastRequest(icao, f, 'No Req').then((r) => r.ok || s.endingRequests.delete(f.callsign));
+    }
+  }
+
   /**
    * The PDC text for the airport: the admin's text first, else the DCL line of the owner's TopSkyCPDLC.txt.
    * Without either, problem says why and DCL stays off.
@@ -876,10 +915,11 @@ export class AirportStateService {
     source: 'server' | 'topsky' | null;
     template?: string;
     constants?: Record<string, string>;
+    startupTexts?: StartupTexts;
     problem?: string;
   } {
     const own = this.dclTexts?.textFor(icao);
-    if (own) return { source: 'server', template: own.template, constants: own.constants };
+    if (own) return { source: 'server', template: own.template, constants: own.constants, startupTexts: own.startupTexts };
     const s = this.state(icao);
     if (s.dclTemplate) return { source: 'topsky', template: s.dclTemplate };
     const topsky = s.dclProblem ?? (s.plugin ? 'TopSkyCPDLC.txt not received yet' : 'plugin not connected');
