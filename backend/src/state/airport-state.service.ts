@@ -104,6 +104,8 @@ export interface StateMessage {
   plugin: { version: string | null; required: string };
   /** who works the airport through the plugin */
   owner: PluginOwner | null;
+  /** everyone whose plugin is connected for this airport; the master's plugin does all ES writes and the automation */
+  controllers: (PluginOwner & { master: boolean })[];
   /** reason writes are refused (observer, not this viewer's session …), null when this viewer may write */
   readOnly: string | null;
   settings: ReturnType<RulesService['getSettings']>;
@@ -140,8 +142,20 @@ export interface PluginOwner {
   callsign?: string;
 }
 
+/** Plugin of a co-controller: they may act in the UI, their writes go through the master. Standby for the master. */
+interface Secondary {
+  link: PluginLink;
+  owner?: PluginOwner;
+  pluginVersion?: string;
+  readOnly?: string;
+  /** last message of each kind (hello, sids, vsid, stands, dcl, snapshot), replayed when it becomes master */
+  cached: Map<PluginMessage['type'], PluginMessage>;
+}
+
 interface AirportState {
+  /** the master: snapshots, config files, automation, DCL station and every write to ES */
   plugin?: PluginLink;
+  secondaries: Secondary[];
   owner?: PluginOwner;
   /** why the plugin refuses writes (observer, playback, manual switch); no commands are sent while set */
   readOnly?: string;
@@ -244,22 +258,32 @@ export class AirportStateService {
 
   /** Why nothing may be written to ES right now: wrong plugin version, the plugin's own reason, or the owner failing the VATSIM feed check. */
   private writeBlocked(s: AirportState): string | undefined {
-    // the gateway takes nothing from a plugin before its hello, so an unset version only occurs in tests
-    if (s.plugin && s.pluginVersion !== undefined && s.pluginVersion !== PLUGIN_VERSION)
-      return `plugin ${s.pluginVersion} does not match this server, install plugin ${PLUGIN_VERSION}`;
-    return s.readOnly ?? (s.owner && this.feed?.blockReason(s.owner.cid, s.owner.callsign));
+    return this.linkBlocked({ ...s, pluginVersion: s.plugin ? s.pluginVersion : undefined });
   }
 
-  /** The airport this controller's plugin serves right now, if it is connected. */
+  private linkBlocked(l: { pluginVersion?: string; readOnly?: string; owner?: PluginOwner }): string | undefined {
+    // the gateway takes nothing from a plugin before its hello, so an unset version only occurs in tests
+    if (l.pluginVersion !== undefined && l.pluginVersion !== PLUGIN_VERSION)
+      return `plugin ${l.pluginVersion} does not match this server, install plugin ${PLUGIN_VERSION}`;
+    return l.readOnly ?? (l.owner && this.feed?.blockReason(l.owner.cid, l.owner.callsign));
+  }
+
+  /** The airport this controller's plugin serves right now (as master or co-controller), if it is connected. */
   airportOf(cid: string): string | undefined {
-    for (const [icao, s] of this.airports) if (s.plugin && s.owner?.cid === cid) return icao;
+    for (const [icao, s] of this.airports)
+      if ((s.plugin && s.owner?.cid === cid) || s.secondaries.some((x) => x.owner?.cid === cid)) return icao;
     return undefined;
   }
 
-  /** Why this viewer may not act on the airport, undefined if they may (only the plugin owner writes). */
+  /** Why this viewer may not act on the airport, undefined if they may: the master and co-controllers with their own plugin. */
   viewerBlocked(icao: string, cid: string): string | undefined {
     const s = this.state(icao);
-    if (s.owner && s.owner.cid !== cid) return `read-only: ${s.owner.callsign ?? `CID ${s.owner.cid}`} works ${icao}`;
+    if (s.owner && s.owner.cid !== cid) {
+      const own = s.secondaries.find((x) => x.owner?.cid === cid);
+      if (!own) return `read-only: ${s.owner.callsign ?? `CID ${s.owner.cid}`} works ${icao}`;
+      // a co-controller's writes go through the master, so both must be able to write
+      return this.writeBlocked(s) ?? this.linkBlocked(own);
+    }
     return this.writeBlocked(s);
   }
 
@@ -267,6 +291,7 @@ export class AirportStateService {
     let s = this.airports.get(icao);
     if (!s) {
       s = {
+        secondaries: [],
         flights: [],
         squawkProviders: [],
         autoSquawk: true,
@@ -541,15 +566,27 @@ export class AirportStateService {
   }
 
   /**
-   * A plugin announced itself. The same controller reconnecting replaces the old link; another controller is
-   * refused while the current one may write (connected as controller and confirmed by the feed). Returns the
-   * refusal reason, undefined when the plugin now serves the airport.
+   * A plugin announced itself. The same controller reconnecting replaces the old link. Another controller joins as
+   * co-controller while the master may write (connected as controller and confirmed by the feed), else becomes
+   * master. Returns a refusal reason (there is none at the moment), undefined when the plugin is accepted.
    */
   pluginConnected(icao: string, link: PluginLink, owner?: PluginOwner): string | undefined {
     const s = this.state(icao);
-    if (s.plugin && s.plugin !== link && s.owner && owner && s.owner.cid !== owner.cid && !this.writeBlocked(s)) {
-      return `${icao} is already worked by ${s.owner.callsign ?? `CID ${s.owner.cid}`}`;
+    const old = s.secondaries.find((x) => x.link === link || (owner && x.owner?.cid === owner.cid));
+    if (old) {
+      s.secondaries.splice(s.secondaries.indexOf(old), 1);
+      if (old.link !== link) old.link.close?.('replaced by a newer connection');
     }
+    const same = old?.link === link ? old : undefined;
+    if (s.plugin && s.plugin !== link && s.owner && owner && s.owner.cid !== owner.cid && !this.writeBlocked(s)) {
+      s.secondaries.push({ ...same, cached: same?.cached ?? new Map(), link, owner });
+      // only one Hoppie station per airport: the master's
+      const master = s.owner.callsign ?? `CID ${s.owner.cid}`;
+      link.send({ type: 'cmd', id: randomUUID(), action: 'dclAllowed', callsign: '', value: `DCL runs at ${master}` });
+      this.changes.next(icao);
+      return undefined;
+    }
+    // a blocked master (observer, old plugin) is closed; its plugin reconnects and joins as co-controller
     if (s.plugin && s.plugin !== link) s.plugin.close?.('replaced by a newer connection');
     if (s.plugin !== link) {
       // a new connection sends its own vSID folder right after hello; a repeated hello (new callsign) keeps it
@@ -564,6 +601,8 @@ export class AirportStateService {
     s.owner = owner;
     s.readOnly = undefined; // the new plugin reports its own state with the next snapshot
     this.sendDclAllowed(icao); // an admin text allows DCL before the TopSky file arrives
+    // a co-controller taking over: what its plugin sent so far applies at once
+    for (const m of same?.cached.values() ?? []) this.handlePluginMessage(icao, m, link);
     this.changes.next(icao);
     return undefined;
   }
@@ -605,6 +644,12 @@ export class AirportStateService {
 
   pluginDisconnected(icao: string, link: PluginLink) {
     const s = this.state(icao);
+    const secondary = s.secondaries.findIndex((x) => x.link === link);
+    if (secondary >= 0) {
+      s.secondaries.splice(secondary, 1);
+      this.changes.next(icao);
+      return;
+    }
     if (s.plugin !== link) return; // a newer connection already took over
     s.plugin = undefined;
     s.owner = undefined;
@@ -614,10 +659,29 @@ export class AirportStateService {
     s.dclTemplate = undefined;
     s.dclProblem = undefined;
     this.rules.useLiveConfig(icao);
+    // a co-controller takes over, one that may write first
+    const next = s.secondaries.find((x) => !this.linkBlocked(x)) ?? s.secondaries[0];
+    if (next) {
+      this.log.log(`${icao}: master left, ${next.owner?.callsign ?? next.owner?.cid ?? '?'} takes over`);
+      this.pluginConnected(icao, next.link, next.owner);
+    }
     this.changes.next(icao);
   }
 
-  handlePluginMessage(icao: string, msg: PluginMessage) {
+  /** A message of a connected plugin; without link (tests) it counts as the master's. */
+  handlePluginMessage(icao: string, msg: PluginMessage, link?: PluginLink) {
+    const s0 = this.state(icao);
+    if (link && link !== s0.plugin) {
+      // co-controller: only what decides whether they may write is used, the rest waits for a takeover
+      const sec = s0.secondaries.find((x) => x.link === link);
+      if (!sec || msg.type === 'hoppie' || msg.type === 'result') return;
+      sec.cached.set(msg.type, msg);
+      const before = this.linkBlocked(sec);
+      if (msg.type === 'hello') sec.pluginVersion = msg.version;
+      if (msg.type === 'snapshot') sec.readOnly = msg.readOnly ? msg.readOnlyReason || 'read-only' : undefined;
+      if (this.linkBlocked(sec) !== before) this.changes.next(icao);
+      return;
+    }
     switch (msg.type) {
       case 'hello': {
         const s = this.state(icao);
@@ -683,6 +747,10 @@ export class AirportStateService {
       pluginConnected: !!s.plugin,
       plugin: { version: s.plugin ? (s.pluginVersion ?? null) : null, required: PLUGIN_VERSION },
       owner: s.owner ?? null,
+      controllers: [
+        ...(s.plugin && s.owner ? [{ ...s.owner, master: true }] : []),
+        ...s.secondaries.flatMap((x) => (x.owner ? [{ ...x.owner, master: false }] : [])),
+      ],
       readOnly: (viewerCid ? this.viewerBlocked(icao, viewerCid) : this.writeBlocked(s)) ?? null,
       settings: this.rules.getSettings(icao),
       toggles: this.rules.toggles(icao),

@@ -50,6 +50,16 @@ export function TopBar({ state, connected, rows, user, dclSound, onDclSound, onS
       <div className="flex items-center gap-3 text-xs">
         <Link ok={connected} label="Backend" />
         <Link ok={!!state?.pluginConnected} label="EuroScope" />
+        {state?.controllers.map((c) => (
+          <span
+            key={c.cid}
+            title={c.master ? 'Master: runs automation and DCL, writes to EuroScope for everyone' : 'Co-controller: writes go through the master'}
+            className={cn('font-mono', c.master ? 'text-foreground' : 'text-muted-foreground')}
+          >
+            {c.callsign ?? c.cid}
+            {c.master && ' ★'}
+          </span>
+        ))}
         {state?.plugin.version && state.plugin.version !== state.plugin.required && (
           <span
             title={`EuroScope runs plugin ${state.plugin.version}, this server needs ${state.plugin.required}. Nothing is written to EuroScope until it is updated.`}

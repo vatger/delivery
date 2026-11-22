@@ -734,12 +734,43 @@ describe('AirportStateService owner', () => {
     expect(state.view('EDDF', '222').readOnly).toBe('read-only: EDDF_DEL works EDDF');
   });
 
-  it('refuses a second controller while the owner may write, takes over when the owner may not', () => {
-    state.pluginConnected('EDDF', link(), { cid: '111', callsign: 'EDDF_DEL' });
-    expect(state.pluginConnected('EDDF', link(), { cid: '222', callsign: 'EDDF_GND' })).toMatch(/already worked by EDDF_DEL/);
+  it('lets a second controller join as co-controller whose writes go through the master', async () => {
+    feed.setControllers(new Map([['111', 'EDDF_DEL'], ['222', 'EDDF_N_DEL']]));
+    const master: PluginCommand[] = [];
+    const co: PluginCommand[] = [];
+    state.pluginConnected('EDDF', link(master), { cid: '111', callsign: 'EDDF_DEL' });
+    state.handlePluginMessage('EDDF', { type: 'snapshot', airport: 'EDDF', runways: { dep: ['18'], arr: [] }, flights: [DLH8EE] });
+    const coLink = link(co);
+    expect(state.pluginConnected('EDDF', coLink, { cid: '222', callsign: 'EDDF_N_DEL' })).toBeUndefined();
+    expect(co).toEqual([expect.objectContaining({ action: 'dclAllowed', value: 'DCL runs at EDDF_DEL' })]);
+    expect(state.airportOf('222')).toBe('EDDF');
+    expect(state.view('EDDF', '222').readOnly).toBeNull();
+    expect(state.view('EDDF', '333').readOnly).toBe('read-only: EDDF_DEL works EDDF');
+    expect(state.view('EDDF').controllers).toEqual([
+      { cid: '111', callsign: 'EDDF_DEL', master: true },
+      { cid: '222', callsign: 'EDDF_N_DEL', master: false },
+    ]);
+    // the co-controller's snapshot does not replace the master's list, but its read-only state blocks them
+    state.handlePluginMessage('EDDF', { type: 'snapshot', airport: 'EDDF', runways: { dep: ['25C'], arr: [] }, flights: [], readOnly: true, readOnlyReason: 'observer' }, coLink);
+    expect(state.view('EDDF').flights).toHaveLength(1);
+    expect(state.view('EDDF', '222').readOnly).toBe('observer');
+    expect(state.view('EDDF', '111').readOnly).toBeNull();
+    const done = state.handleUiMessage('EDDF', { type: 'setCleared', callsign: 'DLH8EE', cleared: true });
+    const cmd = master.find((c) => c.action === 'setCleared')!;
+    expect(co.some((c) => c.action === 'setCleared')).toBe(false);
+    state.handlePluginMessage('EDDF', { type: 'result', id: cmd.id, ok: true });
+    expect((await done).ok).toBe(true);
+    state.pluginDisconnected('EDDF', coLink);
+    expect(state.view('EDDF').controllers).toHaveLength(1);
+  });
+
+  it('gives the master role to a new controller when the master may not write', () => {
+    let closed = '';
+    state.pluginConnected('EDDF', { send: () => undefined, close: (r) => (closed = r) }, { cid: '111', callsign: 'EDDF_DEL' });
     feed.setControllers(new Map([['222', 'EDDF_GND']])); // 111 went offline
     expect(state.pluginConnected('EDDF', link(), { cid: '222', callsign: 'EDDF_GND' })).toBeUndefined();
     expect(state.view('EDDF').owner).toEqual({ cid: '222', callsign: 'EDDF_GND' });
+    expect(closed).toMatch(/replaced/); // its plugin reconnects and joins as co-controller
   });
 
   it('sends nothing while the feed does not confirm the owner', async () => {
@@ -766,6 +797,22 @@ describe('AirportStateService vSID config from the plugin', () => {
 
   const vsid = (files: { name: string; content: string }[], aircraft = '') =>
     state.handlePluginMessage('EDDF', { type: 'vsid', path: 'F:/vSID/vSID Airportconfig', files, aircraft, rnavList: '', error: '' });
+
+  it("hands over to a co-controller with their own vSID config when the master's plugin leaves", () => {
+    const co: PluginLink = { send: () => undefined };
+    state.pluginConnected('EDDF', co, { cid: '222', callsign: 'EDDF_N_DEL' });
+    state.handlePluginMessage(
+      'EDDF',
+      { type: 'vsid', path: 'G:/vSID', files: [{ name: 'eddf.json', content: asPlugin({ EDDF: { ...eddf, transAlt: 7000 } }) }], aircraft: '', rnavList: '', error: '' },
+      co,
+    );
+    expect(state.view('EDDF').airportInfo.transAlt).toBe(5000); // only the master's files count
+    state.pluginDisconnected('EDDF', link);
+    const v = state.view('EDDF');
+    expect(v.owner).toEqual({ cid: '222', callsign: 'EDDF_N_DEL' });
+    expect(v.controllers).toEqual([{ cid: '222', callsign: 'EDDF_N_DEL', master: true }]);
+    expect(v.airportInfo.transAlt).toBe(7000);
+  });
 
   it("uses the owner's vSID config while the plugin is connected", () => {
     vsid([

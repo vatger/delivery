@@ -7,7 +7,7 @@ import { TokenStore } from '../auth/token-store';
 import { AirportStateService, PluginLink } from '../state/airport-state.service';
 import { pluginMessageSchema } from './protocol';
 
-/** Close codes the plugin logs: bad token, airport worked by someone else. */
+/** Close codes the plugin logs: bad token, replaced by a newer connection. */
 export const CLOSE_UNAUTHORIZED = 4401;
 export const CLOSE_TAKEN = 4409;
 
@@ -77,7 +77,7 @@ export class PluginGateway implements OnGatewayConnection {
         return;
       }
       try {
-        this.state.handlePluginMessage(airport, msg);
+        this.state.handlePluginMessage(airport, msg, link);
       } catch (e) {
         // one bad message (or an airport without config) must not take the server down
         this.log.error(`plugin message ${msg.type} for ${airport} failed: ${(e as Error).message}`);
