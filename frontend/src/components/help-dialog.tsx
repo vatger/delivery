@@ -8,7 +8,7 @@ const LEGEND: { status: Status; text: string }[] = [
   { status: 'nosid', text: 'No rule matches – pick a SID by hand' },
   { status: 'todo', text: 'Suggestion (amber) not in EuroScope yet' },
   { status: 'ready', text: 'SID and climb set, clearance missing' },
-  { status: 'cleared', text: 'Clearance given, moved to the cleared list' },
+  { status: 'cleared', text: 'Clearance given: “Cleared, awaiting start-up”, after start-up “Start-up given”' },
   { status: 'vfr', text: 'VFR, no SID' },
 ];
 

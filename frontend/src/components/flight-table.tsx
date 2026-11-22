@@ -24,7 +24,7 @@ export type Column = (typeof COLUMNS)[number];
 
 // One grid for header and rows so every column lines up.
 const GRID =
-  'grid grid-cols-[4px_7.5rem_5rem_3.5rem_3.5rem_3.5rem_3.5rem_4.5rem_4.5rem_2rem_4rem_3.5rem_10rem_5.5rem_4.5rem_5.5rem_7rem_4.5rem_7rem_minmax(6rem,1fr)_8.5rem] items-center gap-x-3';
+  'grid grid-cols-[4px_7.5rem_5rem_3.5rem_3.5rem_3.5rem_3.5rem_4.5rem_4.5rem_2rem_4rem_3.5rem_9rem_5.5rem_4.5rem_5.5rem_7rem_4.5rem_6rem_minmax(6rem,1fr)_8.5rem] items-center gap-x-3';
 
 export interface RowState {
   pending?: string;
@@ -67,7 +67,7 @@ export function FlightTable(props: Props) {
   const { awaiting, open, cleared, showCleared, onToggleCleared, sorts, onSort } = props;
   const sortButtons = (section: Section) => <SortButtons sort={sorts[section]} onSort={(k) => onSort(section, k)} />;
   return (
-    <div role="grid" aria-label="Departures" className="min-w-[113rem] font-mono text-sm">
+    <div role="grid" aria-label="Departures" className="min-w-[111rem] font-mono text-sm">
       <div
         role="row"
         className={cn(

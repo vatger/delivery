@@ -26,7 +26,7 @@ describe('startupDefault', () => {
   });
 
   it('holds start-up while the TSAT is further away', () => {
-    expect(startupDefault({ tsat: '0004' }, now)).toEqual({ approved: false, reason: 'TSAT 0004 in 6 min' });
+    expect(startupDefault({ tsat: '0004' }, now)).toEqual({ approved: false, reason: 'TSAT 0004Z in 6 min' });
     expect(minutesUntil('2350', now)).toBe(-8);
   });
 });

@@ -84,9 +84,15 @@ export function TopBar({ state, connected, rows, user, dclSound, onDclSound, onS
             Stands !
           </span>
         )}
-        {state?.pluginConnected && state.datalink?.enabled && (
+        {state?.pluginConnected && state.datalink && state.dcl?.source === null && (
+          // no PDC text: the plugin keeps DCL off and incoming requests go back to voice
+          <span title={`DCL not available: ${state.dcl.problem ?? 'no PDC text'}`} className="font-medium text-amber-300">
+            DCL off – no PDC text
+          </span>
+        )}
+        {state?.pluginConnected && state.datalink?.enabled && state.dcl?.source && (
           <span
-            title={`Hoppie DCL station ${state.datalink.station}: ${state.datalink.status}. PDC text from ${state.dcl?.source === 'server' ? 'the admin area' : 'TopSkyCPDLC.txt'}. Switch with .delivery dcl on/off`}
+            title={`Hoppie DCL station ${state.datalink.station}: ${state.datalink.status}. PDC text from ${state.dcl.source === 'server' ? 'the admin area' : 'TopSkyCPDLC.txt'}. Switch with .delivery dcl on/off`}
             className={cn(
               'flex items-center gap-1.5',
               state.datalink.status === 'online' ? 'text-muted-foreground' : 'font-medium text-amber-300',
@@ -130,15 +136,21 @@ export function TopBar({ state, connected, rows, user, dclSound, onDclSound, onS
           checked={!!s?.lvp}
           onChange={(v) => onSettings({ lvp: v })}
           className="data-[state=checked]:bg-amber-400"
+          disabled={!!state?.readOnly}
         />
         {state && (
           <span title="The best SID, runway and initial climb are written into EuroScope; SIDs picked by hand stay">
-            <Toggle label="Auto SID" checked={state.autoSid} onChange={(v) => onSettings({ autoSid: v })} />
+            <Toggle label="Auto SID" checked={state.autoSid} onChange={(v) => onSettings({ autoSid: v })} disabled={!!state.readOnly} />
           </span>
         )}
         {state && (
           <span className="flex items-center gap-1.5" title="New flights get a code from CCAMS or TopSky in EuroScope">
-            <Toggle label="Auto squawk" checked={state.squawk.auto} onChange={(v) => onSettings({ autoSquawk: v })} />
+            <Toggle
+              label="Auto squawk"
+              checked={state.squawk.auto}
+              onChange={(v) => onSettings({ autoSquawk: v })}
+              disabled={!!state.readOnly}
+            />
             <span className={cn('text-xs', state.squawk.providers.length ? 'text-muted-foreground' : 'text-amber-300')}>
               {state.squawk.providers.length
                 ? state.squawk.providers.map((p) => (p === 'ccams' ? 'CCAMS' : 'TopSky')).join(' / ')
@@ -151,8 +163,8 @@ export function TopBar({ state, connected, rows, user, dclSound, onDclSound, onS
             <Toggle label="DCL sound" checked={dclSound} onChange={onDclSound} />
           </span>
         )}
-        {state && <SidToggles toggles={state.toggles} onSettings={onSettings} />}
-        {state && <ApronToggles aprons={state.aprons} onSettings={onSettings} />}
+        {state && <SidToggles toggles={state.toggles} onSettings={onSettings} disabled={!!state.readOnly} />}
+        {state && <ApronToggles aprons={state.aprons} onSettings={onSettings} disabled={!!state.readOnly} />}
         <Button variant="ghost" size="sm" onClick={onHelp} className="gap-2">
           <CircleHelp className="size-4" /> Help <Kbd>?</Kbd>
         </Button>
@@ -165,7 +177,9 @@ export function TopBar({ state, connected, rows, user, dclSound, onDclSound, onS
             variant="ghost"
             size="icon"
             onClick={onToken}
-            title={user.tokenCreatedAt ? 'Plugin token' : 'Plugin token – none yet, the plugin cannot connect'}
+            title={
+              user.tokenCreatedAt ? 'Plugin token' : `Plugin token – none yet${state?.pluginConnected ? '' : ', the plugin cannot connect'}`
+            }
           >
             <KeyRound className={cn('size-4', !user.tokenCreatedAt && 'text-amber-300')} />
           </Button>
@@ -285,7 +299,15 @@ function Runways({ label, rwys, className }: { label: string; rwys?: string[]; c
 }
 
 /** vSID areas and custom rules behind one button; the button shows which are on. */
-function SidToggles({ toggles, onSettings }: { toggles: StateMessage['toggles']; onSettings: Props['onSettings'] }) {
+function SidToggles({
+  toggles,
+  onSettings,
+  disabled,
+}: {
+  toggles: StateMessage['toggles'];
+  onSettings: Props['onSettings'];
+  disabled: boolean;
+}) {
   const areas = Object.entries(toggles.areas);
   const rules = Object.entries(toggles.customRules);
   if (!areas.length && !rules.length) return null;
@@ -309,14 +331,20 @@ function SidToggles({ toggles, onSettings }: { toggles: StateMessage['toggles'];
           {areas.length > 0 && (
             <Group label="Areas">
               {areas.map(([name, v]) => (
-                <Toggle key={name} label={name} checked={v} onChange={(c) => onSettings({ areas: { [name]: c } })} />
+                <Toggle key={name} label={name} checked={v} onChange={(c) => onSettings({ areas: { [name]: c } })} disabled={disabled} />
               ))}
             </Group>
           )}
           {rules.length > 0 && (
             <Group label="Rules">
               {rules.map(([name, v]) => (
-                <Toggle key={name} label={name} checked={v} onChange={(c) => onSettings({ customRules: { [name]: c } })} />
+                <Toggle
+                  key={name}
+                  label={name}
+                  checked={v}
+                  onChange={(c) => onSettings({ customRules: { [name]: c } })}
+                  disabled={disabled}
+                />
               ))}
             </Group>
           )}
@@ -327,7 +355,15 @@ function SidToggles({ toggles, onSettings }: { toggles: StateMessage['toggles'];
 }
 
 /** Which aprons are staffed: follows ES (a controller on the apron frequency), the controller can override. */
-function ApronToggles({ aprons, onSettings }: { aprons: StateMessage['aprons']; onSettings: Props['onSettings'] }) {
+function ApronToggles({
+  aprons,
+  onSettings,
+  disabled,
+}: {
+  aprons: StateMessage['aprons'];
+  onSettings: Props['onSettings'];
+  disabled: boolean;
+}) {
   if (!aprons.length) return null;
   const on = aprons.filter((a) => a.on);
   return (
@@ -359,6 +395,7 @@ function ApronToggles({ aprons, onSettings }: { aprons: StateMessage['aprons']; 
                 checked={a.on}
                 // switching back to what ES says drops the override
                 onChange={(c) => onSettings({ aprons: { [a.id]: c === a.online ? null : c } })}
+                disabled={disabled}
               />
             ))}
           </Group>
@@ -383,16 +420,19 @@ function Toggle({
   checked,
   onChange,
   className,
+  disabled,
 }: {
   label: string;
   hint?: string;
   checked: boolean;
   onChange(v: boolean): void;
   className?: string;
+  /** read-only: shown, not switchable */
+  disabled?: boolean;
 }) {
   return (
-    <label className="flex cursor-pointer items-center gap-1.5">
-      <Switch checked={checked} onCheckedChange={onChange} className={className} />
+    <label className={cn('flex items-center gap-1.5', disabled ? 'cursor-not-allowed opacity-60' : 'cursor-pointer')}>
+      <Switch checked={checked} onCheckedChange={onChange} className={className} aria-label={label} disabled={disabled} />
       <span className={cn(checked ? 'text-foreground' : 'text-muted-foreground')}>{label}</span>
       {hint && <Kbd>{hint}</Kbd>}
     </label>

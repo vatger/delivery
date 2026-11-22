@@ -5,7 +5,8 @@ import { CdmTimes } from './flight';
 // The CDM plugin (rpuig2001) keeps TOBT/TSAT/TTOT/CTOT in memory and syncs them with its "VIFF system" server;
 // only a few fields end up in the strip annotation, and an observer sees none of them. So the times come
 // from the same server the plugin uses: GET {url}/ifps/depAirport?airport=EDDF (public, JSON array).
-const DEFAULT_URL = 'https://viffsys.up.railway.app';
+// API docs: https://github.com/rpuig2001/CDM/wiki/vIFF-API-Documentation (reading needs no API key)
+const DEFAULT_URL = 'https://api.viffsys.com';
 const POLL_MS = 20_000;
 /** older data is dropped rather than shown as current */
 const MAX_AGE_MS = 5 * 60_000;

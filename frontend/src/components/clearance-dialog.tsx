@@ -13,8 +13,8 @@ interface Props {
   /** current DEP ATIS letter from the VATSIM feed; the DCL goes out with it */
   atis?: string;
   onClose(): void;
-  /** startup: also approve start-up (ground state ST-UP); dcl: answer the pilot's datalink request */
-  onConfirm(row: Row, startup: boolean, dcl: boolean): void;
+  /** startup: also approve start-up (ground state ST-UP); dcl: answer the pilot's datalink request, remarks fill <rmk> */
+  onConfirm(row: Row, startup: boolean, dcl: boolean, remarks?: string): void;
   /** datalink request answered with "revert to voice" */
   onRejectDcl(row: Row): void;
 }
@@ -33,7 +33,12 @@ export function ClearanceDialog({ row, transAlt, atis, onClose, onConfirm, onRej
   const [startup, setStartup] = useState(false);
   useEffect(() => setStartup(!!row?.flight.startup?.approved), [row]);
   const dcl = !revoke && f?.dcl?.status === 'RCD' ? f.dcl : undefined;
-  const confirm = () => row && onConfirm(row, startupOffered && startup, !!dcl);
+  // free text for <rmk> of the PDC text; same rules as the backend (printable ASCII, 100 characters)
+  const [remarks, setRemarks] = useState('');
+  // biome-ignore lint/correctness/useExhaustiveDependencies: empty again for every flight the dialog opens for
+  useEffect(() => setRemarks(''), [row?.flight.callsign]);
+  const remarksError = /^[\x20-\x7E]*$/.test(remarks) ? undefined : 'letters, digits and punctuation only (no umlauts)';
+  const confirm = () => row && !remarksError && onConfirm(row, startupOffered && startup, !!dcl, remarks.trim().toUpperCase() || undefined);
   // ES' SID/runway is what the preview was built with; it only matches once the plan is written
   const preview =
     dcl?.preview && row?.plan && row.current?.sid === row.plan.sid && row.current?.rwy === row.plan.rwy
@@ -43,7 +48,7 @@ export function ClearanceDialog({ row, transAlt, atis, onClose, onConfirm, onRej
       : undefined;
   // A cleared flight shows what ES has; an open one what the clearance will contain.
   const plan = revoke && row?.current ? { ...row.current, initial: f!.clearedAlt } : row?.plan;
-  const canConfirm = !!row && (revoke || !!plan);
+  const canConfirm = !!row && (revoke || !!plan) && !remarksError;
   // text-only pilots get the clearance pasted into the ES chat
   const textClearance =
     !revoke && f?.commType === 'T' && plan
@@ -85,6 +90,8 @@ export function ClearanceDialog({ row, transAlt, atis, onClose, onConfirm, onRej
           content.current?.focus();
         }}
         onKeyDown={(e) => {
+          // typing remarks: only Enter (send) is a shortcut there
+          if (e.target instanceof HTMLInputElement && e.key !== 'Enter') return;
           if (e.key === 'Enter') {
             e.preventDefault();
             e.stopPropagation();
@@ -135,7 +142,10 @@ export function ClearanceDialog({ row, transAlt, atis, onClose, onConfirm, onRej
           <div className="space-y-2 rounded-lg border border-amber-400/40 bg-amber-400/5 p-3 text-sm">
             <div className="flex flex-wrap gap-x-4 gap-y-1">
               <span className="font-semibold text-amber-300">DCL request</span>
-              <span className="text-muted-foreground">received {dcl.receivedAt.slice(11, 16)}Z</span>
+              <span className="text-muted-foreground">
+                received {dcl.receivedAt.slice(11, 13)}
+                {dcl.receivedAt.slice(14, 16)}Z
+              </span>
               {dcl.atis && (
                 <span
                   className={cn(atis && dcl.atis !== atis && 'font-semibold text-red-300')}
@@ -151,6 +161,21 @@ export function ClearanceDialog({ row, transAlt, atis, onClose, onConfirm, onRej
             <p className="font-mono text-xs leading-relaxed text-muted-foreground">
               {preview ?? 'The clearance text is built with the route when it is sent.'}
             </p>
+            <label className="flex flex-col gap-1 text-xs text-muted-foreground">
+              Remarks for the pilot (&lt;rmk&gt; of the PDC text, not in the preview)
+              <input
+                className={cn(
+                  'rounded-md border bg-transparent px-2 py-1 font-mono text-sm uppercase text-foreground focus:outline-none focus:ring-2 focus:ring-ring',
+                  remarksError && 'border-red-400',
+                )}
+                aria-label="Remarks for the pilot"
+                maxLength={100}
+                value={remarks}
+                onChange={(e) => setRemarks(e.target.value)}
+                aria-invalid={!!remarksError}
+              />
+              {remarksError && <span className="text-red-300">{remarksError}</span>}
+            </label>
           </div>
         )}
 
@@ -177,7 +202,11 @@ export function ClearanceDialog({ row, transAlt, atis, onClose, onConfirm, onRej
           </ul>
         )}
         <p className="text-xs text-muted-foreground">
-          Writes to EuroScope: {revoke ? 'clearance flag off (route, altitude and squawk stay)' : changes.join(', ')}.
+          Writes to EuroScope:{' '}
+          {revoke
+            ? `clearance flag off${f?.groundState === 'ST-UP' ? ', start-up taken back' : ''} (route, altitude and squawk stay)`
+            : changes.join(', ')}
+          .
         </p>
 
         <DialogFooter>

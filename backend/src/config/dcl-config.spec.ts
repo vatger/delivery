@@ -30,7 +30,8 @@ describe('DCL texts', () => {
       '"A": unknown placeholder <aobtMDI>',
       'EDDF is in "A" and "B"; an airport can have one text only',
     ]);
-    expect(validateDcl({ texts: [{ name: 'A', airports: ['eddf'], text: 'X' }] })[0]).toMatch(/^texts\.0\.airports\.0: ICAO/);
+    expect(validateDcl({ texts: [{ name: 'A', airports: ['eddf'], text: 'X' }] })[0]).toMatch(/^text 1, airports, 0: ICAO/);
+    expect(validateDcl({ texts: [{ name: ' ', airports: [], text: 'X' }] })).toEqual(['text 1, name: name is missing']);
   });
 
   it('previews each text with and without start-up', () => {

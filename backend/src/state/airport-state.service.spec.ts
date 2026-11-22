@@ -108,6 +108,14 @@ describe('AirportStateService', () => {
   it('refuses unresolved SIDs, unknown callsigns and a missing plugin', async () => {
     connect();
     expect((await state.handleUiMessage('EDDF', { type: 'assign', callsign: 'DLH8EE', sid: 'CINDY?S', rwy: '18' })).ok).toBe(false);
+    // only SIDs of the config on their runways, only altitudes from 1000 ft to FL600 (the UI's limits)
+    expect((await state.handleUiMessage('EDDF', { type: 'assign', callsign: 'DLH8EE', sid: 'FOO1X', rwy: '99' })).error).toBe(
+      'FOO1X/99 is not a SID of EDDF',
+    );
+    expect((await state.handleUiMessage('EDDF', { type: 'assign', callsign: 'DLH8EE', sid: 'CINDY8S', rwy: '25C' })).ok).toBe(false);
+    for (const altitude of [1, 999, 60100])
+      expect(uiMessageSchema.safeParse({ type: 'setClearedAlt', callsign: 'DLH8EE', altitude }).success).toBe(false);
+    expect(uiMessageSchema.safeParse({ type: 'setClearedAlt', callsign: 'DLH8EE', altitude: 5000 }).success).toBe(true);
     expect((await state.handleUiMessage('EDDF', { type: 'setCleared', callsign: 'NOPE', cleared: true })).error).toMatch(/unknown/);
     state.pluginDisconnected('EDDF', (state as any).airports.get('EDDF').plugin);
     expect((await state.handleUiMessage('EDDF', { type: 'setCleared', callsign: 'DLH8EE', cleared: true })).error).toMatch(/not connected/);
@@ -451,6 +459,26 @@ describe('AirportStateService', () => {
     expect(plugin.sent.map((c) => [c.action, c.value])).toEqual([
       ['setFlightPlan', 'alternate:EDDN'],
       ['setFlightPlan', 'alternate:'],
+    ]);
+  });
+
+  it('takes back the start-up with a revoked clearance, but not a later ground state', async () => {
+    const plugin = connect();
+    const snapshot = (groundState: string) =>
+      state.handlePluginMessage('EDDF', {
+        type: 'snapshot',
+        airport: 'EDDF',
+        runways: { dep: ['18'], arr: [] },
+        flights: [{ ...DLH8EE, cleared: true, groundState }],
+      });
+    snapshot('ST-UP');
+    await state.handleUiMessage('EDDF', { type: 'setCleared', callsign: 'DLH8EE', cleared: false });
+    snapshot('PUSH');
+    await state.handleUiMessage('EDDF', { type: 'setCleared', callsign: 'DLH8EE', cleared: false });
+    expect(plugin.sent.map((c) => [c.action, c.value])).toEqual([
+      ['setCleared', '0'],
+      ['setGroundState', 'NSTS'],
+      ['setCleared', '0'],
     ]);
   });
 

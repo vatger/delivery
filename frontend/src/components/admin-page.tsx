@@ -149,6 +149,8 @@ export function AdminPage({ user }: { user: User }) {
       }
       return;
     }
+    if (Number.isNaN(Date.parse(draft!.wef)))
+      return setMessage({ text: 'WEF must be a UTC date and time like 2026-11-27T00:00:00Z.', error: true });
     try {
       const { id } = await api<{ id: string }>(`/api/admin/configs/${draft!.icao}`, {
         method: 'POST',
@@ -240,7 +242,7 @@ export function AdminPage({ user }: { user: User }) {
                 <h2 className="mb-1 flex items-baseline gap-2 font-mono font-semibold">
                   {icao}
                   <span className="font-sans text-xs font-normal text-muted-foreground">
-                    {a.activeId ? 'server config' : a.live ? 'live vSID only' : 'no SID config'}
+                    {a.live ? 'live vSID config in use' : a.activeId ? 'server config' : 'no SID config'}
                   </span>
                 </h2>
                 {a.live && (
@@ -319,10 +321,14 @@ export function AdminPage({ user }: { user: User }) {
           {pdc ? (
             <DclEditor onSaved={reload} />
           ) : !draft ? (
-            <p className="text-muted-foreground">
-              Pick a version on the left. To prepare a future AIRAC, open the active version and use “New version from this”. For a new
-              airport use “Add airport”, then “New SID config” (or take over the live vSID config a plugin sends) and “Apron frequencies”.
-            </p>
+            <>
+              {/* e.g. "Deleted." after removing a version */}
+              {message && <p className={cn('text-sm', message.error ? 'text-red-300' : 'text-emerald-300')}>{message.text}</p>}
+              <p className="text-muted-foreground">
+                Pick a version on the left. To prepare a future AIRAC, open the active version and use “New version from this”. For a new
+                airport use “Add airport”, then “New SID config” (or take over the live vSID config a plugin sends) and “Apron frequencies”.
+              </p>
+            </>
           ) : draft.kind === 'apron' ? (
             <>
               <div className="flex flex-wrap items-center gap-3 text-sm">

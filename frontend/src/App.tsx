@@ -182,9 +182,17 @@ export default function App({ user, onUserChanged }: { user: User; onUserChanged
     });
   }, []);
 
+  /** Read-only (observer, another controller, wrong plugin): say why instead of opening an editor or sending. */
+  const readOnly = state?.readOnly ?? undefined;
+  const blocked = useCallback(() => {
+    if (readOnly) setMessage({ text: `${readOnly} – nothing can be changed`, error: true });
+    return !!readOnly;
+  }, [readOnly]);
+
   /** Sends one request for a flight, shows progress in its row and the outcome in the footer. */
   const run = useCallback(
     async (callsign: string, label: string, req: UiRequest) => {
+      if (blocked()) return false;
       setRowState((s) => ({ ...s, [callsign]: { pending: label } }));
       const r = await request(req);
       setRowState((s) => ({ ...s, [callsign]: r.ok ? {} : { error: r.error ?? 'failed' } }));
@@ -192,7 +200,7 @@ export default function App({ user, onUserChanged }: { user: User; onUserChanged
       if (!r.ok) setTimeout(() => setRowState((s) => (s[callsign]?.error ? { ...s, [callsign]: {} } : s)), ERROR_VISIBLE_MS);
       return r.ok;
     },
-    [request],
+    [request, blocked],
   );
 
   const assign = useCallback(
@@ -220,6 +228,7 @@ export default function App({ user, onUserChanged }: { user: User; onUserChanged
       if (row.status === 'vfr' && (c === 'rwy' || c === 'sid' || c === 'cfl')) return;
       setSelected(row.flight.callsign);
       setCol(c);
+      if (blocked()) return;
       if (c === 'rwy') setRwyPicker(row);
       else if (c === 'sid') openSidPicker(row);
       else if (c === 'gnd') setGroundMenu(row);
@@ -227,7 +236,7 @@ export default function App({ user, onUserChanged }: { user: User; onUserChanged
       // Render the editor (and focus it) before the next key arrives, or fast typing loses characters.
       else flushSync(() => setEditing({ callsign: row.flight.callsign, col: c, seed }));
     },
-    [openSidPicker, setSelected, setCol],
+    [openSidPicker, setSelected, setCol, blocked],
   );
 
   const commit = useCallback(
@@ -244,6 +253,7 @@ export default function App({ user, onUserChanged }: { user: User; onUserChanged
       } else if (c === 'rmk') {
         const v = value.trim();
         if (!/^[\x20-\x7E]*$/.test(v)) return 'letters, digits and punctuation only (no umlauts)';
+        if (v.length > 100) return `at most 100 characters (${v.length})`; // backend limit
         run(cs, v ? `RMK ${v}` : 'RMK removed', { type: 'setScratchpad', callsign: cs, text: v });
       } else {
         const v = value.trim();
@@ -261,16 +271,16 @@ export default function App({ user, onUserChanged }: { user: User; onUserChanged
   /** Clearance modal for open flights, revoke modal for cleared ones. */
   const openClearance = useCallback(
     (row: Row) => {
-      if (row.status === 'vfr') return;
+      if (row.status === 'vfr' || blocked()) return;
       if (row.status !== 'cleared' && (row.status === 'nosid' || !row.plan)) return editCell(row, 'sid');
       setClearance(row);
     },
-    [editCell],
+    [editCell, blocked],
   );
 
   /** Writes whatever is still missing (route, climb), then the clearance flag; selection moves on to the next open flight. */
   const confirmClearance = useCallback(
-    async (row: Row, startup: boolean, dcl: boolean) => {
+    async (row: Row, startup: boolean, dcl: boolean, remarks?: string) => {
       setClearance(undefined);
       const cs = row.flight.callsign;
       if (row.status === 'cleared') {
@@ -295,7 +305,7 @@ export default function App({ user, onUserChanged }: { user: User; onUserChanged
           return;
       }
       // By datalink the flag follows the pilot's WILCO (backend); by voice it is set right away.
-      if (dcl) run(cs, 'DCL sent', { type: 'sendDcl', callsign: cs, sid: plan.sid, rwy: plan.rwy, startup });
+      if (dcl) run(cs, 'DCL sent', { type: 'sendDcl', callsign: cs, sid: plan.sid, rwy: plan.rwy, startup, remarks });
       else run(cs, startup ? 'clearance + start-up' : 'clearance', { type: 'setCleared', callsign: cs, cleared: true, startup });
     },
     [assign, open, run, setSelected, setCol, transAlt],
@@ -403,9 +413,13 @@ export default function App({ user, onUserChanged }: { user: User; onUserChanged
           }
           // Shift+S: the pilot asked for start-up: vSID request, and ASRT now unless the CDM plugin has one (toggleAsrt would clear it)
           if (e.repeat) break;
-          run(current.flight.callsign, 'REQ Startup', { type: 'vsidRequest', callsign: current.flight.callsign, request: 'Startup' });
-          if (!current.flight.cdm?.asrt)
-            run(current.flight.callsign, 'ASRT now', { type: 'cdm', callsign: current.flight.callsign, action: 'toggleAsrt' });
+          {
+            // one after the other, so the footer ends on the result of the last step
+            const { callsign, cdm } = current.flight;
+            run(callsign, 'REQ Startup', { type: 'vsidRequest', callsign, request: 'Startup' }).then(
+              (ok) => ok && !cdm?.asrt && run(callsign, 'REQ Startup + ASRT now', { type: 'cdm', callsign, action: 'toggleAsrt' }),
+            );
+          }
           break;
         case 'a':
           if (current) editCell(current, 'cfl');
@@ -423,7 +437,7 @@ export default function App({ user, onUserChanged }: { user: User; onUserChanged
           if (current) editCell(current, 'rmk');
           break;
         case 'b':
-          if (current) flushSync(() => setEditing({ callsign: current.flight.callsign, col: 'tobt' }));
+          if (current) editCell(current, 'tobt');
           break;
         case 't':
           if (!e.repeat && current)
@@ -601,7 +615,7 @@ export default function App({ user, onUserChanged }: { user: User; onUserChanged
         onRun={(action, label, time) => {
           const cs = cdmMenu!.flight.callsign;
           setCdmMenu(undefined);
-          run(cs, label, { type: 'cdm', callsign: cs, action, time });
+          run(cs, action === 'setTobt' && !time ? 'TOBT removed' : label, { type: 'cdm', callsign: cs, action, time });
         }}
       />
       <GroundMenu
@@ -625,13 +639,14 @@ export default function App({ user, onUserChanged }: { user: User; onUserChanged
       <FlightPlanDialog
         row={flightPlan}
         onClose={() => setFlightPlan(undefined)}
-        onSave={async (row, changes) => {
-          const cs = row.flight.callsign;
-          for (const [field, value] of changes)
-            if (!(await run(cs, `flight plan ${field} ${value || '(empty)'}`, { type: 'setFlightPlan', callsign: cs, field, value })))
-              return false;
-          return true;
-        }}
+        onSave={(row, field, value) =>
+          run(row.flight.callsign, `flight plan ${field} ${value || '(empty)'}`, {
+            type: 'setFlightPlan',
+            callsign: row.flight.callsign,
+            field,
+            value,
+          })
+        }
       />
       <HelpDialog open={help} onClose={() => setHelp(false)} />
       <PluginDialog open={pluginHelp} onClose={() => setPluginHelp(false)} />

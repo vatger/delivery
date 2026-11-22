@@ -14,6 +14,12 @@ export const SESSION_MS = 12 * 3600_000;
 const SECRET = process.env.SESSION_SECRET ?? randomBytes(32).toString('hex');
 if (!process.env.SESSION_SECRET) new Logger('Session').warn('SESSION_SECRET not set: logins end with every backend restart');
 
+/** Local use only: everyone without a session is this CID, as admin – no VATSIM login. Never on a public server. */
+const LOCAL_CID = process.env.LOCAL_CID?.trim() || undefined;
+if (LOCAL_CID && !/^\d+$/.test(LOCAL_CID)) throw new Error('LOCAL_CID must be a numeric VATSIM CID');
+if (LOCAL_CID)
+  new Logger('Session').warn(`LOCAL_CID=${LOCAL_CID}: every visitor is logged in as ${LOCAL_CID} with admin rights – local use only`);
+
 const sign = (data: string, secret: string) => createHmac('sha256', secret).update(data).digest('base64url');
 
 /** Cookie value "payload.signature"; the payload is readable but cannot be changed without the secret. */
@@ -42,14 +48,17 @@ export function cookies(req: IncomingMessage): Record<string, string> {
 }
 
 export function sessionOf(req: IncomingMessage): SessionUser | undefined {
-  return verifySession(cookies(req)[SESSION_COOKIE]);
+  return verifySession(cookies(req)[SESSION_COOKIE]) ?? (LOCAL_CID ? { cid: LOCAL_CID, name: `Local ${LOCAL_CID}` } : undefined);
 }
 
 export function isAdmin(cid: string): boolean {
-  return (process.env.ADMIN_CIDS ?? '')
-    .split(',')
-    .map((c) => c.trim())
-    .includes(cid);
+  return (
+    cid === LOCAL_CID ||
+    (process.env.ADMIN_CIDS ?? '')
+      .split(',')
+      .map((c) => c.trim())
+      .includes(cid)
+  );
 }
 
 export function requireUser(req: IncomingMessage): SessionUser {

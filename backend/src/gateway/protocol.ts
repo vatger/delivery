@@ -209,16 +209,19 @@ export const GROUND_STATES = ['NSTS', 'ONFREQ', 'DE-ICE', 'ST-UP', 'PUSH', 'TAXI
 /** vSID's request menu entries without "RWY Startup", which vSID drops without a runway in the route. */
 export const VSID_REQUESTS = ['Clearance', 'Startup', 'Pushback', 'Taxi', 'Departure', 'No Req'] as const;
 
+/** cleared altitude / initial climb in feet, the range the UI accepts (1000 ft – FL600) */
+const altitude = z.number().int().min(1000).max(60000);
+
 export const uiMessageSchema = z.discriminatedUnion('type', [
   z.object({
     type: z.literal('assign'),
     callsign: z.string(),
     sid: z.string(),
     rwy: z.string(),
-    initial: z.number().int().positive().optional(),
+    initial: altitude.optional(),
   }),
   z.object({ type: z.literal('setSquawk'), callsign: z.string(), squawk: z.string().regex(/^[0-7]{4}$/) }),
-  z.object({ type: z.literal('setClearedAlt'), callsign: z.string(), altitude: z.number().int().positive() }),
+  z.object({ type: z.literal('setClearedAlt'), callsign: z.string(), altitude }),
   /** startup: with the clearance, also approve start-up (ground state ST-UP) */
   z.object({ type: z.literal('setCleared'), callsign: z.string(), cleared: z.boolean().default(true), startup: z.boolean().optional() }),
   /** start-up approved (ground state ST-UP) for a flight that already has its clearance */

@@ -56,13 +56,13 @@ export function useAirport(airport?: string) {
   const request = useCallback((req: UiRequest): Promise<CmdResult> => {
     const socket = ws.current;
     if (!socket || socket.readyState !== WebSocket.OPEN) {
-      return Promise.resolve({ type: 'cmdResult', ok: false, error: 'keine Verbindung zum Backend' });
+      return Promise.resolve({ type: 'cmdResult', ok: false, error: 'no connection to the backend' });
     }
     const id = crypto.randomUUID();
     return new Promise((resolve) => {
       const timer = setTimeout(() => {
         pending.current.delete(id);
-        resolve({ type: 'cmdResult', id, ok: false, error: 'keine Antwort' });
+        resolve({ type: 'cmdResult', id, ok: false, error: 'no answer from the backend' });
       }, TIMEOUT_MS);
       pending.current.set(id, (r) => {
         clearTimeout(timer);

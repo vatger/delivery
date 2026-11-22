@@ -13,9 +13,9 @@ export const dclConfigSchema = z
     texts: z.array(
       z
         .object({
-          name: z.string().trim().min(1),
+          name: z.string().trim().min(1, 'name is missing'),
           airports: z.array(z.string().regex(/^[A-Z]{4}$/, 'ICAO must be four capital letters')),
-          text: z.string().trim().min(1),
+          text: z.string().trim().min(1, 'text is missing'),
         })
         .strict(),
     ),
@@ -28,7 +28,10 @@ export type DclConfig = z.infer<typeof dclConfigSchema>;
 /** Validation errors, empty when the config is fine. */
 export function validateDcl(config: unknown): string[] {
   const r = dclConfigSchema.safeParse(config);
-  if (!r.success) return r.error.issues.map((i) => `${i.path.join('.')}: ${i.message}`);
+  // "texts.0.name" reads as "text 1, name" in the editor
+  const where = (p: (string | number)[]) =>
+    p[0] === 'texts' && typeof p[1] === 'number' ? [`text ${p[1] + 1}`, ...p.slice(2)].join(', ') : p.join('.');
+  if (!r.success) return r.error.issues.map((i) => `${where(i.path)}: ${i.message}`);
   const errors: string[] = [];
   for (const name of Object.keys(r.data.constants))
     if (name in DCL_FIELDS) errors.push(`constant <${name}> is already a flight placeholder`);

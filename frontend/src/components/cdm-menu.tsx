@@ -22,7 +22,7 @@ const GROUPS: { heading: string; items: Item[] }[] = [
       { action: 'toggleAsrt', label: 'ASRT on / off (Ready start-up)' },
       { action: 'asrtRea', label: 'ASRT + REA on / off', key: 'E' },
       { action: 'setRea', label: 'Set REA', key: 'N' },
-      { action: 'removeRea', label: 'Remove REA', key: '⇧N' },
+      { action: 'removeRea', label: 'Remove REA', key: 'Shift+N' },
     ],
   },
   {

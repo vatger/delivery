@@ -132,8 +132,8 @@ const STARTUP_TSAT_WINDOW_MIN = 5;
 export function startupDefault(cdm: CdmTimes | undefined, now: Date): { approved: boolean; reason: string } {
   if (!cdm?.tsat) return { approved: true, reason: 'no TSAT' };
   const inMin = minutesUntil(cdm.tsat, now);
-  if (inMin <= STARTUP_TSAT_WINDOW_MIN) return { approved: true, reason: `TSAT ${cdm.tsat}` };
-  return { approved: false, reason: `TSAT ${cdm.tsat} in ${inMin} min` };
+  if (inMin <= STARTUP_TSAT_WINDOW_MIN) return { approved: true, reason: `TSAT ${cdm.tsat}Z` };
+  return { approved: false, reason: `TSAT ${cdm.tsat}Z in ${inMin} min` };
 }
 
 /** Ground states from which start-up still makes sense; later ones (PUSH, TAXI, ...) are never set back. */

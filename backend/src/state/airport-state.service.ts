@@ -420,7 +420,8 @@ export class AirportStateService {
     if (answer.startsWith('STANDBY')) e.sentAt = Date.now(); // the readback timeout starts again
     if (answer.startsWith('UNABLE')) {
       e.status = 'VOICE';
-      this.uplink(icao, callsign, fsmMessage(icao, callsign, FSM.voice, e.request.telex, new Date()), e.request.telex, 'NE');
+      // the request was accepted and a clearance sent, so not "RCD REJECTED": the clearance is cancelled
+      this.uplink(icao, callsign, fsmMessage(icao, callsign, FSM.cancelled, e.request.telex, new Date()), e.request.telex, 'NE');
     }
     if (!/^(WILCO|CDA)\b/.test(answer)) return;
     e.status = 'DONE';
@@ -739,14 +740,20 @@ export class AirportStateService {
     if (!flight) return { ok: false, error: `unknown callsign ${msg.callsign}` };
 
     switch (msg.type) {
-      case 'assign':
+      case 'assign': {
+        // only what the SID picker offers: a SID of the airport config on one of its runways
+        const known = this.rules.allSids(icao).some((s) => s.sid === msg.sid && s.rwys.includes(msg.rwy));
+        if (!known) return { ok: false, error: `${msg.sid}/${msg.rwy} is not a SID of ${icao}` };
         return this.assignSid(icao, flight, msg.sid, msg.rwy, msg.initial);
+      }
       case 'setSquawk':
         return this.send(icao, 'setSquawk', msg.callsign, msg.squawk);
       case 'setClearedAlt':
         return this.send(icao, 'setClearedAlt', msg.callsign, String(msg.altitude));
       case 'setCleared': {
         const r = await this.send(icao, 'setCleared', msg.callsign, msg.cleared ? '1' : '0');
+        // a revoked clearance takes back a start-up that was given with it (not yet pushing)
+        if (r.ok && !msg.cleared && flight.groundState === 'ST-UP') return this.send(icao, 'setGroundState', msg.callsign, 'NSTS');
         if (!r.ok || !msg.cleared || !msg.startup || !canStartUp(flight.groundState)) return r;
         return this.send(icao, 'setGroundState', msg.callsign, 'ST-UP');
       }

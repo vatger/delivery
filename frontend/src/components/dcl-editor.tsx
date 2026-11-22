@@ -109,7 +109,8 @@ export function DclEditor({ onSaved }: { onSaved(): void }) {
     }
   };
 
-  const constantNames = form.constants.map((c) => c.name.trim()).filter(Boolean);
+  // a constant named like a flight field is an error (shown by the check), not a second button
+  const constantNames = [...new Set(form.constants.map((c) => c.name.trim()).filter((n) => n && !(n in fields)))];
 
   return (
     <div className="flex min-h-0 flex-1 flex-col gap-4 overflow-auto">

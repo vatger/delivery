@@ -97,8 +97,9 @@ export function sortRows(rows: Row[], now: Date, sort?: Sort): Row[] {
   if (!sort) return base;
   const value = (r: Row): number | string | undefined => {
     const f = r.flight;
-    if (sort.key === 'rwy') return r.plan?.rwy ?? r.current?.rwy;
-    if (sort.key === 'sid') return r.plan?.sid ?? r.current?.sid;
+    // what the RWY/SID columns show: the plan; a flight without one sorts last
+    if (sort.key === 'rwy') return r.plan?.rwy;
+    if (sort.key === 'sid') return r.plan?.sid;
     return minutesUntil(sort.key === 'tobt' ? (f.cdm?.tobt ?? f.eobt) : f.cdm?.[sort.key], now);
   };
   return base

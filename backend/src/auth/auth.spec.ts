@@ -23,6 +23,36 @@ describe('session cookie', () => {
   });
 });
 
+describe('LOCAL_CID', () => {
+  // session.ts reads LOCAL_CID when it loads, so each case loads a fresh copy
+  const load = (cid?: string): typeof import('./session') => {
+    const before = process.env.LOCAL_CID;
+    process.env.LOCAL_CID = cid ?? '';
+    try {
+      let mod!: typeof import('./session');
+      jest.isolateModules(() => {
+        mod = require('./session');
+      });
+      return mod;
+    } finally {
+      process.env.LOCAL_CID = before;
+    }
+  };
+  const noCookie = { headers: {} } as import('node:http').IncomingMessage;
+
+  it('logs everyone without a session in as that CID, as admin', () => {
+    const s = load('1234567');
+    expect(s.sessionOf(noCookie)).toEqual({ cid: '1234567', name: 'Local 1234567' });
+    expect(s.isAdmin('1234567')).toBe(true);
+    expect(s.isAdmin('7654321')).toBe(false);
+  });
+
+  it('changes nothing when not set, and refuses a CID that is not a number', () => {
+    expect(load().sessionOf(noCookie)).toBeUndefined();
+    expect(() => load('me')).toThrow('LOCAL_CID must be a numeric VATSIM CID');
+  });
+});
+
 describe('plugin tokens', () => {
   it('maps a token to its CID, survives a restart, and a new token revokes the old', () => {
     const file = join(mkdtempSync(join(tmpdir(), 'delivery-tok-')), 'tokens.json');

@@ -35,31 +35,37 @@ export function FlightPlanDialog({
 }: {
   row?: Row;
   onClose(): void;
-  onSave(row: Row, changes: [FlightPlanField, string][]): Promise<boolean>;
+  /** writes one field; false when it failed (the reason is in the footer) */
+  onSave(row: Row, field: FlightPlanField, value: string): Promise<boolean>;
 }) {
   const [values, setValues] = useState<Record<string, string>>({});
+  /** what ES had when the dialog opened, or what was saved since: only fields that differ from it are sent */
+  const [base, setBase] = useState<Record<string, string>>({});
   const [busy, setBusy] = useState(false);
   const f = row?.flight;
+  // line breaks typed into route/remarks become spaces: ES fields are one line
+  const norm = (v: string | undefined) => (v ?? '').replace(/\s+/g, ' ').trim().toUpperCase();
   // fresh values each time the dialog opens for a flight
   // biome-ignore lint/correctness/useExhaustiveDependencies: only on open / another flight, not on every snapshot
   useEffect(() => {
-    if (f) setValues(Object.fromEntries(FIELDS.map((x) => [x.field, x.get(f)])));
+    if (!f) return;
+    const loaded = Object.fromEntries(FIELDS.map((x) => [x.field, x.get(f)]));
+    setValues(loaded);
+    setBase(loaded);
   }, [f?.callsign]);
 
   if (!row || !f) return <Dialog open={false} />;
-  const changes = FIELDS.map((x) => [x.field, (values[x.field] ?? '').trim().toUpperCase()] as [FlightPlanField, string]).filter(
-    ([field, v]) =>
-      v !==
-      FIELDS.find((x) => x.field === field)!
-        .get(f)
-        .trim()
-        .toUpperCase(),
+  const changes = FIELDS.map((x) => [x.field, norm(values[x.field])] as [FlightPlanField, string]).filter(
+    ([field, v]) => v !== norm(base[field]),
   );
   const save = async () => {
     setBusy(true);
-    const ok = await onSave(row, changes);
+    for (const [field, value] of changes) {
+      if (!(await onSave(row, field, value))) return setBusy(false);
+      setBase((b) => ({ ...b, [field]: value })); // saved: not sent again on the next try
+    }
     setBusy(false);
-    if (ok) onClose();
+    onClose();
   };
 
   return (
