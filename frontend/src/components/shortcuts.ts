@@ -28,6 +28,7 @@ export const SHORTCUTS: { keys: string[]; label: string; footer?: string }[] = [
   { keys: ['N'], label: 'CDM: set REA (Shift+N: remove REA)' },
   { keys: ['X'], label: 'Show / hide flights with start-up given', footer: 'Start-up given' },
   { keys: ['F', '/'], label: 'Find callsign', footer: 'Find' },
+  { keys: ['Shift+F'], label: 'ES flight plan: view and edit every field' },
   { keys: ['Home', 'End'], label: 'First / last flight' },
   { keys: ['L'], label: 'LVP on / off' },
   { keys: ['?'], label: 'This help', footer: 'Help' },

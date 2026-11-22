@@ -46,6 +46,12 @@ const f = (callsign, dest, type, wtc, engines, engineType, route, sid, rwy, lat,
   cleared: false,
   groundState: '',
   position: { lat, lon },
+  // flight plan dialog fields, like plugin 0.24
+  alternate: '',
+  remarks: 'PBN/A1B1C1D1 /V/',
+  tas: 450,
+  enroute: '0130',
+  endurance: '0300',
   ...extra,
 });
 
@@ -136,10 +142,12 @@ function pilotAnswer(ws, cmd) {
   const cld = cmd.value.includes('CLD ');
   if (!cld) return;
   const cpdlc = /^\/data2\/(\d+)\//.exec(cmd.value);
-  const answer = cpdlc
-    ? hoppie(cmd.callsign, 'cpdlc', `/data2/90/${cpdlc[1]}/N/${cmd.callsign === 'UAL961' ? 'UNABLE' : 'WILCO'}`)
-    : hoppie(cmd.callsign, 'telex', `CDA${cmd.value.slice(3).split('\r\n')[0]}`);
-  setTimeout(() => ws.readyState === WebSocket.OPEN && ws.send(answer), 3000);
+  const send = (packet, ms) => setTimeout(() => ws.readyState === WebSocket.OPEN && ws.send(packet), ms);
+  if (!cpdlc) return send(hoppie(cmd.callsign, 'telex', `CDA${cmd.value.slice(3).split('\r\n')[0]}`), 3000);
+  // UAL961 refuses, DLH4HK first asks to stand by, everyone else says WILCO
+  const reply = (word) => hoppie(cmd.callsign, 'cpdlc', `/data2/90/${cpdlc[1]}/N/${word}`);
+  if (cmd.callsign === 'DLH4HK') send(reply('STANDBY'), 3000);
+  send(reply(cmd.callsign === 'UAL961' ? 'UNABLE' : 'WILCO'), cmd.callsign === 'DLH4HK' ? 15000 : 3000);
 }
 
 let code = 0o2501;
@@ -186,6 +194,13 @@ function execute(cmd) {
       return; // pretends to be CCAMS
     case 'cdm':
       return; // the CDM plugin gives no feedback either
+    case 'setFlightPlan': {
+      const at = cmd.value.indexOf(':');
+      const field = cmd.value.slice(0, at);
+      const value = cmd.value.slice(at + 1);
+      fp[field] = field === 'rfl' || field === 'tas' ? Number(value) : value;
+      return;
+    }
     default:
       return `unknown action ${cmd.action}`;
   }

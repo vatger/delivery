@@ -440,6 +440,20 @@ describe('AirportStateService', () => {
     expect(plugin.sent).toHaveLength(1);
   });
 
+  it('writes one flight plan field at a time, checked against its format', async () => {
+    const plugin = connect();
+    const set = (field: 'alternate' | 'rfl' | 'eobt', value: string) =>
+      state.handleUiMessage('EDDF', { type: 'setFlightPlan', callsign: 'DLH8EE', field, value });
+    expect(await set('rfl', 'FL350')).toEqual({ ok: false, error: 'rfl: feet, e.g. 35000' });
+    expect(await set('eobt', '2460')).toEqual({ ok: false, error: 'eobt: HHMM' });
+    expect(await set('alternate', 'EDDN')).toEqual({ ok: true });
+    expect(await set('alternate', '')).toEqual({ ok: true });
+    expect(plugin.sent.map((c) => [c.action, c.value])).toEqual([
+      ['setFlightPlan', 'alternate:EDDN'],
+      ['setFlightPlan', 'alternate:'],
+    ]);
+  });
+
   it('sets any ground state and the scratchpad (TopSky RMK) by hand; RMK only in ASCII', async () => {
     const plugin = connect();
     await state.handleUiMessage('EDDF', { type: 'setGroundState', callsign: 'DLH8EE', state: 'NSTS' });

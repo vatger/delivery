@@ -44,6 +44,12 @@ export interface FlightView {
   transponder?: string;
   /** ES communication type: V voice, R receive voice only, T text only, ? unknown */
   commType?: string;
+  /** further flight plan fields for the flight plan dialog (plugin 0.24); enroute/endurance "HHMM" */
+  alternate?: string;
+  remarks?: string;
+  tas?: number;
+  enroute?: string;
+  endurance?: string;
   /** open vSID request: queue label ("C2"), type and unix seconds it was made */
   request?: { label: string; type: string; since: number };
   /** default for "start-up approved" with the clearance; missing once past start-up */
@@ -181,6 +187,20 @@ export type VsidRequest = (typeof VSID_REQUESTS)[number];
 
 export type GroundStateCode = 'NSTS' | 'ONFREQ' | 'DE-ICE' | 'ST-UP' | 'PUSH' | 'TAXI' | 'LINEUP' | 'DEPA';
 
+export type FlightPlanField =
+  | 'planType'
+  | 'acftInfo'
+  | 'tas'
+  | 'origin'
+  | 'dest'
+  | 'alternate'
+  | 'rfl'
+  | 'eobt'
+  | 'route'
+  | 'remarks'
+  | 'enroute'
+  | 'endurance';
+
 export type UiRequest =
   | { type: 'assign'; callsign: string; sid: string; rwy: string; initial?: number }
   | { type: 'setSquawk'; callsign: string; squawk: string }
@@ -192,6 +212,8 @@ export type UiRequest =
   | { type: 'vsidRequest'; callsign: string; request: VsidRequest }
   | { type: 'sendDcl'; callsign: string; sid: string; rwy: string; startup: boolean; remarks?: string }
   | { type: 'rejectDcl'; callsign: string }
+  /** one flight plan field (plugin 0.24); the backend checks the format */
+  | { type: 'setFlightPlan'; callsign: string; field: FlightPlanField; value: string }
   | { type: 'startup'; callsign: string }
   /** runs the CDM plugin's own function; set* take a time HHMM, setTobt with '' removes the TOBT */
   | { type: 'cdm'; callsign: string; action: CdmAction; time?: string }

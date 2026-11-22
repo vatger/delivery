@@ -3,6 +3,7 @@ import { flushSync } from 'react-dom';
 import { CdmMenu } from '@/components/cdm-menu';
 import { ClearanceDialog } from '@/components/clearance-dialog';
 import { DetailPanel } from '@/components/detail-panel';
+import { FlightPlanDialog } from '@/components/flight-plan-dialog';
 import { COLUMNS, type Column, type Editing, FlightTable, type RowState } from '@/components/flight-table';
 import { GroundMenu } from '@/components/ground-menu';
 import { HelpDialog } from '@/components/help-dialog';
@@ -128,8 +129,19 @@ export default function App({ user, onUserChanged }: { user: User; onUserChanged
   const [requestMenu, setRequestMenu] = useState<Row>();
   const [pluginHelp, setPluginHelp] = useState(false);
   const [jump, setJump] = useState(false);
+  const [flightPlan, setFlightPlan] = useState<Row>();
   const dialogOpen =
-    !!rwyPicker || !!sidPicker || !!clearance || help || jump || tokenOpen || !!cdmMenu || !!groundMenu || !!requestMenu || pluginHelp;
+    !!rwyPicker ||
+    !!sidPicker ||
+    !!clearance ||
+    help ||
+    jump ||
+    tokenOpen ||
+    !!cdmMenu ||
+    !!groundMenu ||
+    !!requestMenu ||
+    pluginHelp ||
+    !!flightPlan;
 
   // Keep a valid selection: first visible flight when nothing (or a vanished/hidden flight) is selected.
   useEffect(() => {
@@ -444,6 +456,11 @@ export default function App({ user, onUserChanged }: { user: User; onUserChanged
           if (state) settings({ lvp: !state.settings.lvp });
           break;
         case 'f':
+          // Shift+F: the ES flight plan of the selected flight
+          if (e.shiftKey) {
+            if (current) setFlightPlan(current);
+          } else setJump(true);
+          break;
         case '/':
           setJump(true);
           break;
@@ -603,6 +620,17 @@ export default function App({ user, onUserChanged }: { user: User; onUserChanged
           const cs = requestMenu!.flight.callsign;
           setRequestMenu(undefined);
           run(cs, `REQ ${request}`, { type: 'vsidRequest', callsign: cs, request });
+        }}
+      />
+      <FlightPlanDialog
+        row={flightPlan}
+        onClose={() => setFlightPlan(undefined)}
+        onSave={async (row, changes) => {
+          const cs = row.flight.callsign;
+          for (const [field, value] of changes)
+            if (!(await run(cs, `flight plan ${field} ${value || '(empty)'}`, { type: 'setFlightPlan', callsign: cs, field, value })))
+              return false;
+          return true;
         }}
       />
       <HelpDialog open={help} onClose={() => setHelp(false)} />

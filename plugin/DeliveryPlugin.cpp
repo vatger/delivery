@@ -1,7 +1,7 @@
 // Delivery plugin: reports departures of its airport (see DetectAirport) to the backend over WebSocket and executes its commands in ES.
 // Protocol: one JSON object per text frame, see backend/src/gateway/protocol.ts.
 //   plugin -> server: hello, sids (sector file SIDs, once per connection), vsid, stands, dcl, snapshot (every 5 s and after commands), result
-//   server -> plugin: {"type":"cmd","id":..,"action":"setRoute|setSquawk|setClearedAlt|setCleared|assignSquawk|setGroundState|setScratchpad|hoppieSend|cdm|dclAllowed","callsign":..,"value":..}
+//   server -> plugin: {"type":"cmd","id":..,"action":"setRoute|setSquawk|setClearedAlt|setCleared|assignSquawk|setGroundState|setScratchpad|hoppieSend|cdm|dclAllowed|setFlightPlan","callsign":..,"value":..}
 //   plugin -> server: hoppie (raw answer of a Hoppie poll); the DCL logic itself lives in the backend.
 #include <windows.h>
 #include <winhttp.h>
@@ -24,7 +24,7 @@ using namespace EuroScopePlugIn;
 
 // Backend URL, changed with ".delivery server <url>" (saved in the ES settings).
 static const char* DEFAULT_SERVER = "ws://localhost:8080";
-static const char* VERSION = "0.23";
+static const char* VERSION = "0.24";
 // Departures beyond this are no longer sent to the backend (see GoneReason).
 static const int MAX_GROUND_SPEED_KT = 50;
 static const double MAX_DISTANCE_NM = 5.0;
@@ -583,6 +583,7 @@ class CDeliveryPlugin : public CPlugIn {
         }
         // TopSky shows the scratchpad as OP-TEXT2 (tag item List_OP2), the "RMK" of the departure list
         else if (action == "setScratchpad") { if (!fp.GetControllerAssignedData().SetScratchPadString(value.c_str())) error = "SetScratchPadString failed"; }
+        else if (action == "setFlightPlan") error = SetFlightPlanField(fp, value); // "<field>:<value>", checked by the backend
         else if (action == "assignSquawk") {
             // value "vfr" asks CCAMS for a VFR code; TopSky has none, VFR then gets 7000 directly.
             bool vfr = value == "vfr";
@@ -640,6 +641,42 @@ class CDeliveryPlugin : public CPlugIn {
         return "{\"dep\":[" + dep + "],\"arr\":[" + arr + "]}";
     }
 
+    // One field of the flight plan dialog ("rfl:35000", "eobt:0945", ...) into ES; "" when done, else the error.
+    static std::string SetFlightPlanField(CFlightPlan& fp, const std::string& fieldValue) {
+        size_t c = fieldValue.find(':');
+        if (c == std::string::npos) return "no field";
+        std::string f = fieldValue.substr(0, c), v = fieldValue.substr(c + 1);
+        const char* s = v.c_str();
+        CFlightPlanData d = fp.GetFlightPlanData();
+        bool ok;
+        if (f == "planType") ok = d.SetPlanType(s);
+        else if (f == "acftInfo") ok = d.SetAircraftInfo(s);
+        else if (f == "tas") ok = d.SetTrueAirspeed(atoi(s));
+        else if (f == "origin") ok = d.SetOrigin(s);
+        else if (f == "dest") ok = d.SetDestination(s);
+        else if (f == "alternate") ok = d.SetAlternate(s);
+        else if (f == "rfl") ok = d.SetFinalAltitude(atoi(s));
+        else if (f == "eobt") ok = d.SetEstimatedDepartureTime(s);
+        else if (f == "route") ok = d.SetRoute(s);
+        else if (f == "remarks") ok = d.SetRemarks(s);
+        else if ((f == "enroute" || f == "endurance") && v.size() == 4) {
+            std::string h = v.substr(0, 2), m = v.substr(2);
+            ok = f == "enroute" ? d.SetEnrouteHours(h.c_str()) && d.SetEnrouteMinutes(m.c_str())
+                                : d.SetFuelHours(h.c_str()) && d.SetFuelMinutes(m.c_str());
+        }
+        else return "unknown field " + f;
+        if (!ok) return "setting " + f + " failed";
+        return d.AmendFlightPlan() ? "" : "AmendFlightPlan failed";
+    }
+
+    // ES keeps hours and minutes apart, unpadded ("1", "5"); "" when neither is filed
+    static std::string Hhmm(const char* h, const char* m) {
+        if (!*h && !*m) return "";
+        char out[8];
+        snprintf(out, sizeof out, "%02d%02d", atoi(h) % 100, atoi(m) % 60);
+        return out;
+    }
+
     std::string FlightJson(CFlightPlan& fp) {
         CFlightPlanData d = fp.GetFlightPlanData();
         CFlightPlanControllerAssignedData a = fp.GetControllerAssignedData();
@@ -655,7 +692,12 @@ class CDeliveryPlugin : public CPlugIn {
             // the CDM plugin (rpuig2001) keeps ASRT/TSAC/TOBT/TSAT/TTOT/... slash-separated in annotation 0
             + ",\"cdm\":" + JStr(a.GetFlightStripAnnotation(0)) + ",\"scratchpad\":" + JStr(a.GetScratchPadString())
             // controller-set type (0 = unassigned) wins over the filed one (?/V/R/T), as in the ES tag item
-            + ",\"commType\":" + JStr(std::string(1, a.GetCommunicationType() ? a.GetCommunicationType() : d.GetCommunicationType()));
+            + ",\"commType\":" + JStr(std::string(1, a.GetCommunicationType() ? a.GetCommunicationType() : d.GetCommunicationType()))
+            // for the flight plan dialog
+            + ",\"alternate\":" + JStr(d.GetAlternate()) + ",\"remarks\":" + JStr(d.GetRemarks())
+            + ",\"tas\":" + std::to_string(d.GetTrueAirspeed())
+            + ",\"enroute\":" + JStr(Hhmm(d.GetEnrouteHours(), d.GetEnrouteMinutes()))
+            + ",\"endurance\":" + JStr(Hhmm(d.GetFuelHours(), d.GetFuelMinutes()));
         CRadarTarget rt = fp.GetCorrelatedRadarTarget();
         CRadarTargetPositionData pos = rt.IsValid() ? rt.GetPosition() : fp.GetFPTrackPosition();
         // code the pilot squawks; only a radar target knows it

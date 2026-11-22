@@ -6,7 +6,15 @@ import { airportFromVsidFiles, decodePluginFile, mtowTable, rnavTypes } from '..
 import { apronFor, parseStands, Stand, standAt } from '../config/apron';
 import { ApronConfigService } from '../config/apron-config.service';
 import { DclConfigService } from '../config/dcl-config.service';
-import { PLUGIN_VERSION, PluginAction, PluginCommand, PluginFlight, PluginMessage, UiMessage } from '../gateway/protocol';
+import {
+  FLIGHT_PLAN_FIELDS,
+  PLUGIN_VERSION,
+  PluginAction,
+  PluginCommand,
+  PluginFlight,
+  PluginMessage,
+  UiMessage,
+} from '../gateway/protocol';
 import { RulesService } from '../rules/rules.service';
 import { Suggestion } from '../rules/types';
 import { CdmServerService } from './cdm-server.service';
@@ -449,7 +457,15 @@ export class AirportStateService {
     const e = s.dcl.get(f.callsign);
     if (!e) return undefined;
     const { atis, stand, remarks } = e.request;
-    const view: DclView = { status: e.status, atis, stand, remarks, receivedAt: new Date(e.receivedAt).toISOString(), text: e.text, answer: e.answer };
+    const view: DclView = {
+      status: e.status,
+      atis,
+      stand,
+      remarks,
+      receivedAt: new Date(e.receivedAt).toISOString(),
+      text: e.text,
+      answer: e.answer,
+    };
     const { template, constants } = this.dclSource(icao);
     if (e.status === 'RCD' && template && f.sid && f.rwy && !needsSquawk(f.squawk) && s.frequency) {
       const data = {
@@ -742,6 +758,11 @@ export class AirportStateService {
         return this.send(icao, 'setGroundState', msg.callsign, msg.state);
       case 'setScratchpad':
         return this.send(icao, 'setScratchpad', msg.callsign, msg.text);
+      case 'setFlightPlan': {
+        const { re, hint } = FLIGHT_PLAN_FIELDS[msg.field];
+        if (!re.test(msg.value)) return { ok: false, error: `${msg.field}: ${hint}` };
+        return this.send(icao, 'setFlightPlan', msg.callsign, `${msg.field}:${msg.value}`);
+      }
       case 'vsidRequest': {
         // vSID's own sync: broadcast ".vsid_req_<type>/<unix s>" through the scratchpad, then put the old text back;
         // the same type again keeps its time, like vSID

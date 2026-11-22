@@ -49,10 +49,33 @@ export const pluginFlightSchema = z.object({
   vsidReq: z.object({ type: z.string(), since: z.number() }).optional(),
   /** ES communication type: V voice, R receive voice only, T text only, ? unknown; plugin 0.22 */
   commType: z.string().optional(),
+  /** further flight plan fields for the flight plan dialog (plugin 0.24); enroute/endurance as "HHMM" */
+  alternate: z.string().optional(),
+  remarks: z.string().optional(),
+  tas: z.number().optional(),
+  enroute: z.string().optional(),
+  endurance: z.string().optional(),
 });
 
+/** Flight plan fields the flight plan dialog may write (CFlightPlanData setters), with the format each needs. */
+export const FLIGHT_PLAN_FIELDS = {
+  planType: { re: /^[IVYZ]$/, hint: 'I, V, Y or Z' },
+  acftInfo: { re: /^[\x21-\x7E]{1,60}$/, hint: 'e.g. A320/M-SDE2E3FGHIJ1RWXY/LB1, no spaces' },
+  tas: { re: /^\d{1,4}$/, hint: 'knots' },
+  origin: { re: /^[A-Z0-9]{4}$/, hint: 'ICAO' },
+  dest: { re: /^[A-Z0-9]{4}$/, hint: 'ICAO' },
+  alternate: { re: /^([A-Z0-9]{4})?$/, hint: 'ICAO or empty' },
+  rfl: { re: /^\d{1,5}$/, hint: 'feet, e.g. 35000' },
+  eobt: { re: /^([01]\d|2[0-3])[0-5]\d$/, hint: 'HHMM' },
+  route: { re: /^[\x20-\x7E]{0,1000}$/, hint: 'letters, digits and punctuation' },
+  remarks: { re: /^[\x20-\x7E]{0,1000}$/, hint: 'letters, digits and punctuation' },
+  enroute: { re: /^\d\d[0-5]\d$/, hint: 'HHMM' },
+  endurance: { re: /^\d\d[0-5]\d$/, hint: 'HHMM' },
+} as const;
+export type FlightPlanField = keyof typeof FLIGHT_PLAN_FIELDS;
+
 /** The plugin version this backend speaks to; keep equal to VERSION in plugin/DeliveryPlugin.cpp (checked by a test). */
-export const PLUGIN_VERSION = '0.23';
+export const PLUGIN_VERSION = '0.24';
 
 export const pluginMessageSchema = z.discriminatedUnion('type', [
   z.object({
@@ -134,7 +157,8 @@ export type PluginAction =
   | 'setScratchpad'
   | 'hoppieSend'
   | 'cdm'
-  | 'dclAllowed';
+  | 'dclAllowed'
+  | 'setFlightPlan';
 
 /** Kept flat with a string value so the plugin can parse it without a JSON library. */
 export interface PluginCommand {
@@ -225,6 +249,13 @@ export const uiMessageSchema = z.discriminatedUnion('type', [
   }),
   /** DCL request answered with "revert to voice" */
   z.object({ type: z.literal('rejectDcl'), callsign: z.string() }),
+  /** one flight plan field from the flight plan dialog (plugin 0.24), format per FLIGHT_PLAN_FIELDS */
+  z.object({
+    type: z.literal('setFlightPlan'),
+    callsign: z.string(),
+    field: z.enum(Object.keys(FLIGHT_PLAN_FIELDS) as [FlightPlanField, ...FlightPlanField[]]),
+    value: z.string().max(1000),
+  }),
   /**
    * CDM plugin functions (plugin CDM_FUNCTIONS). The set* actions take a time HHMM; setTobt with an empty time
    * removes the TOBT. readyTobt = "TOBT now". The actions after setTobt need plugin 0.15.
