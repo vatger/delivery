@@ -17,7 +17,10 @@ import { cookies, isAdmin, requireUser, SESSION_COOKIE, SESSION_MS, SessionUser,
 import { TokenStore } from './token-store';
 
 const STATE_COOKIE = 'delivery_oauth';
-const AUTH_URL = (process.env.VATSIM_AUTH_URL ?? 'https://auth.vatsim.net').replace(/\/$/, '');
+// VATGER OAuth, see https://vatsim-germany.org/.well-known/openid-configuration
+const AUTHORIZE_URI = process.env.AUTHORIZE_URI ?? 'https://vatsim-germany.org/oauth/authorize';
+const TOKEN_URI = process.env.TOKEN_URI ?? 'http://hp.vatsim-germany.org/oauth/token';
+const USER_URI = process.env.USER_URI ?? 'http://hp.vatsim-germany.org/oauth/userinfo';
 /** Where the browser lands after login; "/" works when backend and UI share the origin (or the Vite proxy). */
 const APP_URL = process.env.APP_URL ?? '/';
 /** Test-only: /auth/dev?cid=… logs in without VATSIM and plugin token "dev-<cid>" is accepted. Never on a public server. */
@@ -25,7 +28,7 @@ export const DEV_LOGIN = process.env.DEV_LOGIN === '1';
 
 const cookieOpts = { httpOnly: true, sameSite: 'lax' as const, path: '/', secure: APP_URL.startsWith('https:') };
 
-/** Browser login via VATSIM Connect (OAuth2 code flow) and the controller's plugin token. */
+/** Browser login via VATGER OAuth2 (code flow) and the controller's plugin token. */
 @Controller('auth')
 export class AuthController {
   private readonly log = new Logger(AuthController.name);
@@ -40,49 +43,48 @@ export class AuthController {
 
   @Get('login')
   login(@Res() res: Response) {
-    const { VATSIM_CLIENT_ID: clientId, VATSIM_REDIRECT_URI: redirect } = process.env;
-    if (!clientId || !redirect)
-      throw new ServiceUnavailableException('VATSIM login not configured (VATSIM_CLIENT_ID, VATSIM_REDIRECT_URI)');
+    const { CLIENT_ID: clientId, REDIRECT_URI: redirect } = process.env;
+    if (!clientId || !redirect) throw new ServiceUnavailableException('VATGER login not configured (CLIENT_ID, REDIRECT_URI)');
     const state = randomBytes(16).toString('hex');
     res.cookie(STATE_COOKIE, state, { ...cookieOpts, maxAge: 10 * 60_000 });
     const q = new URLSearchParams({
       client_id: clientId,
       redirect_uri: redirect,
       response_type: 'code',
-      scope: 'full_name vatsim_details',
+      scope: 'name rating',
       state,
     });
-    res.redirect(`${AUTH_URL}/oauth/authorize?${q}`);
+    res.redirect(`${AUTHORIZE_URI}?${q}`);
   }
 
   @Get('callback')
   async callback(@Query('code') code: string, @Query('state') state: string, @Req() req: Request, @Res() res: Response) {
     if (!code || !state || cookies(req)[STATE_COOKIE] !== state) throw new UnauthorizedException('login expired, try again');
     res.clearCookie(STATE_COOKIE, cookieOpts);
-    const tokenRes = await fetch(`${AUTH_URL}/oauth/token`, {
+    const tokenRes = await fetch(TOKEN_URI, {
       method: 'POST',
       headers: { 'Content-Type': 'application/x-www-form-urlencoded', Accept: 'application/json' },
       body: new URLSearchParams({
         grant_type: 'authorization_code',
-        client_id: process.env.VATSIM_CLIENT_ID ?? '',
-        client_secret: process.env.VATSIM_CLIENT_SECRET ?? '',
-        redirect_uri: process.env.VATSIM_REDIRECT_URI ?? '',
+        client_id: process.env.CLIENT_ID ?? '',
+        client_secret: process.env.CLIENT_SECRET ?? '',
+        redirect_uri: process.env.REDIRECT_URI ?? '',
         code,
       }),
     });
     if (!tokenRes.ok) {
-      this.log.warn(`VATSIM token exchange: HTTP ${tokenRes.status} ${await tokenRes.text()}`);
-      throw new UnauthorizedException('VATSIM login failed');
+      this.log.warn(`VATGER token exchange: HTTP ${tokenRes.status} ${await tokenRes.text()}`);
+      throw new UnauthorizedException('VATGER login failed');
     }
     const { access_token } = (await tokenRes.json()) as { access_token: string };
-    const userRes = await fetch(`${AUTH_URL}/api/user`, {
+    const userRes = await fetch(USER_URI, {
       headers: { Authorization: `Bearer ${access_token}`, Accept: 'application/json' },
     });
-    if (!userRes.ok) throw new UnauthorizedException('VATSIM login failed');
-    const { data } = (await userRes.json()) as {
-      data: { cid: string | number; personal?: { name_full?: string }; vatsim?: { rating?: { short?: string } } };
-    };
-    const user = { cid: String(data.cid), name: data.personal?.name_full ?? String(data.cid), rating: data.vatsim?.rating?.short };
+    if (!userRes.ok) throw new UnauthorizedException('VATGER login failed');
+    // id = VATSIM CID (no scope needed), fullname from scope "name", rating_atc_short from scope "rating"
+    const info = (await userRes.json()) as { id?: number | string; fullname?: string; rating_atc_short?: string };
+    if (!/^\d+$/.test(String(info.id ?? ''))) throw new UnauthorizedException('VATGER login failed');
+    const user = { cid: String(info.id), name: info.fullname ?? String(info.id), rating: info.rating_atc_short };
     this.log.log(`login ${user.cid} (${user.name})`);
     this.setSession(res, user);
     res.redirect(APP_URL);

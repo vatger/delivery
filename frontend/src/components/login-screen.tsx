@@ -5,10 +5,10 @@ export function LoginScreen() {
     <div className="flex h-screen flex-col items-center justify-center gap-6">
       <div className="text-center">
         <h1 className="font-mono text-2xl font-semibold tracking-wider">Delivery</h1>
-        <p className="mt-2 text-sm text-muted-foreground">Log in with your VATSIM account to see the flight list.</p>
+        <p className="mt-2 text-sm text-muted-foreground">Log in with your VATGER account to see the flight list.</p>
       </div>
       <Button asChild size="lg">
-        <a href="/auth/login">Login with VATSIM</a>
+        <a href="/auth/login">Login with VATGER</a>
       </Button>
     </div>
   );

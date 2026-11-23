@@ -13,12 +13,11 @@ services:
       SESSION_SECRET: change-me-to-a-long-random-string
       # CIDs that may edit airport configs on /admin, comma separated
       ADMIN_CIDS: ""
-      # VATSIM Connect; sandbox for tests: https://auth-dev.vatsim.net
-      VATSIM_AUTH_URL: https://auth.vatsim.net
-      VATSIM_CLIENT_ID: ""
-      VATSIM_CLIENT_SECRET: ""
-      # must match the redirect URL registered at VATSIM
-      VATSIM_REDIRECT_URI: https://delivery.example.com/auth/callback
+      # VATGER OAuth; AUTHORIZE_URI, TOKEN_URI and USER_URI default to the vatsim-germany.org endpoints
+      CLIENT_ID: ""
+      CLIENT_SECRET: ""
+      # must match the redirect URL registered at VATGER
+      REDIRECT_URI: https://delivery.example.com/auth/callback
       # off for sweatbox/scenario connections, otherwise everything stays read-only
       VATSIM_FEED_CHECK: "on"
     volumes:
