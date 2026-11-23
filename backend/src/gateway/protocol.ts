@@ -227,7 +227,14 @@ export const uiMessageSchema = z.discriminatedUnion('type', [
   /** startup: with the clearance, also approve start-up (ground state ST-UP) */
   z.object({ type: z.literal('setCleared'), callsign: z.string(), cleared: z.boolean().default(true), startup: z.boolean().optional() }),
   /** start-up approved (ground state ST-UP) for a flight that already has its clearance */
-  z.object({ type: z.literal('startup'), callsign: z.string() }),
+  z.object({
+    type: z.literal('startup'),
+    callsign: z.string(),
+    /** for a silent VDGS request: the frequency the pilot gets, one of the CDMconfig.xml start-up frequencies */
+    frequency: z.string().optional(),
+    /** only ST-UP in ES, not through the CDM plugin (override) */
+    manual: z.boolean().optional(),
+  }),
   /** any ground state by hand, as a Ground Radar plugin broadcast code; NSTS clears it */
   z.object({ type: z.literal('setGroundState'), callsign: z.string(), state: z.enum(GROUND_STATES) }),
   /** scratchpad / TopSky RMK; printable ASCII only, ES stores ANSI */

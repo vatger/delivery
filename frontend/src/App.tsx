@@ -12,6 +12,7 @@ import { PluginDialog } from '@/components/plugin-dialog';
 import { RequestMenu } from '@/components/request-menu';
 import { SHORTCUTS } from '@/components/shortcuts';
 import { RwyPicker, SidPicker } from '@/components/sid-picker';
+import { StartupDialog } from '@/components/startup-dialog';
 import { TokenDialog } from '@/components/token-dialog';
 import { TopBar } from '@/components/top-bar';
 import { Kbd } from '@/components/ui/kbd';
@@ -130,10 +131,12 @@ export default function App({ user, onUserChanged }: { user: User; onUserChanged
   const [pluginHelp, setPluginHelp] = useState(false);
   const [jump, setJump] = useState(false);
   const [flightPlan, setFlightPlan] = useState<Row>();
+  const [startupRow, setStartupRow] = useState<Row>();
   const dialogOpen =
     !!rwyPicker ||
     !!sidPicker ||
     !!clearance ||
+    !!startupRow ||
     help ||
     jump ||
     tokenOpen ||
@@ -326,12 +329,26 @@ export default function App({ user, onUserChanged }: { user: User; onUserChanged
     [run],
   );
 
-  /** Start-up for a flight that already has its clearance; the row moves to the bottom group with the next update. */
+  /** Start-up for a flight that already has its clearance: opens the start-up dialog. */
   const startup = useCallback(
     (row: Row) => {
       const cs = row.flight.callsign;
       if (!awaitsStartup(row)) return setMessage({ text: `${cs}: start-up only for cleared flights before start-up`, error: true });
-      run(cs, 'start-up', { type: 'startup', callsign: cs });
+      if (!blocked()) setStartupRow(row);
+    },
+    [blocked],
+  );
+
+  /** From the start-up dialog; the row moves to the bottom group with the next update. */
+  const confirmStartup = useCallback(
+    (row: Row, opts: { frequency?: string; manual?: boolean }) => {
+      const cs = row.flight.callsign;
+      setStartupRow(undefined);
+      run(cs, opts.manual ? 'ST-UP only' : opts.frequency ? `start-up, ${opts.frequency}` : 'start-up', {
+        type: 'startup',
+        callsign: cs,
+        ...opts,
+      });
     },
     [run],
   );
@@ -605,6 +622,12 @@ export default function App({ user, onUserChanged }: { user: User; onUserChanged
           if (sidPicker) assign(sidPicker.row, sid, rwy, initial);
           setSidPicker(undefined);
         }}
+      />
+      <StartupDialog
+        row={startupRow}
+        frequencies={state?.startupFrequencies}
+        onClose={() => setStartupRow(undefined)}
+        onConfirm={confirmStartup}
       />
       <ClearanceDialog
         row={clearance}

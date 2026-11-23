@@ -248,7 +248,7 @@ export function ClearanceDialog({ row, transAlt, atis, onClose, onConfirm, onRej
   );
 }
 
-function Field({ label, value, warn, title }: { label: string; value: string; warn?: boolean; title?: string }) {
+export function Field({ label, value, warn, title }: { label: string; value: string; warn?: boolean; title?: string }) {
   return (
     <div title={title}>
       <dt className="text-xs text-muted-foreground">{label}</dt>

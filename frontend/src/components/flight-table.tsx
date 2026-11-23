@@ -24,7 +24,7 @@ export type Column = (typeof COLUMNS)[number];
 
 // One grid for header and rows so every column lines up.
 const GRID =
-  'grid grid-cols-[4px_7.5rem_5rem_3.5rem_3.5rem_3.5rem_3.5rem_4.5rem_4.5rem_2rem_4rem_3.5rem_9rem_5.5rem_4.5rem_5.5rem_7rem_4.5rem_6rem_minmax(6rem,1fr)_8.5rem] items-center gap-x-3';
+  'grid grid-cols-[4px_7.5rem_5rem_6.5rem_3.5rem_3.5rem_3.5rem_3.5rem_4.5rem_4.5rem_2rem_4rem_3.5rem_9rem_5.5rem_4.5rem_5.5rem_7rem_4.5rem_6rem_minmax(6rem,1fr)_8.5rem] items-center gap-x-3';
 
 export interface RowState {
   pending?: string;
@@ -67,7 +67,7 @@ export function FlightTable(props: Props) {
   const { awaiting, open, cleared, showCleared, onToggleCleared, sorts, onSort } = props;
   const sortButtons = (section: Section) => <SortButtons sort={sorts[section]} onSort={(k) => onSort(section, k)} />;
   return (
-    <div role="grid" aria-label="Departures" className="min-w-[111rem] font-mono text-sm">
+    <div role="grid" aria-label="Departures" className="min-w-[118rem] font-mono text-sm">
       <div
         role="row"
         className={cn(
@@ -79,6 +79,12 @@ export function FlightTable(props: Props) {
         <span role="columnheader">Callsign</span>
         <span role="columnheader" title="vSID request: type + place in queue, minutes waiting">
           REQ
+        </span>
+        <span
+          role="columnheader"
+          title="Pilot's request from the vIFF VDGS: STUP = silent start-up request, CLR = start-up given with that frequency"
+        >
+          VDGS
         </span>
         <span role="columnheader" title="CDM TOBT, else the filed EOBT">
           TOBT
@@ -322,25 +328,8 @@ function FlightRow({
       <span role="img" className={cn('h-7 w-1 rounded-full', color.stripe)} aria-label={STATUS_LABEL[status]} />
 
       <span className={cn('font-semibold tracking-wide', !done && 'text-foreground')}>{f.callsign}</span>
-      {cell(
-        'req',
-        <span className="flex items-center gap-1.5">
-          {f.cdm?.request === 'STUP' && (
-            <Hint
-              className={f.cdm.requestUnconfirmed ? 'bg-red-500/20 text-red-300' : 'bg-amber-500/20 text-amber-300'}
-              title={
-                f.cdm.requestUnconfirmed
-                  ? 'Start-up given here, but the CDM plugin did not pass it on (not your airport in CDM, CDM server off, or request not seen yet): give it again or in ES'
-                  : 'Silent start-up request from the VDGS: give start-up to send the pilot the frequency'
-              }
-            >
-              STUP
-            </Hint>
-          )}
-          {(f.request || f.cdm?.request !== 'STUP') && <RequestCell request={f.request} now={now} />}
-        </span>,
-        { title: 'vSID request (W)' },
-      )}
+      {cell('req', <RequestCell request={f.request} now={now} />, { title: 'vSID request (W)' })}
+      <VdgsCell request={f.cdm?.request} unconfirmed={f.cdm?.requestUnconfirmed} />
       {/* TOBT from CDM; without CDM data the filed EOBT, dimmed */}
       {editingHere?.col === 'tobt' ? (
         <InlineEditor
@@ -697,6 +686,30 @@ function RequestCell({ request, now }: { request?: { label: string; type: string
       <span className={cn(minutes >= 5 ? 'text-red-400' : minutes >= 2 ? 'text-amber-300' : 'text-muted-foreground')}>{minutes}m</span>
     </span>
   );
+}
+
+/** The pilot's request from the vIFF VDGS: STUP waits for start-up (red: given here, CDM did not pass it on), CLR-<freq> was given. */
+function VdgsCell({ request, unconfirmed }: { request?: string; unconfirmed?: boolean }) {
+  if (request === 'STUP')
+    return (
+      <Hint
+        className={unconfirmed ? 'w-fit bg-red-500/20 text-red-300' : 'w-fit bg-amber-500/20 text-amber-300'}
+        title={
+          unconfirmed
+            ? 'Start-up given here, but the CDM plugin did not pass it on (not your airport in CDM, CDM server off, or request not seen yet): give it again, or set ST-UP only (O in the start-up dialog)'
+            : 'Silent start-up request from the VDGS: give start-up (U) to send the pilot the frequency'
+        }
+      >
+        STUP
+      </Hint>
+    );
+  if (request?.startsWith('CLR-'))
+    return (
+      <span className="text-muted-foreground" title="Start-up given on the VDGS with this frequency">
+        CLR {request.slice(4)}
+      </span>
+    );
+  return <span className="text-muted-foreground">–</span>;
 }
 
 function Hint({ className, title, children }: { className?: string; title?: string; children: ReactNode }) {

@@ -122,6 +122,8 @@ export interface StateMessage {
   stands: { count: number; problem: string | null; aprons: boolean };
   /** every rule of the apron config (id = position): staffed in ES (online) and effectively on (override or online) */
   aprons: { id: number; name: string; frequency: string; color?: string; online: boolean; on: boolean }[];
+  /** start-up frequencies of the CDM plugin (CDMconfig.xml) for silent requests, the controller's own, why there are none */
+  startupFrequencies: { list: string[]; own: string; problem: string | null };
   /** Hoppie DCL station run by the plugin; null before plugin 0.10 */
   datalink: { station: string; enabled: boolean; status: string } | null;
   /** where the PDC text comes from; null source: DCL cannot be switched on, problem says why */
@@ -803,11 +805,14 @@ export class AirportStateService {
       atis: this.feed?.atis(icao) ?? [],
       stands: { count: s.stands.length, problem: s.standsProblem ?? null, aprons: !!this.aprons?.get(icao) },
       aprons: this.apronList(icao),
+      startupFrequencies: { list: s.startupFrequencies, own: s.frequency, problem: s.startupFrequenciesProblem ?? null },
       flights: s.flights.map((f) => {
         const flight = toEngineFlight(f, s.aircraft);
         const strip = parseCdm(f.cdm);
         const cdm = mergeCdm(this.cdm.get(icao, f.callsign), strip);
         if (cdm && this.cdm.stale(icao, f.callsign, strip?.tobt)) cdm.statusPending = true;
+        // started up another way (override, ES): the request is answered for us
+        if (cdm?.request === 'STUP' && !canStartUp(f.groundState)) delete cdm.request;
         const clearedAt = s.startupCleared.get(f.callsign);
         if (cdm?.request === 'STUP' && clearedAt && Date.now() - clearedAt > STARTUP_CONFIRM_MS) cdm.requestUnconfirmed = true;
         return {
@@ -873,7 +878,9 @@ export class AirportStateService {
       case 'startup':
         if (!flight.cleared) return { ok: false, error: 'no clearance yet' };
         if (!canStartUp(flight.groundState)) return { ok: false, error: `already ${flight.groundState}` };
-        return this.giveStartup(icao, flight);
+        // manual: only the ground state in ES, when the way through the CDM plugin fails
+        if (msg.manual) return this.send(icao, 'setGroundState', msg.callsign, 'ST-UP');
+        return this.giveStartup(icao, flight, msg.frequency);
       case 'setGroundState':
         return this.send(icao, 'setGroundState', msg.callsign, msg.state);
       case 'setScratchpad':
@@ -910,12 +917,15 @@ export class AirportStateService {
    * Start-up approval (ground state ST-UP). A silent request from the vIFF VDGS (CDM server "STUP") is answered through
    * the CDM plugin's own function, which tells the pilot the frequency and sets ST-UP itself.
    */
-  private async giveStartup(icao: string, flight: PluginFlight): Promise<CommandResult> {
+  private async giveStartup(icao: string, flight: PluginFlight, frequency?: string): Promise<CommandResult> {
     if (this.cdm.get(icao, flight.callsign)?.request !== 'STUP') return this.send(icao, 'setGroundState', flight.callsign, 'ST-UP');
     const s = this.state(icao);
     const list = s.startupFrequencies;
-    // the CDM plugin takes only a frequency of its list: the stand's staffed apron, else our own, else its first
-    const freq = [this.apronOf(icao, flight).apron?.frequency, s.frequency].find((f) => f && list.includes(f)) ?? list[0];
+    // the CDM plugin ignores any other frequency without a word
+    if (frequency && !list.includes(frequency))
+      return { ok: false, error: `${frequency} is not a start-up frequency of ${icao} in CDMconfig.xml` };
+    // picked in the start-up dialog, else the stand's staffed apron, else our own, else the list's first
+    const freq = frequency ?? [this.apronOf(icao, flight).apron?.frequency, s.frequency].find((f) => f && list.includes(f)) ?? list[0];
     if (!freq) return { ok: false, error: `silent start-up request: ${s.startupFrequenciesProblem ?? 'no start-up frequencies'}` };
     const r = await this.send(icao, 'cdm', flight.callsign, `startupClear:${freq}`);
     if (r.ok) s.startupCleared.set(flight.callsign, Date.now());

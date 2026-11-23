@@ -978,7 +978,8 @@ describe('AirportStateService start-up after the clearance', () => {
     const startup = () => state.handleUiMessage('EDDF', { type: 'startup', callsign: 'DLH8EE' });
 
     expect(await startup()).toEqual({ ok: false, error: 'silent start-up request: no CDMconfig.xml from the plugin yet' });
-    const xml = '<CDM><StartupFrequencies><Airport icao="EDDF"><Frequency value="121.855"/><Frequency value="121.900"/></Airport></StartupFrequencies></CDM>';
+    const xml =
+      '<CDM><StartupFrequencies><Airport icao="EDDF"><Frequency value="121.855"/><Frequency value="121.900"/></Airport></StartupFrequencies></CDM>';
     state.handlePluginMessage('EDDF', { type: 'cdmConfig', path: 'CDMconfig.xml', content: xml, error: '' });
     // no staffed apron here: our own frequency, since the list has it
     expect(await startup()).toEqual({ ok: true });
@@ -991,6 +992,26 @@ describe('AirportStateService start-up after the clearance', () => {
     snap();
     expect(state.view('EDDF').flights[0].cdm?.requestUnconfirmed).toBe(true);
     jest.restoreAllMocks();
+
+    // from the start-up dialog: a picked frequency must be in the list; manual sets only ST-UP
+    plugin.sent.length = 0;
+    expect(await state.handleUiMessage('EDDF', { type: 'startup', callsign: 'DLH8EE', frequency: '121.855' })).toEqual({ ok: true });
+    expect(await state.handleUiMessage('EDDF', { type: 'startup', callsign: 'DLH8EE', frequency: '118.000' })).toEqual({
+      ok: false,
+      error: '118.000 is not a start-up frequency of EDDF in CDMconfig.xml',
+    });
+    expect(await state.handleUiMessage('EDDF', { type: 'startup', callsign: 'DLH8EE', manual: true })).toEqual({ ok: true });
+    expect(plugin.sent.map((c) => `${c.action} ${c.value}`)).toEqual(['cdm startupClear:121.855', 'setGroundState ST-UP']);
+    expect(state.view('EDDF').startupFrequencies).toEqual({ list: ['121.855', '121.900'], own: '121.900', problem: null });
+
+    // once started up, the request is no longer shown
+    state.handlePluginMessage('EDDF', {
+      type: 'snapshot',
+      airport: 'EDDF',
+      runways: { dep: ['18'], arr: [] },
+      flights: [{ ...DLH8EE, cleared: true, groundState: 'ST-UP' }],
+    });
+    expect(state.view('EDDF').flights[0].cdm?.request).toBeUndefined();
   });
 });
 

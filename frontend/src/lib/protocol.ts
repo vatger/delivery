@@ -136,6 +136,8 @@ export interface StateMessage {
   stands: { count: number; problem: string | null; aprons: boolean };
   /** every rule of the apron config (id = position): staffed in ES (online) and effectively on (override or online) */
   aprons: { id: number; name: string; frequency: string; color?: string; online: boolean; on: boolean }[];
+  /** start-up frequencies of the CDM plugin (CDMconfig.xml) for silent requests, the controller's own, why there are none */
+  startupFrequencies: { list: string[]; own: string; problem: string | null };
   /** ATIS stations from the VATSIM feed, DEP / combined first; kind null = combined ATIS */
   atis: Atis[];
   flights: FlightView[];
@@ -222,7 +224,8 @@ export type UiRequest =
   | { type: 'rejectDcl'; callsign: string }
   /** one flight plan field (plugin 0.24); the backend checks the format */
   | { type: 'setFlightPlan'; callsign: string; field: FlightPlanField; value: string }
-  | { type: 'startup'; callsign: string }
+  /** frequency: for a silent VDGS request, one of startupFrequencies; manual: only ST-UP in ES, not through CDM */
+  | { type: 'startup'; callsign: string; frequency?: string; manual?: boolean }
   /** runs the CDM plugin's own function; set* take a time HHMM, setTobt with '' removes the TOBT */
   | { type: 'cdm'; callsign: string; action: CdmAction; time?: string }
   | {

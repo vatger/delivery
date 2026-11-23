@@ -22,7 +22,7 @@ export const SHORTCUTS: { keys: string[]; label: string; footer?: string }[] = [
   {
     keys: ['U'],
     label:
-      'Start-up approved for a cleared flight (on a silent VDGS request STUP: via CDM with the apron frequency); in the clearance: start-up on / off',
+      'Start-up dialog for a cleared flight (Enter approves, on a silent VDGS request through CDM with the frequency; O sets ST-UP only); in the clearance: start-up on / off',
     footer: 'Start-up',
   },
   { keys: ['V'], label: 'In the clearance, on a DCL request: send the pilot back to voice (R/T)' },
