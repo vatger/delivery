@@ -159,13 +159,18 @@ export default function App({ user, onUserChanged }: { user: User; onUserChanged
     }
   }, []);
 
-  // Chime once per update that brings a new DCL request; requests already open on page load stay silent.
+  // Chime once per update that brings a new DCL or silent start-up request (VDGS); those open on page load stay silent.
   const knownDcl = useRef<Set<string>>(undefined);
   const dclSoundRef = useRef(dclSound);
   dclSoundRef.current = dclSound;
   useEffect(() => {
     if (!state) return;
-    const keys = new Set(state.flights.filter((f) => f.dcl?.status === 'RCD').map((f) => `${f.callsign}|${f.dcl!.receivedAt}`));
+    const keys = new Set(
+      state.flights.flatMap((f) => [
+        ...(f.dcl?.status === 'RCD' ? [`${f.callsign}|${f.dcl.receivedAt}`] : []),
+        ...(f.cdm?.request === 'STUP' ? [`${f.callsign}|STUP`] : []),
+      ]),
+    );
     const known = knownDcl.current;
     knownDcl.current = keys;
     if (known && dclSoundRef.current && [...keys].some((k) => !known.has(k))) playChime();

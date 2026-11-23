@@ -23,7 +23,15 @@ interface ServerFlight {
   /** CDM network status, e.g. "REA", "COMPLY", "FLS-CDM", "AIRB"; "" when none */
   cdmSts?: string;
   atfcmData?: { mostPenalisingRegulation?: string };
-  cdmData?: { tobt?: string; tsat?: string; ttot?: string; ctot?: string; asrt?: string; confirmed?: boolean };
+  cdmData?: { tobt?: string; tsat?: string; ttot?: string; ctot?: string; asrt?: string; confirmed?: boolean; request?: string };
+}
+
+/** The <StartupFrequencies> of one airport in the CDM plugin's CDMconfig.xml, e.g. ["121.855", "121.955"]. */
+export function startupFrequencies(xml: string, icao: string): string[] {
+  const block = /<StartupFrequencies\b[^>]*>([\s\S]*?)<\/StartupFrequencies>/i.exec(xml)?.[1] ?? '';
+  for (const [, code, body] of block.matchAll(/<Airport\b[^>]*\bicao\s*=\s*"([^"]*)"[^>]*>([\s\S]*?)<\/Airport>/gi))
+    if (code.trim().toUpperCase() === icao) return [...body.matchAll(/<Frequency\b[^>]*\bvalue\s*=\s*"([^"]*)"/gi)].map((m) => m[1].trim());
+  return [];
 }
 
 /** "151500" or "1515" -> "1515"; anything else -> undefined */
@@ -47,6 +55,8 @@ export function parseDepAirport(json: unknown): Map<string, CdmTimes> {
       regulation: f.atfcmData?.mostPenalisingRegulation || undefined,
       status: f.cdmSts?.trim() || undefined,
       tobtConfirmed: typeof c.confirmed === 'boolean' && hhmm(c.tobt) ? c.confirmed : undefined,
+      // like the CDM plugin: a request counts only until take-off
+      request: (!f.atot?.trim() && typeof c.request === 'string' && c.request.trim().toUpperCase()) || undefined,
     };
     if (!times.ctot) delete times.regulation; // a regulation without slot is not news for delivery
     const defined = Object.fromEntries(Object.entries(times).filter(([, v]) => v !== undefined)) as CdmTimes;

@@ -75,7 +75,7 @@ export const FLIGHT_PLAN_FIELDS = {
 export type FlightPlanField = keyof typeof FLIGHT_PLAN_FIELDS;
 
 /** The plugin version this backend speaks to; keep equal to VERSION in plugin/DeliveryPlugin.cpp (checked by a test). */
-export const PLUGIN_VERSION = '0.24';
+export const PLUGIN_VERSION = '0.25';
 
 export const pluginMessageSchema = z.discriminatedUnion('type', [
   z.object({
@@ -122,6 +122,8 @@ export const pluginMessageSchema = z.discriminatedUnion('type', [
   z.object({ type: z.literal('stands'), path: z.string(), content: z.string(), error: z.string().default('') }),
   /** The "DCL:" lines of the TopSkyCPDLC.txt next to the loaded TopSky.dll (plugin 0.23), sent after hello. */
   z.object({ type: z.literal('dcl'), path: z.string(), content: z.string(), error: z.string().default('') }),
+  /** The CDMconfig.xml next to the loaded CDM.dll (plugin 0.25): its <StartupFrequencies> for silent start-up requests. */
+  z.object({ type: z.literal('cdmConfig'), path: z.string(), content: z.string(), error: z.string().default('') }),
   z.object({
     type: z.literal('vsid'),
     path: z.string(),

@@ -275,6 +275,10 @@ function connect() {
     if (standLines.length)
       ws.send(JSON.stringify({ type: 'stands', path: process.env.GRP_STANDS, content: standLines.join('\n'), error: '' }));
     ws.send(JSON.stringify({ type: 'sids', airport: 'EDDF', sids }));
+    // like plugin 0.25: CDMconfig.xml of the CDM plugin, for silent start-up requests
+    const cdmXml =
+      '<CDM><StartupFrequencies><Airport icao="EDDF"><Frequency value="121.855" /><Frequency value="121.955" /></Airport></StartupFrequencies></CDM>';
+    ws.send(JSON.stringify({ type: 'cdmConfig', path: 'CDMconfig.xml', content: cdmXml, error: '' }));
     ws.send(snapshot());
     timer = setInterval(() => ws.send(snapshot()), 5000);
     DCL_REQUESTS.forEach(([cs, packet], i) =>

@@ -322,7 +322,25 @@ function FlightRow({
       <span role="img" className={cn('h-7 w-1 rounded-full', color.stripe)} aria-label={STATUS_LABEL[status]} />
 
       <span className={cn('font-semibold tracking-wide', !done && 'text-foreground')}>{f.callsign}</span>
-      {cell('req', <RequestCell request={f.request} now={now} />, { title: 'vSID request (W)' })}
+      {cell(
+        'req',
+        <span className="flex items-center gap-1.5">
+          {f.cdm?.request === 'STUP' && (
+            <Hint
+              className={f.cdm.requestUnconfirmed ? 'bg-red-500/20 text-red-300' : 'bg-amber-500/20 text-amber-300'}
+              title={
+                f.cdm.requestUnconfirmed
+                  ? 'Start-up given here, but the CDM plugin did not pass it on (not your airport in CDM, CDM server off, or request not seen yet): give it again or in ES'
+                  : 'Silent start-up request from the VDGS: give start-up to send the pilot the frequency'
+              }
+            >
+              STUP
+            </Hint>
+          )}
+          {(f.request || f.cdm?.request !== 'STUP') && <RequestCell request={f.request} now={now} />}
+        </span>,
+        { title: 'vSID request (W)' },
+      )}
       {/* TOBT from CDM; without CDM data the filed EOBT, dimmed */}
       {editingHere?.col === 'tobt' ? (
         <InlineEditor
@@ -681,8 +699,12 @@ function RequestCell({ request, now }: { request?: { label: string; type: string
   );
 }
 
-function Hint({ className, children }: { className?: string; children: ReactNode }) {
-  return <span className={cn('rounded px-1.5 py-0.5 font-medium whitespace-nowrap', className)}>{children}</span>;
+function Hint({ className, title, children }: { className?: string; title?: string; children: ReactNode }) {
+  return (
+    <span title={title} className={cn('rounded px-1.5 py-0.5 font-medium whitespace-nowrap', className)}>
+      {children}
+    </span>
+  );
 }
 
 /** Why no SID fits; the most frequent reason other than inactive runways is the most telling. */

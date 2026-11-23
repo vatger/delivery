@@ -82,6 +82,10 @@ export interface CdmTimes {
   status?: string;
   /** the TOBT was confirmed (pilot or ATC); only the CDM server knows, undefined without its data */
   tobtConfirmed?: boolean;
+  /** pilot's request from the vIFF VDGS (CDM server): "STUP" = silent start-up request, "CLR-121.855" = given with that frequency; also "PUSH", "TAXI" */
+  request?: string;
+  /** start-up was approved here for a silent request, but the CDM server still says STUP after a while */
+  requestUnconfirmed?: boolean;
   /** the strip TOBT is newer than the server's: status and confirmation are not updated yet */
   statusPending?: boolean;
 }

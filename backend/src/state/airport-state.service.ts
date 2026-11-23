@@ -17,7 +17,7 @@ import {
 } from '../gateway/protocol';
 import { RulesService } from '../rules/rules.service';
 import { Suggestion } from '../rules/types';
-import { CdmServerService } from './cdm-server.service';
+import { CdmServerService, startupFrequencies } from './cdm-server.service';
 import {
   cldMessage,
   clearanceText,
@@ -197,6 +197,11 @@ interface AirportState {
   /** last CPDLC message id and running clearance number sent from this station */
   dclMsgId: number;
   dclNumber: number;
+  /** <StartupFrequencies> of the airport from the owner's CDMconfig.xml, or why there are none */
+  startupFrequencies: string[];
+  startupFrequenciesProblem?: string;
+  /** silent start-up requests approved here: when, by callsign */
+  startupCleared: Map<string, number>;
 }
 
 const COMMAND_TIMEOUT_MS = 10_000;
@@ -204,6 +209,8 @@ const COMMAND_TIMEOUT_MS = 10_000;
 const DCL_REQUEST_TIMEOUT_MS = 10 * 60_000;
 const DCL_READBACK_TIMEOUT_MS = 5 * 60_000;
 const SQUAWK_MAX_ATTEMPTS = 3;
+/** a silent start-up approved here should show as "CLR-" on the CDM server within two of its polls */
+const STARTUP_CONFIRM_MS = 45_000;
 const SID_MAX_ATTEMPTS = 2;
 
 /** Codes that mean "nothing assigned yet". */
@@ -311,6 +318,9 @@ export class AirportStateService {
         stands: [],
         dclMsgId: 0,
         dclNumber: 0,
+        startupFrequencies: [],
+        startupFrequenciesProblem: 'no CDMconfig.xml from the plugin yet',
+        startupCleared: new Map(),
       };
       this.airports.set(icao, s);
     }
@@ -457,7 +467,10 @@ export class AirportStateService {
     this.uplink(icao, callsign, fsmMessage(icao, callsign, FSM.confirmed, e.request.telex, new Date()), e.request.telex, 'NE');
     const r = await this.send(icao, 'setCleared', callsign, '1');
     const flight = s.flights.find((f) => f.callsign === callsign);
-    if (r.ok && e.startup && flight && canStartUp(flight.groundState)) await this.send(icao, 'setGroundState', callsign, 'ST-UP');
+    if (r.ok && e.startup && flight && canStartUp(flight.groundState)) {
+      const st = await this.giveStartup(icao, flight);
+      if (!st.ok) this.log.warn(`${icao} DCL ${callsign} confirmed, but the start-up failed: ${st.error}`);
+    }
     if (!r.ok) this.log.warn(`${icao} DCL ${callsign} confirmed, but setting the clearance flag failed: ${r.error}`);
   }
 
@@ -710,6 +723,7 @@ export class AirportStateService {
         s.datalink = msg.datalink;
         this.expireDcl(icao);
         this.endFinishedRequests(icao);
+        for (const cs of s.startupCleared.keys()) if (this.cdm.get(icao, cs)?.request !== 'STUP') s.startupCleared.delete(cs);
         this.autoAssignSids(icao);
         this.autoAssignSquawks(icao);
         this.cdm.refreshSoon(
@@ -738,6 +752,14 @@ export class AirportStateService {
           this.log.warn(`${icao} could not save the TopSky DCL text: ${(err as Error).message}`);
         }
         this.sendDclAllowed(icao);
+        break;
+      }
+      case 'cdmConfig': {
+        const s = this.state(icao);
+        s.startupFrequencies = startupFrequencies(decodePluginFile(msg.content), icao);
+        s.startupFrequenciesProblem = s.startupFrequencies.length
+          ? undefined
+          : msg.error || `no <StartupFrequencies> for ${icao} in ${msg.path || 'CDMconfig.xml'}`;
         break;
       }
       case 'vsid':
@@ -786,6 +808,8 @@ export class AirportStateService {
         const strip = parseCdm(f.cdm);
         const cdm = mergeCdm(this.cdm.get(icao, f.callsign), strip);
         if (cdm && this.cdm.stale(icao, f.callsign, strip?.tobt)) cdm.statusPending = true;
+        const clearedAt = s.startupCleared.get(f.callsign);
+        if (cdm?.request === 'STUP' && clearedAt && Date.now() - clearedAt > STARTUP_CONFIRM_MS) cdm.requestUnconfirmed = true;
         return {
           ...f,
           cdm,
@@ -844,12 +868,12 @@ export class AirportStateService {
         // a revoked clearance takes back a start-up that was given with it (not yet pushing)
         if (r.ok && !msg.cleared && flight.groundState === 'ST-UP') return this.send(icao, 'setGroundState', msg.callsign, 'NSTS');
         if (!r.ok || !msg.cleared || !msg.startup || !canStartUp(flight.groundState)) return r;
-        return this.send(icao, 'setGroundState', msg.callsign, 'ST-UP');
+        return this.giveStartup(icao, flight);
       }
       case 'startup':
         if (!flight.cleared) return { ok: false, error: 'no clearance yet' };
         if (!canStartUp(flight.groundState)) return { ok: false, error: `already ${flight.groundState}` };
-        return this.send(icao, 'setGroundState', msg.callsign, 'ST-UP');
+        return this.giveStartup(icao, flight);
       case 'setGroundState':
         return this.send(icao, 'setGroundState', msg.callsign, msg.state);
       case 'setScratchpad':
@@ -880,6 +904,22 @@ export class AirportStateService {
           return { ok: false, error: `${msg.action} needs a time (HHMM)` };
         return this.send(icao, 'cdm', msg.callsign, `${msg.action}:${msg.time}`);
     }
+  }
+
+  /**
+   * Start-up approval (ground state ST-UP). A silent request from the vIFF VDGS (CDM server "STUP") is answered through
+   * the CDM plugin's own function, which tells the pilot the frequency and sets ST-UP itself.
+   */
+  private async giveStartup(icao: string, flight: PluginFlight): Promise<CommandResult> {
+    if (this.cdm.get(icao, flight.callsign)?.request !== 'STUP') return this.send(icao, 'setGroundState', flight.callsign, 'ST-UP');
+    const s = this.state(icao);
+    const list = s.startupFrequencies;
+    // the CDM plugin takes only a frequency of its list: the stand's staffed apron, else our own, else its first
+    const freq = [this.apronOf(icao, flight).apron?.frequency, s.frequency].find((f) => f && list.includes(f)) ?? list[0];
+    if (!freq) return { ok: false, error: `silent start-up request: ${s.startupFrequenciesProblem ?? 'no start-up frequencies'}` };
+    const r = await this.send(icao, 'cdm', flight.callsign, `startupClear:${freq}`);
+    if (r.ok) s.startupCleared.set(flight.callsign, Date.now());
+    return r;
   }
 
   /** vSID's own sync: broadcast ".vsid_req_<type>/<unix s>" through the scratchpad, then put the old text back; the same type again keeps its time, like vSID. */

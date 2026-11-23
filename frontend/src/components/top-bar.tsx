@@ -53,7 +53,9 @@ export function TopBar({ state, connected, rows, user, dclSound, onDclSound, onS
         {state?.controllers.map((c) => (
           <span
             key={c.cid}
-            title={c.master ? 'Master: runs automation and DCL, writes to EuroScope for everyone' : 'Co-controller: writes go through the master'}
+            title={
+              c.master ? 'Master: runs automation and DCL, writes to EuroScope for everyone' : 'Co-controller: writes go through the master'
+            }
             className={cn('font-mono', c.master ? 'text-foreground' : 'text-muted-foreground')}
           >
             {c.callsign ?? c.cid}
@@ -168,11 +170,9 @@ export function TopBar({ state, connected, rows, user, dclSound, onDclSound, onS
             </span>
           </span>
         )}
-        {state?.datalink?.enabled && (
-          <span title="Chime on a new DCL request (this browser only)">
-            <Toggle label="DCL sound" checked={dclSound} onChange={onDclSound} />
-          </span>
-        )}
+        <span title="Chime on a new DCL request or silent start-up request from the VDGS (this browser only)">
+          <Toggle label="Request sound" checked={dclSound} onChange={onDclSound} />
+        </span>
         {state && <SidToggles toggles={state.toggles} onSettings={onSettings} disabled={!!state.readOnly} />}
         {state && <ApronToggles aprons={state.aprons} onSettings={onSettings} disabled={!!state.readOnly} />}
         <Button variant="ghost" size="sm" onClick={onHelp} className="gap-2">

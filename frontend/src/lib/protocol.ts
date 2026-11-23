@@ -92,6 +92,10 @@ export interface FlightView {
     tobtConfirmed?: boolean;
     /** the TOBT just changed and the CDM server has not caught up: status and confirmation are old */
     statusPending?: boolean;
+    /** pilot's request from the vIFF VDGS: "STUP" = silent start-up request, "CLR-121.855" = given; also "PUSH", "TAXI" */
+    request?: string;
+    /** start-up approved here, but the CDM server still shows the request */
+    requestUnconfirmed?: boolean;
   };
   position?: { lat: number; lon: number };
   rnav: boolean;

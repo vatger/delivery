@@ -1,6 +1,6 @@
 // Delivery plugin: reports departures of its airport (see DetectAirport) to the backend over WebSocket and executes its commands in ES.
 // Protocol: one JSON object per text frame, see backend/src/gateway/protocol.ts.
-//   plugin -> server: hello, sids (sector file SIDs, once per connection), vsid, stands, dcl, snapshot (every 5 s and after commands), result
+//   plugin -> server: hello, sids (sector file SIDs, once per connection), vsid, stands, dcl, cdmConfig, snapshot (every 5 s and after commands), result
 //   server -> plugin: {"type":"cmd","id":..,"action":"setRoute|setSquawk|setClearedAlt|setCleared|assignSquawk|setGroundState|setScratchpad|hoppieSend|cdm|dclAllowed|setFlightPlan","callsign":..,"value":..}
 //   plugin -> server: hoppie (raw answer of a Hoppie poll); the DCL logic itself lives in the backend.
 #include <windows.h>
@@ -24,7 +24,7 @@ using namespace EuroScopePlugIn;
 
 // Backend URL, changed with ".delivery server <url>" (saved in the ES settings).
 static const char* DEFAULT_SERVER = "ws://localhost:8080";
-static const char* VERSION = "0.24";
+static const char* VERSION = "0.25";
 // Departures beyond this are no longer sent to the backend (see GoneReason).
 static const int MAX_GROUND_SPEED_KT = 50;
 static const double MAX_DISTANCE_NM = 5.0;
@@ -52,6 +52,8 @@ static const std::map<std::string, int> CDM_FUNCTIONS = {
     { "evSlotToTobt", 157 }, { "evSlotToCtot", 129 },
     { "addCtoc", 158 }, { "setCtoc", 162 }, { "removeCtoc", 159 },
     { "setCdt", 132 },
+    // answers a silent start-up request (vIFF VDGS) with a frequency of the CDMconfig.xml <StartupFrequencies> (CDM 2.32)
+    { "startupClear", 166 },
 };
 
 // Ground states travel as scratchpad broadcasts (set the code, then restore the old text), see the Ground Radar
@@ -305,6 +307,7 @@ class CDeliveryPlugin : public CPlugIn {
         SendVsid();
         SendStands();
         SendDclTexts();
+        SendCdmConfig();
         return true;
     }
 
@@ -430,6 +433,17 @@ class CDeliveryPlugin : public CPlugIn {
         Log(n > 0 ? "sent " + std::to_string(n) + " DCL texts from " + file : "DCL texts: " + error);
     }
 
+    // The CDMconfig.xml next to the loaded CDM.dll; the backend takes the airport's <StartupFrequencies> from it.
+    void SendCdmConfig() {
+        std::string file, content, error;
+        HMODULE c = GetModuleHandleA("CDM.dll");
+        if (!c) error = "the CDM plugin is not loaded";
+        else if (!IsFile(file = DirOf(c) + "\\CDMconfig.xml")) { error = "no " + file; file.clear(); }
+        else content = ReadFile(file);
+        Send(std::string("{\"type\":\"cdmConfig\",\"path\":") + JStr(file) + ",\"content\":" + JStr(content) + ",\"error\":" + JStr(error) + "}");
+        Log(error.empty() ? "sent " + file : "CDM config: " + error);
+    }
+
     // The airport to serve: the one set with ".delivery airport <ICAO>"; else the callsign's prefix if it is an airport
     // of the sector file (EDDK_DEL -> EDDK, but not EDGG_CTR); else the first airport with an active departure runway
     // in ES' runway dialog; else the one served so far.
@@ -468,6 +482,7 @@ class CDeliveryPlugin : public CPlugIn {
         SendVsid();
         SendStands();
         SendDclTexts();
+        SendCdmConfig();
         sidsSent = false;
     }
 

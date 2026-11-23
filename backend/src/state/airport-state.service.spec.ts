@@ -958,6 +958,40 @@ describe('AirportStateService start-up after the clearance', () => {
     expect(await state.handleUiMessage('EDDF', { type: 'startup', callsign: 'DLH8EE' })).toEqual({ ok: true });
     expect(plugin.sent.map((c) => `${c.action} ${c.value}`)).toEqual(['setGroundState ST-UP']);
   });
+
+  it('answers a silent start-up request (VDGS) through the CDM plugin with a frequency of its CDMconfig.xml', async () => {
+    const cdm = new CdmServerService();
+    const state = new AirportStateService(new RulesService(testConfigs()), cdm);
+    state.handleUiMessage('EDDF', { type: 'settings', autoSid: false, autoSquawk: false });
+    const plugin = fakePlugin(state);
+    state.pluginConnected('EDDF', plugin.link);
+    const snap = () =>
+      state.handlePluginMessage('EDDF', {
+        type: 'snapshot',
+        airport: 'EDDF',
+        runways: { dep: ['18'], arr: [] },
+        frequency: '121.900',
+        flights: [{ ...DLH8EE, cleared: true, groundState: '' }],
+      });
+    snap();
+    cdm.set('EDDF', new Map([['DLH8EE', { request: 'STUP' }]]));
+    const startup = () => state.handleUiMessage('EDDF', { type: 'startup', callsign: 'DLH8EE' });
+
+    expect(await startup()).toEqual({ ok: false, error: 'silent start-up request: no CDMconfig.xml from the plugin yet' });
+    const xml = '<CDM><StartupFrequencies><Airport icao="EDDF"><Frequency value="121.855"/><Frequency value="121.900"/></Airport></StartupFrequencies></CDM>';
+    state.handlePluginMessage('EDDF', { type: 'cdmConfig', path: 'CDMconfig.xml', content: xml, error: '' });
+    // no staffed apron here: our own frequency, since the list has it
+    expect(await startup()).toEqual({ ok: true });
+    expect(plugin.sent.map((c) => `${c.action} ${c.value}`)).toEqual(['cdm startupClear:121.900']);
+    expect(state.view('EDDF').flights[0].cdm?.requestUnconfirmed).toBeUndefined();
+
+    // still STUP on the server long after: shown as not passed on
+    const now = Date.now();
+    jest.spyOn(Date, 'now').mockReturnValue(now + 60_000);
+    snap();
+    expect(state.view('EDDF').flights[0].cdm?.requestUnconfirmed).toBe(true);
+    jest.restoreAllMocks();
+  });
 });
 
 describe('AirportStateService apron frequency', () => {
