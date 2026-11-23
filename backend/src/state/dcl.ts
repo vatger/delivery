@@ -129,6 +129,7 @@ export const DCL_FIELDS: Record<string, string> = {
   freq_next: 'apron frequency of the stand, empty without a staffed apron',
   atis: '"ATIS K", empty without ATIS',
   startup_own: 'the start-up text of the PDC text, by default "START-UP APPROVED" or "REPORT READY ON <freq_own>"',
+  startup_next: '"START-UP APPROVED" or "REPORT READY ON" the apron frequency (own one without a staffed apron)',
   rmk: 'remarks typed in the clearance dialog',
 };
 
@@ -160,11 +161,15 @@ export function clearanceText(
       .trim();
   const own = d.startup ? startupTexts.startup : startupTexts.noStartup;
   fields.startup_own = fill(own || (d.startup ? 'START-UP APPROVED' : 'REPORT READY ON <freq_own>'));
-  return fill(template);
+  fields.startup_next = d.startup ? 'START-UP APPROVED' : `REPORT READY ON ${d.nextFrequency || d.frequency}`;
+  // PDC texts are always sent in capitals, whatever the admin typed
+  return fill((!d.startup && startupTexts.textNoStartup) || template).toUpperCase();
 }
 
-/** The admin's wording for <startup_own>; empty or missing means the default. */
+/** The admin's wording for <startup_own>, and the text without start-up; empty or missing means the default. */
 export interface StartupTexts {
+  /** whole PDC text when start-up is not approved; missing means the one text for both */
+  textNoStartup?: string;
   startup?: string;
   noStartup?: string;
 }

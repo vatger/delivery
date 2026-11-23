@@ -15,7 +15,10 @@ export const dclConfigSchema = z
         .object({
           name: z.string().trim().min(1, 'name is missing'),
           airports: z.array(z.string().regex(/^[A-Z]{4}$/, 'ICAO must be four capital letters')),
+          /** the PDC text; with textNoStartup set, only while start-up is approved */
           text: z.string().trim().min(1, 'text is missing'),
+          /** the PDC text while start-up is not approved; empty means text */
+          textNoStartup: z.string().trim().optional(),
           /** fill <startup_own>; empty means the default wording */
           startup: z.string().trim().optional(),
           noStartup: z.string().trim().optional(),
@@ -44,7 +47,7 @@ export function validateDcl(config: unknown): string[] {
       if (seen.has(a)) errors.push(`${a} is in "${seen.get(a)}" and "${t.name}"; an airport can have one text only`);
       seen.set(a, t.name);
     }
-    for (const [, k] of [t.text, t.startup ?? '', t.noStartup ?? ''].join(' ').matchAll(/<([^<>]*)>/g))
+    for (const [, k] of [t.text, t.textNoStartup ?? '', t.startup ?? '', t.noStartup ?? ''].join(' ').matchAll(/<([^<>]*)>/g))
       if (!(k in DCL_FIELDS) && !(k in r.data.constants)) errors.push(`"${t.name}": unknown placeholder <${k}>`);
     if (/<startup_own>/.test(`${t.startup ?? ''} ${t.noStartup ?? ''}`))
       errors.push(`"${t.name}": the start-up texts cannot contain <startup_own>`);
@@ -100,7 +103,14 @@ export class DclConfigService {
   textFor(icao: string): { name: string; template: string; constants: Record<string, string>; startupTexts: StartupTexts } | undefined {
     const c = this.stored?.config;
     const t = c?.texts.find((x) => x.airports.includes(icao));
-    return t && { name: t.name, template: t.text, constants: c!.constants, startupTexts: { startup: t.startup, noStartup: t.noStartup } };
+    return (
+      t && {
+        name: t.name,
+        template: t.text,
+        constants: c!.constants,
+        startupTexts: { startup: t.startup, noStartup: t.noStartup, textNoStartup: t.textNoStartup },
+      }
+    );
   }
 
   /**

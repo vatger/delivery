@@ -93,6 +93,17 @@ describe('clearance messages', () => {
     );
   });
 
+  it('reports ready on the next frequency and takes the text without start-up', () => {
+    const tpl = 'CLRD TO <ades> <startup_next>';
+    expect(clearanceText(tpl, { ...data, startup: true, nextFrequency: '121.855' })).toBe('CLRD TO EKCH START-UP APPROVED');
+    expect(clearanceText(tpl, { ...data, startup: false, nextFrequency: '121.855' })).toBe('CLRD TO EKCH REPORT READY ON 121.855');
+    expect(clearanceText(tpl, { ...data, startup: false })).toBe('CLRD TO EKCH REPORT READY ON 121.900');
+    expect(clearanceText('clrd to <ades> <vdgs>', { ...data, startup: true }, { vdgs: 'vats.im' })).toBe('CLRD TO EKCH VATS.IM');
+    const texts = { textNoStartup: 'CLRD TO <ades> STANDBY' };
+    expect(clearanceText(tpl, { ...data, startup: true }, {}, texts)).toBe('CLRD TO EKCH START-UP APPROVED');
+    expect(clearanceText(tpl, { ...data, startup: false }, {}, texts)).toBe('CLRD TO EKCH STANDBY');
+  });
+
   it('puts the TopSky headers in front, line breaks only for telex', () => {
     expect(cldMessage('EDDF', 'DLH4HK', 7, 'CLRD TO EKCH', false, now)).toBe('CLD 1314 261025 EDDF PDC 007 DLH4HK CLRD TO EKCH');
     expect(fsmMessage('EDDF', 'DLH4HK', ['RCD RECEIVED', 'STANDBY'], true, now)).toBe(

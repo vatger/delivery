@@ -5,7 +5,7 @@ import { api } from '@/lib/auth';
 import { cn } from '@/lib/utils';
 
 interface DclConfig {
-  texts: { name: string; airports: string[]; text: string; startup?: string; noStartup?: string }[];
+  texts: { name: string; airports: string[]; text: string; textNoStartup?: string; startup?: string; noStartup?: string }[];
   constants: Record<string, string>;
 }
 interface Preview {
@@ -20,14 +20,22 @@ interface CheckResult {
 
 /** Editor rows: airports as typed, constants as ordered pairs so a row can be renamed. */
 interface Form {
-  texts: { name: string; airports: string; text: string; startup: string; noStartup: string }[];
+  texts: { name: string; airports: string; text: string; textNoStartup: string; startup: string; noStartup: string }[];
   constants: { name: string; value: string }[];
 }
+
+type TextKey = 'text' | 'textNoStartup';
 
 const input = 'rounded-md border bg-transparent px-2 py-1 text-sm focus:outline-none focus:ring-2 focus:ring-ring';
 
 const toForm = (c: DclConfig): Form => ({
-  texts: c.texts.map((t) => ({ ...t, airports: t.airports.join(', '), startup: t.startup ?? '', noStartup: t.noStartup ?? '' })),
+  texts: c.texts.map((t) => ({
+    ...t,
+    airports: t.airports.join(', '),
+    textNoStartup: t.textNoStartup ?? '',
+    startup: t.startup ?? '',
+    noStartup: t.noStartup ?? '',
+  })),
   constants: Object.entries(c.constants).map(([name, value]) => ({ name, value })),
 });
 
@@ -40,6 +48,7 @@ const toConfig = (f: Form): DclConfig => ({
       .filter(Boolean),
     text: t.text,
     // empty: the default wording
+    ...(t.textNoStartup.trim() && { textNoStartup: t.textNoStartup }),
     ...(t.startup.trim() && { startup: t.startup }),
     ...(t.noStartup.trim() && { noStartup: t.noStartup }),
   })),
@@ -56,7 +65,9 @@ export function DclEditor({ onSaved }: { onSaved(): void }) {
   const [meta, setMeta] = useState<{ updatedBy: string; updatedAt: string }>();
   const [check, setCheck] = useState<CheckResult>();
   const [message, setMessage] = useState<{ text: string; error?: boolean }>();
-  const areas = useRef<(HTMLTextAreaElement | null)[]>([]);
+  const areas = useRef<Record<string, HTMLTextAreaElement | null>>({});
+  /** per text, the text area a placeholder button inserts into: the one focused last */
+  const target = useRef<Record<number, TextKey>>({});
 
   useEffect(() => {
     api<{ config: DclConfig; fields: Record<string, string>; updatedBy: string; updatedAt: string }>('/api/admin/configs/dcl')
@@ -88,12 +99,13 @@ export function DclEditor({ onSaved }: { onSaved(): void }) {
 
   /** Puts <name> at the cursor of text i. */
   const insert = (i: number, name: string) => {
-    const el = areas.current[i];
-    const text = form.texts[i].text;
+    const key = target.current[i] ?? 'text';
+    const el = areas.current[`${i}.${key}`];
+    const text = form.texts[i][key];
     const at = el ? el.selectionStart : text.length;
     const end = el ? el.selectionEnd : text.length;
     const tag = `${at > 0 && !/\s/.test(text[at - 1]) ? ' ' : ''}<${name}>`;
-    setText(i, { text: text.slice(0, at) + tag + text.slice(end) });
+    setText(i, { [key]: text.slice(0, at) + tag + text.slice(end) });
     requestAnimationFrame(() => {
       el?.focus();
       el?.setSelectionRange(at + tag.length, at + tag.length);
@@ -156,17 +168,31 @@ export function DclEditor({ onSaved }: { onSaved(): void }) {
                 <Trash2 className="size-4" />
               </Button>
             </div>
-            <textarea
-              ref={(el) => {
-                areas.current[i] = el;
-              }}
-              className={cn(input, 'min-h-20 resize-y font-mono text-xs leading-relaxed')}
-              spellCheck={false}
-              aria-label={`Text of ${t.name || 'the new text'}`}
-              placeholder="CLRD TO <ades> OFF <drwy> VIA <sid> SQUAWK <assr> NEXT FREQ <freq_own> <atis> <startup_own> <rmk>"
-              value={t.text}
-              onChange={(e) => setText(i, { text: e.target.value })}
-            />
+            {(['text', 'textNoStartup'] as const).map((key) => (
+              <label key={key} className="flex flex-col gap-1 text-xs">
+                <span className="text-muted-foreground">
+                  {key === 'text' ? 'Start-up approved (and not approved, if the next one is empty)' : 'Start-up not approved (optional)'}
+                </span>
+                <textarea
+                  ref={(el) => {
+                    areas.current[`${i}.${key}`] = el;
+                  }}
+                  onFocus={() => {
+                    target.current[i] = key;
+                  }}
+                  className={cn(input, 'min-h-20 resize-y font-mono text-xs leading-relaxed')}
+                  spellCheck={false}
+                  aria-label={`${key === 'text' ? 'Text' : 'Text without start-up'} of ${t.name || 'the new text'}`}
+                  placeholder={
+                    key === 'text'
+                      ? 'CLRD TO <ades> OFF <drwy> VIA <sid> SQUAWK <assr> NEXT FREQ <freq_own> <atis> <startup_own> <rmk>'
+                      : 'empty: the text above'
+                  }
+                  value={t[key]}
+                  onChange={(e) => setText(i, { [key]: e.target.value })}
+                />
+              </label>
+            ))}
             <div className="grid grid-cols-[max-content_1fr] items-center gap-x-3 gap-y-1 text-xs">
               <label htmlFor={`dcl-startup-${i}`} className="text-muted-foreground">
                 &lt;startup_own&gt; with start-up
@@ -223,7 +249,12 @@ export function DclEditor({ onSaved }: { onSaved(): void }) {
         <Button
           variant="outline"
           size="sm"
-          onClick={() => setForm({ ...form, texts: [...form.texts, { name: '', airports: '', text: '', startup: '', noStartup: '' }] })}
+          onClick={() =>
+            setForm({
+              ...form,
+              texts: [...form.texts, { name: '', airports: '', text: '', textNoStartup: '', startup: '', noStartup: '' }],
+            })
+          }
         >
           <Plus className="size-4" /> New text
         </Button>
