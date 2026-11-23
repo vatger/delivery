@@ -1,7 +1,7 @@
 import { mkdtempSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
-import { SESSION_MS, signSession, verifySession } from './session';
+import { cookies, SESSION_MS, sessionOf, signSession, verifySession } from './session';
 import { TokenStore } from './token-store';
 import { depAtis, parseAtis, parseControllers, VatsimFeedService } from './vatsim-feed.service';
 
@@ -20,6 +20,12 @@ describe('session cookie', () => {
     expect(verifySession(`${forged}.${sig}`, 0, 's')).toBeUndefined();
     expect(verifySession(signSession(user, 0, 'other'), 0, 's')).toBeUndefined();
     expect(verifySession('garbage', 0, 's')).toBeUndefined();
+  });
+
+  it('reads a malformed cookie raw instead of throwing', () => {
+    const req = { headers: { cookie: 'x=%; delivery_session=a%2Eb' } } as import('node:http').IncomingMessage;
+    expect(cookies(req)).toEqual({ x: '%', delivery_session: 'a.b' });
+    expect(sessionOf(req)).toBeUndefined();
   });
 });
 

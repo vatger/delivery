@@ -58,7 +58,8 @@ export function useAirport(airport?: string) {
     if (!socket || socket.readyState !== WebSocket.OPEN) {
       return Promise.resolve({ type: 'cmdResult', ok: false, error: 'no connection to the backend' });
     }
-    const id = crypto.randomUUID();
+    // only matches the answer; crypto.randomUUID exists on https and localhost only, not on http://<LAN IP>
+    const id = `${Date.now().toString(36)}-${Math.random().toString(36).slice(2)}`;
     return new Promise((resolve) => {
       const timer = setTimeout(() => {
         pending.current.delete(id);

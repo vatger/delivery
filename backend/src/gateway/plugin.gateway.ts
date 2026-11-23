@@ -84,7 +84,15 @@ export class PluginGateway implements OnGatewayConnection {
       }
     });
 
+    // the token is only checked here, so a new or revoked token must end the connection that still uses the old one
+    const revoked = this.tokens.revoked.subscribe((c) => {
+      if (c !== cid) return;
+      this.log.warn(`plugin of CID ${cid}: token replaced or revoked, closing`);
+      ws.close(CLOSE_UNAUTHORIZED, 'plugin token revoked');
+    });
+
     ws.on('close', (code) => {
+      revoked.unsubscribe();
       this.log.log(`plugin for ${airport ?? '?'} disconnected (${code})`);
       if (airport) this.state.pluginDisconnected(airport, link);
     });

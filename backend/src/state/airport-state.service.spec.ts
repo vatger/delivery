@@ -325,6 +325,18 @@ describe('AirportStateService', () => {
       expect(routes(plugin)).toEqual(['DLH8EE CINDY8S/18', 'DLH8EE CINDY8S/18']);
     });
 
+    it('starts over for a callsign that left and comes back (reconnect, next day)', async () => {
+      const plugin = await start([DLH8EE]);
+      for (let day = 0; day < 3; day++) {
+        snapshot([withSid(DLH8EE, 'CINDY8S/18')]);
+        snapshot([]); // gone
+        await jest.advanceTimersByTimeAsync(20_000);
+        snapshot([DLH8EE]); // back with a fresh flight plan
+        await jest.advanceTimersByTimeAsync(1000);
+      }
+      expect(routes(plugin)).toHaveLength(4);
+    });
+
     it('can be switched off', async () => {
       const plugin = connect();
       plugin.sent.length = 0;
@@ -853,9 +865,39 @@ describe('AirportStateService owner', () => {
     let closed = '';
     state.pluginConnected('EDDF', { send: () => undefined, close: (r) => (closed = r) }, { cid: '111', callsign: 'EDDF_DEL' });
     feed.setControllers(new Map([['222', 'EDDF_GND']])); // 111 went offline
-    expect(state.pluginConnected('EDDF', link(), { cid: '222', callsign: 'EDDF_GND' })).toBeUndefined();
+    const newcomer = link();
+    expect(state.pluginConnected('EDDF', newcomer, { cid: '222', callsign: 'EDDF_GND' })).toBeUndefined();
+    // decided by the newcomer's own snapshot, which says whether it may write
+    expect(state.view('EDDF').owner).toEqual({ cid: '111', callsign: 'EDDF_DEL' });
+    state.handlePluginMessage(
+      'EDDF',
+      { type: 'snapshot', airport: 'EDDF', runways: { dep: ['18'], arr: [] }, flights: [DLH8EE] },
+      newcomer,
+    );
     expect(state.view('EDDF').owner).toEqual({ cid: '222', callsign: 'EDDF_GND' });
+    expect(state.view('EDDF').flights).toHaveLength(1); // its snapshot applies at once
     expect(closed).toMatch(/replaced/); // its plugin reconnects and joins as co-controller
+  });
+
+  it('keeps the master when the newcomer may not write either (two observers do not take turns)', () => {
+    let closed = '';
+    feed.setControllers(new Map());
+    const observer = (readOnly: boolean) => ({
+      type: 'snapshot' as const,
+      airport: 'EDDF',
+      runways: { dep: ['18'], arr: [] },
+      flights: [],
+      readOnly,
+      readOnlyReason: 'observer',
+    });
+    const first: PluginLink = { send: () => undefined, close: (r) => (closed = r) };
+    state.pluginConnected('EDDF', first, { cid: '111', callsign: 'EDDF_OBS' });
+    state.handlePluginMessage('EDDF', observer(true), first);
+    const second = link();
+    state.pluginConnected('EDDF', second, { cid: '222', callsign: 'EDDF_OBS' });
+    state.handlePluginMessage('EDDF', observer(true), second);
+    expect(state.view('EDDF').owner?.cid).toBe('111');
+    expect(closed).toBe('');
   });
 
   it('sends nothing while the feed does not confirm the owner', async () => {

@@ -1,6 +1,6 @@
 import { Injectable } from '@nestjs/common';
 import { Subject } from 'rxjs';
-import { AirportConfigService, LiveConfig } from '../config/airport-config.service';
+import { AirportConfigService } from '../config/airport-config.service';
 import { allSids, suggest } from './engine';
 import { Flight, Situation, Suggestion } from './types';
 
@@ -13,7 +13,7 @@ export class RulesService {
   /** emits the ICAO code when another config version became active */
   readonly changes = new Subject<string>();
 
-  constructor(private readonly config: AirportConfigService) {
+  constructor(readonly config: AirportConfigService) {
     config.changes.subscribe((icao) => {
       this.dropUnknownToggles(icao);
       this.changes.next(icao);
@@ -28,20 +28,6 @@ export class RulesService {
     const keep = (o: Record<string, boolean> | undefined, known: object) =>
       o && Object.fromEntries(Object.entries(o).filter(([k]) => k in known));
     this.settings.set(icao, { ...s, areas: keep(s.areas, airport.areas), customRules: keep(s.customRules, airport.customRules) });
-  }
-
-  /** The owner's vSID config while their plugin is connected; undefined returns to the stored versions. */
-  useLiveConfig(icao: string, live?: LiveConfig) {
-    this.config.setLive(icao, live);
-  }
-
-  /** Whether SID rules exist for the airport (a plugin may serve one without any config). */
-  hasConfig(icao: string): boolean {
-    return this.config.has(icao);
-  }
-
-  configSource(icao: string) {
-    return this.config.source(icao);
   }
 
   getSettings(icao: string): AirportSettings {

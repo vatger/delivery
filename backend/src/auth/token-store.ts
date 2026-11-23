@@ -2,6 +2,7 @@ import { createHash, randomBytes } from 'node:crypto';
 import { existsSync, mkdirSync, readFileSync, renameSync, writeFileSync } from 'node:fs';
 import { dirname, resolve } from 'node:path';
 import { Injectable, Optional } from '@nestjs/common';
+import { Subject } from 'rxjs';
 
 const hash = (token: string) => createHash('sha256').update(token).digest('hex');
 
@@ -13,6 +14,8 @@ const hash = (token: string) => createHash('sha256').update(token).digest('hex')
 export class TokenStore {
   private readonly file: string;
   private tokens: Record<string, { hash: string; createdAt: string }>;
+  /** emits the CID whose old token stopped working (new token or revoked): its open plugin connection is closed */
+  readonly revoked = new Subject<string>();
 
   constructor(@Optional() file?: string) {
     this.file = file ?? resolve(process.env.DATA_DIR ?? resolve(__dirname, '../../data'), 'tokens.json');
@@ -24,12 +27,14 @@ export class TokenStore {
     const token = `dlv_${randomBytes(24).toString('base64url')}`;
     this.tokens[cid] = { hash: hash(token), createdAt: new Date().toISOString() };
     this.persist();
+    this.revoked.next(cid);
     return token;
   }
 
   revoke(cid: string) {
     delete this.tokens[cid];
     this.persist();
+    this.revoked.next(cid);
   }
 
   createdAt(cid: string): string | undefined {

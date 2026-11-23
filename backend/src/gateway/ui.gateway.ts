@@ -5,7 +5,27 @@ import { WebSocket } from 'ws';
 import { sessionOf } from '../auth/session';
 import { AirportStateService } from '../state/airport-state.service';
 import { CLOSE_UNAUTHORIZED } from './plugin.gateway';
+
+export const CLOSE_FOREIGN_ORIGIN = 4403;
+
 import { uiMessageSchema } from './protocol';
+
+/**
+ * SameSite=Lax still sends the session cookie from another subdomain of the same site, so a browser socket must come
+ * from our own host (behind a proxy: X-Forwarded-Host). Clients without Origin (scripts) are no browser session.
+ */
+export function sameOrigin(req: IncomingMessage): boolean {
+  const { origin } = req.headers;
+  if (!origin) return true;
+  let host: string;
+  try {
+    host = new URL(origin).host;
+  } catch {
+    return false;
+  }
+  const forwarded = req.headers['x-forwarded-host'];
+  return [req.headers.host, ...(Array.isArray(forwarded) ? forwarded : (forwarded?.split(',') ?? []))].some((h) => h?.trim() === host);
+}
 
 /**
  * Browser flight list: ws://host/ui?airport=EDDF, logged-in users only (session cookie). Gets the full state on
@@ -16,9 +36,37 @@ import { uiMessageSchema } from './protocol';
 export class UiGateway implements OnGatewayConnection {
   private readonly log = new Logger(UiGateway.name);
 
-  constructor(private readonly state: AirportStateService) {}
+  /**
+   * The state per airport for the change being pushed: built once, not once per open tab (0.1 ms per flight and tab).
+   * Subscribed before any socket, so it is emptied before the sockets read it.
+   */
+  private readonly views = new Map<string, object>();
+
+  constructor(private readonly state: AirportStateService) {
+    state.changes.subscribe((icao) => this.views.delete(icao));
+  }
+
+  /** Full state without the viewer's readOnly; a fresh one when fresh is set (a new socket). */
+  private baseView(airport: string, fresh: boolean): object {
+    let msg = fresh ? undefined : this.views.get(airport);
+    if (!msg) {
+      try {
+        msg = this.state.view(airport);
+      } catch (e) {
+        msg = { type: 'noAirport', airport, reason: (e as Error).message };
+      }
+      this.views.set(airport, msg);
+    }
+    return msg;
+  }
 
   handleConnection(ws: WebSocket, req: IncomingMessage) {
+    if (!sameOrigin(req)) {
+      this.log.warn(`UI socket from origin ${req.headers.origin} refused`);
+      // not 4401: the UI reloads on that, which would loop
+      ws.close(CLOSE_FOREIGN_ORIGIN, 'foreign origin');
+      return;
+    }
     const user = sessionOf(req);
     if (!user) {
       ws.close(CLOSE_UNAUTHORIZED, 'not logged in');
@@ -35,11 +83,8 @@ export class UiGateway implements OnGatewayConnection {
       if (ws.readyState !== WebSocket.OPEN) return;
       let msg: object = { type: 'noAirport', airport: null, reason: 'your EuroScope plugin is not connected' };
       if (airport) {
-        try {
-          msg = this.state.view(airport, user.cid);
-        } catch (e) {
-          msg = { type: 'noAirport', airport, reason: (e as Error).message };
-        }
+        msg = this.baseView(airport, changed === undefined);
+        if ((msg as { type: string }).type === 'state') msg = { ...msg, readOnly: this.state.viewerBlocked(airport, user.cid) ?? null };
       }
       ws.send(JSON.stringify(msg));
     };

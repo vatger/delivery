@@ -1,7 +1,7 @@
 import { randomUUID } from 'node:crypto';
 import { Injectable, Logger, Optional } from '@nestjs/common';
 import { Subject } from 'rxjs';
-import { type AtisInfo, depAtis, VatsimFeedService } from '../auth/vatsim-feed.service';
+import { type AtisInfo, VatsimFeedService } from '../auth/vatsim-feed.service';
 import { airportFromVsidFiles, decodePluginFile, mtowTable, rnavTypes } from '../config/airport-config.service';
 import { apronFor, parseStands, Stand, standAt } from '../config/apron';
 import { ApronConfigService } from '../config/apron-config.service';
@@ -18,19 +18,7 @@ import {
 import { RulesService } from '../rules/rules.service';
 import { Suggestion } from '../rules/types';
 import { CdmServerService, startupFrequencies } from './cdm-server.service';
-import {
-  cldMessage,
-  clearanceText,
-  DclRequest,
-  dclTemplate,
-  FSM,
-  fsmMessage,
-  HoppieMessage,
-  parseCpdlc,
-  parseDclRequest,
-  parsePoll,
-  type StartupTexts,
-} from './dcl';
+import { CommandResult, DclDesk, DclHost, DclView } from './dcl-desk';
 import {
   AircraftData,
   buildRoute,
@@ -38,11 +26,14 @@ import {
   canStartUp,
   explicitSid,
   mergeCdm,
+  needsSquawk,
   parseCdm,
   requestLabels,
   startupDefault,
   toEngineFlight,
 } from './flight';
+
+export type { CommandResult } from './dcl-desk';
 
 export interface PluginLink {
   send(cmd: PluginCommand): void;
@@ -65,34 +56,6 @@ export interface FlightView extends Omit<PluginFlight, 'cdm'> {
   dcl?: DclView;
   /** open vSID request: queue label ("C2"), type and unix seconds it was made */
   request?: { label: string; type: string; since: number };
-}
-
-export type DclStatus = 'RCD' | 'SENT' | 'DONE' | 'VOICE' | 'TIMEOUT';
-
-export interface DclView {
-  status: DclStatus;
-  atis?: string;
-  stand?: string;
-  remarks?: string;
-  /** ISO time the request came in */
-  receivedAt: string;
-  /** the pilot's last answer to the clearance as sent (WILCO, UNABLE, STANDBY, CDA, ...) */
-  answer?: string;
-  /** clearance text that was sent, or (status RCD) what would go out with ES' current SID/runway */
-  text?: string;
-  preview?: { startup: string; noStartup: string };
-}
-
-interface DclEntry {
-  status: DclStatus;
-  request: DclRequest;
-  receivedAt: number;
-  sentAt?: number;
-  /** CPDLC message id of the clearance, answered by WILCO/UNABLE with this as reference */
-  min?: number;
-  startup?: boolean;
-  text?: string;
-  answer?: string;
 }
 
 export interface StateMessage {
@@ -132,11 +95,6 @@ export interface StateMessage {
   atis: AtisInfo[];
   flights: FlightView[];
   allSids: { sid: string; rwys: string[]; initial: number }[];
-}
-
-export interface CommandResult {
-  ok: boolean;
-  error?: string;
 }
 
 /** Controller behind the connected plugin: CID from the plugin token, callsign as reported by ES. */
@@ -192,13 +150,8 @@ interface AirportState {
   stands: Stand[];
   /** why there are no stands (file not found), shown in the UI */
   standsProblem?: string;
-  /** clearance text from the owner's TopSkyCPDLC.txt, or why there is none */
-  dclTemplate?: string;
-  dclProblem?: string;
-  dcl: Map<string, DclEntry>;
-  /** last CPDLC message id and running clearance number sent from this station */
-  dclMsgId: number;
-  dclNumber: number;
+  /** datalink clearances and the PDC text in use */
+  dcl: DclDesk;
   /** <StartupFrequencies> of the airport from the owner's CDMconfig.xml, or why there are none */
   startupFrequencies: string[];
   startupFrequenciesProblem?: string;
@@ -207,18 +160,10 @@ interface AirportState {
 }
 
 const COMMAND_TIMEOUT_MS = 10_000;
-/** like TopSky: a request without clearance, or a clearance without readback, falls back to voice */
-const DCL_REQUEST_TIMEOUT_MS = 10 * 60_000;
-const DCL_READBACK_TIMEOUT_MS = 5 * 60_000;
 const SQUAWK_MAX_ATTEMPTS = 3;
 /** a silent start-up approved here should show as "CLR-" on the CDM server within two of its polls */
 const STARTUP_CONFIRM_MS = 45_000;
 const SID_MAX_ATTEMPTS = 2;
-
-/** Codes that mean "nothing assigned yet". */
-export function needsSquawk(squawk: string): boolean {
-  return ['', '0000', '2000'].includes(squawk.trim());
-}
 
 /** Live picture per airport: what the plugin reports, the rule suggestions on top, and commands back to ES. */
 @Injectable()
@@ -316,10 +261,8 @@ export class AirportStateService {
         frequency: '',
         online: [],
         apronOverrides: {},
-        dcl: new Map(),
+        dcl: new DclDesk(this.dclHost(icao), this.dclTexts, this.feed),
         stands: [],
-        dclMsgId: 0,
-        dclNumber: 0,
         startupFrequencies: [],
         startupFrequenciesProblem: 'no CDMconfig.xml from the plugin yet',
         startupCleared: new Map(),
@@ -327,6 +270,21 @@ export class AirportStateService {
       this.airports.set(icao, s);
     }
     return s;
+  }
+
+  /** The airport as the DCL desk sees it; looked up on each call, as plugin and flights change. */
+  private dclHost(icao: string): DclHost {
+    return {
+      icao,
+      pluginConnected: () => !!this.state(icao).plugin,
+      flights: () => this.state(icao).flights,
+      frequency: () => this.state(icao).frequency,
+      nextFrequency: (f) => this.apronOf(icao, f).apron?.frequency,
+      send: (action, callsign, value, msgType) => this.send(icao, action, callsign, value, msgType),
+      setCleared: (callsign) => this.send(icao, 'setCleared', callsign, '1'),
+      giveStartup: (f) => this.giveStartup(icao, f),
+      changed: () => this.changes.next(icao),
+    };
   }
 
   /**
@@ -337,7 +295,7 @@ export class AirportStateService {
    */
   private autoAssignSids(icao: string) {
     const s = this.state(icao);
-    if (!s.autoSid || !s.plugin || this.writeBlocked(s) || s.sidBusy || !this.rules.hasConfig(icao)) return;
+    if (!s.autoSid || !s.plugin || this.writeBlocked(s) || s.sidBusy || !this.rules.config.has(icao)) return;
     const now = new Date();
     for (const f of s.flights) {
       if (f.cleared || f.planType?.toUpperCase() === 'V') continue;
@@ -410,187 +368,12 @@ export class AirportStateService {
   }
 
   /**
-   * One message to an aircraft over Hoppie, in the form its request used: telex, or a CPDLC uplink with
-   * response attribute ra (WU = WILCO/UNABLE expected, NE = no answer). min is the CPDLC message id to use.
-   */
-  private uplink(icao: string, callsign: string, text: string, telex: boolean, ra: 'WU' | 'NE', min?: number): Promise<CommandResult> {
-    const s = this.state(icao);
-    if (telex) return this.send(icao, 'hoppieSend', callsign, text, 'telex');
-    return this.send(icao, 'hoppieSend', callsign, `/data2/${min ?? ++s.dclMsgId}//${ra}/${text}`, 'cpdlc');
-  }
-
-  private handleHoppie(icao: string, m: HoppieMessage) {
-    const s = this.state(icao);
-    const entry = s.dcl.get(m.from);
-    if (m.type === 'telex') {
-      const request = parseDclRequest(m.packet);
-      if (request) return this.dclRequest(icao, m.from, request);
-      if (entry?.status === 'SENT' && /^CDA\b/i.test(m.packet)) return this.dclAnswered(icao, m.from, 'CDA');
-    } else if (m.type === 'cpdlc') {
-      const p = parseCpdlc(m.packet);
-      if (!p || entry?.status !== 'SENT' || p.mrn !== entry.min) return;
-      this.dclAnswered(icao, m.from, p.text);
-    }
-  }
-
-  private dclRequest(icao: string, callsign: string, request: DclRequest) {
-    const s = this.state(icao);
-    const now = new Date();
-    if (!s.flights.some((f) => f.callsign === callsign)) {
-      this.uplink(icao, callsign, fsmMessage(icao, callsign, FSM.noFlightPlan, request.telex, now), request.telex, 'NE');
-      return;
-    }
-    // the plugin should not even be online then; a request that still comes in is sent to voice right away
-    if (!this.dclSource(icao).template) {
-      this.uplink(icao, callsign, fsmMessage(icao, callsign, FSM.voice, request.telex, now), request.telex, 'NE');
-      return;
-    }
-    s.dcl.set(callsign, { status: 'RCD', request, receivedAt: now.getTime() });
-    this.uplink(icao, callsign, fsmMessage(icao, callsign, FSM.received, request.telex, now), request.telex, 'NE');
-  }
-
-  /**
-   * The pilot's answer to the clearance, kept as sent. WILCO/CDA confirm it: ES clearance flag and, if given,
-   * start-up. UNABLE sends the pilot to voice; STANDBY waits again; anything else is only shown.
-   */
-  private async dclAnswered(icao: string, callsign: string, answer: string) {
-    const s = this.state(icao);
-    const e = s.dcl.get(callsign)!;
-    e.answer = answer;
-    this.changes.next(icao);
-    if (answer.startsWith('STANDBY')) e.sentAt = Date.now(); // the readback timeout starts again
-    if (answer.startsWith('UNABLE')) {
-      e.status = 'VOICE';
-      // the request was accepted and a clearance sent, so not "RCD REJECTED": the clearance is cancelled
-      this.uplink(icao, callsign, fsmMessage(icao, callsign, FSM.cancelled, e.request.telex, new Date()), e.request.telex, 'NE');
-    }
-    if (!/^(WILCO|CDA)\b/.test(answer)) return;
-    e.status = 'DONE';
-    this.uplink(icao, callsign, fsmMessage(icao, callsign, FSM.confirmed, e.request.telex, new Date()), e.request.telex, 'NE');
-    const r = await this.send(icao, 'setCleared', callsign, '1');
-    const flight = s.flights.find((f) => f.callsign === callsign);
-    if (r.ok && e.startup && flight && canStartUp(flight.groundState)) {
-      const st = await this.giveStartup(icao, flight);
-      if (!st.ok) this.log.warn(`${icao} DCL ${callsign} confirmed, but the start-up failed: ${st.error}`);
-    }
-    if (!r.ok) this.log.warn(`${icao} DCL ${callsign} confirmed, but setting the clearance flag failed: ${r.error}`);
-  }
-
-  /** Runs with every snapshot: falls back to voice after the timeouts, forgets flights that left the list. */
-  private expireDcl(icao: string) {
-    const s = this.state(icao);
-    const now = new Date();
-    for (const [callsign, e] of s.dcl) {
-      if (!s.flights.some((f) => f.callsign === callsign)) {
-        s.dcl.delete(callsign);
-        continue;
-      }
-      const lines =
-        e.status === 'RCD' && now.getTime() - e.receivedAt > DCL_REQUEST_TIMEOUT_MS
-          ? FSM.requestTimeout
-          : e.status === 'SENT' && now.getTime() - (e.sentAt ?? 0) > DCL_READBACK_TIMEOUT_MS
-            ? FSM.cancelled
-            : undefined;
-      if (!lines) continue;
-      e.status = 'TIMEOUT';
-      this.uplink(icao, callsign, fsmMessage(icao, callsign, lines, e.request.telex, now), e.request.telex, 'NE');
-    }
-  }
-
-  private dclView(icao: string, f: PluginFlight): DclView | undefined {
-    const s = this.state(icao);
-    const e = s.dcl.get(f.callsign);
-    if (!e) return undefined;
-    const { atis, stand, remarks } = e.request;
-    const view: DclView = {
-      status: e.status,
-      atis,
-      stand,
-      remarks,
-      receivedAt: new Date(e.receivedAt).toISOString(),
-      text: e.text,
-      answer: e.answer,
-    };
-    const { template, constants, startupTexts } = this.dclSource(icao);
-    if (e.status === 'RCD' && template && f.sid && f.rwy && !needsSquawk(f.squawk) && s.frequency) {
-      const data = {
-        dest: f.dest,
-        rwy: f.rwy,
-        sid: f.sid,
-        squawk: f.squawk,
-        frequency: s.frequency,
-        nextFrequency: this.apronOf(icao, f).apron?.frequency,
-        atis: this.clearanceAtis(icao, e),
-      };
-      view.preview = {
-        startup: clearanceText(template, { ...data, startup: true }, constants, startupTexts),
-        noStartup: clearanceText(template, { ...data, startup: false }, constants, startupTexts),
-      };
-    }
-    return view;
-  }
-
-  /** The clearance carries the current DEP ATIS; the pilot's letter only when no ATIS is online. */
-  private clearanceAtis(icao: string, e: DclEntry): string | undefined {
-    return depAtis(this.feed?.atis(icao) ?? []) ?? e.request.atis;
-  }
-
-  private async sendDcl(icao: string, flight: PluginFlight, msg: Extract<UiMessage, { type: 'sendDcl' }>): Promise<CommandResult> {
-    const s = this.state(icao);
-    const e = s.dcl.get(flight.callsign);
-    if (e?.status !== 'RCD') return { ok: false, error: 'no open DCL request' };
-    if (needsSquawk(flight.squawk)) return { ok: false, error: 'no squawk assigned yet' };
-    if (!s.frequency) return { ok: false, error: 'no primary frequency set in EuroScope' };
-    const source = this.dclSource(icao);
-    if (!source.template) return { ok: false, error: `DCL not available: ${source.problem}` };
-    const body = clearanceText(
-      source.template,
-      {
-        dest: flight.dest,
-        rwy: msg.rwy,
-        sid: msg.sid,
-        squawk: flight.squawk,
-        frequency: s.frequency,
-        nextFrequency: this.apronOf(icao, flight).apron?.frequency,
-        atis: this.clearanceAtis(icao, e),
-        startup: msg.startup,
-        remarks: msg.remarks,
-      },
-      source.constants,
-      source.startupTexts,
-    );
-    const telex = e.request.telex;
-    const min = ++s.dclMsgId;
-    // marked SENT before the uplink so an early readback finds it
-    Object.assign(e, { status: 'SENT', sentAt: Date.now(), min, startup: msg.startup, text: body });
-    const r = await this.uplink(
-      icao,
-      flight.callsign,
-      cldMessage(icao, flight.callsign, ++s.dclNumber, body, telex, new Date()),
-      telex,
-      'WU',
-      min,
-    );
-    if (!r.ok) Object.assign(e, { status: 'RCD', sentAt: undefined, min: undefined, text: undefined });
-    this.changes.next(icao);
-    return r;
-  }
-
-  private async rejectDcl(icao: string, callsign: string): Promise<CommandResult> {
-    const e = this.state(icao).dcl.get(callsign);
-    if (e?.status !== 'RCD') return { ok: false, error: 'no open DCL request' };
-    const r = await this.uplink(icao, callsign, fsmMessage(icao, callsign, FSM.voice, e.request.telex, new Date()), e.request.telex, 'NE');
-    if (r.ok) e.status = 'VOICE';
-    this.changes.next(icao);
-    return r;
-  }
-
-  /**
    * A plugin announced itself. The same controller reconnecting replaces the old link. Another controller joins as
-   * co-controller while the master may write (connected as controller and confirmed by the feed), else becomes
-   * master. Returns a refusal reason (there is none at the moment), undefined when the plugin is accepted.
+   * co-controller; it takes over (takeOver) once its own snapshot shows it may write while the master may not.
+   * Deciding at hello made two blocked plugins (two observers) throw each other out on every reconnect.
+   * Returns a refusal reason (there is none at the moment), undefined when the plugin is accepted.
    */
-  pluginConnected(icao: string, link: PluginLink, owner?: PluginOwner): string | undefined {
+  pluginConnected(icao: string, link: PluginLink, owner?: PluginOwner, takeOver = false): string | undefined {
     const s = this.state(icao);
     const old = s.secondaries.find((x) => x.link === link || (owner && x.owner?.cid === owner.cid));
     if (old) {
@@ -598,7 +381,7 @@ export class AirportStateService {
       if (old.link !== link) old.link.close?.('replaced by a newer connection');
     }
     const same = old?.link === link ? old : undefined;
-    if (s.plugin && s.plugin !== link && s.owner && owner && s.owner.cid !== owner.cid && !this.writeBlocked(s)) {
+    if (s.plugin && s.plugin !== link && s.owner && owner && s.owner.cid !== owner.cid && !takeOver) {
       s.secondaries.push({ ...same, cached: same?.cached ?? new Map(), link, owner });
       // only one Hoppie station per airport: the master's
       const master = s.owner.callsign ?? `CID ${s.owner.cid}`;
@@ -606,16 +389,15 @@ export class AirportStateService {
       this.changes.next(icao);
       return undefined;
     }
-    // a blocked master (observer, old plugin) is closed; its plugin reconnects and joins as co-controller
+    // a replaced master (blocked: observer, old plugin) is closed; its plugin reconnects and joins as co-controller
     if (s.plugin && s.plugin !== link) s.plugin.close?.('replaced by a newer connection');
     if (s.plugin !== link) {
       // a new connection sends its own vSID folder right after hello; a repeated hello (new callsign) keeps it
       s.aircraft = undefined;
       s.pluginVersion = undefined;
       s.vsidProblem = undefined;
-      s.dclTemplate = undefined;
-      s.dclProblem = undefined;
-      this.rules.useLiveConfig(icao);
+      s.dcl.forgetTopsky();
+      this.rules.config.setLive(icao);
     }
     s.plugin = link;
     s.owner = owner;
@@ -636,13 +418,13 @@ export class AirportStateService {
     };
     if (!msg.path) {
       s.vsidProblem = `no vSID folder: ${msg.error || 'not found'}`;
-      this.rules.useLiveConfig(icao);
+      this.rules.config.setLive(icao);
       return;
     }
     const r = airportFromVsidFiles(icao, msg.files);
     s.vsidProblem = r.airport ? undefined : `vSID config not used: ${r.errors.slice(0, 3).join('; ')}`;
     if (s.vsidProblem) this.log.warn(`${icao} ${s.vsidProblem}`);
-    this.rules.useLiveConfig(icao, r.airport && { airport: r.airport, raw: r.raw, source: `${msg.path}\\${r.file}` });
+    this.rules.config.setLive(icao, r.airport && { airport: r.airport, raw: r.raw, source: `${msg.path}\\${r.file}` });
   }
 
   /** Stand from the aircraft position and the apron its stand belongs to. */
@@ -676,9 +458,8 @@ export class AirportStateService {
     // the owner's vSID config leaves with their plugin
     s.aircraft = undefined;
     s.vsidProblem = undefined;
-    s.dclTemplate = undefined;
-    s.dclProblem = undefined;
-    this.rules.useLiveConfig(icao);
+    s.dcl.forgetTopsky();
+    this.rules.config.setLive(icao);
     // a co-controller takes over, one that may write first
     const next = s.secondaries.find((x) => !this.linkBlocked(x)) ?? s.secondaries[0];
     if (next) {
@@ -699,6 +480,11 @@ export class AirportStateService {
       const before = this.linkBlocked(sec);
       if (msg.type === 'hello') sec.pluginVersion = msg.version;
       if (msg.type === 'snapshot') sec.readOnly = msg.readOnly ? msg.readOnlyReason || 'read-only' : undefined;
+      if (msg.type === 'snapshot' && !this.linkBlocked(sec) && this.writeBlocked(s0)) {
+        this.log.log(`${icao}: master may not write, ${sec.owner?.callsign ?? sec.owner?.cid ?? '?'} takes over`);
+        this.pluginConnected(icao, link, sec.owner, true);
+        return;
+      }
       if (this.linkBlocked(sec) !== before) this.changes.next(icao);
       return;
     }
@@ -723,7 +509,11 @@ export class AirportStateService {
         s.frequency = msg.frequency ?? '';
         s.online = msg.online ?? [];
         s.datalink = msg.datalink;
-        this.expireDcl(icao);
+        s.dcl.expire();
+        // a callsign that comes back (reconnect, next day's flight) starts over, else its attempts run out for good
+        const present = new Set(s.flights.map((f) => f.callsign));
+        for (const cs of s.sidAuto.keys()) if (!present.has(cs)) s.sidAuto.delete(cs);
+        for (const cs of s.squawkRequested.keys()) if (!present.has(cs)) s.squawkRequested.delete(cs);
         this.endFinishedRequests(icao);
         for (const cs of s.startupCleared.keys()) if (this.cdm.get(icao, cs)?.request !== 'STUP') s.startupCleared.delete(cs);
         this.autoAssignSids(icao);
@@ -743,19 +533,10 @@ export class AirportStateService {
         s.standsProblem = s.stands.length ? undefined : msg.error || `no stands for ${icao} in ${msg.path || 'GRpluginStands.txt'}`;
         break;
       }
-      case 'dcl': {
-        const s = this.state(icao);
-        s.dclTemplate = dclTemplate(decodePluginFile(msg.content), icao);
-        s.dclProblem = s.dclTemplate ? undefined : msg.error || `no DCL line for ${icao} in ${msg.path}`;
-        // the first TopSky line of an airport becomes its server text, edited in the admin area from then on
-        try {
-          if (s.dclTemplate && this.dclTexts?.adopt(icao, s.dclTemplate)) this.log.log(`${icao} DCL text taken from TopSky`);
-        } catch (err) {
-          this.log.warn(`${icao} could not save the TopSky DCL text: ${(err as Error).message}`);
-        }
+      case 'dcl':
+        this.state(icao).dcl.topskyFile(msg);
         this.sendDclAllowed(icao);
         break;
-      }
       case 'cdmConfig': {
         const s = this.state(icao);
         s.startupFrequencies = startupFrequencies(decodePluginFile(msg.content), icao);
@@ -768,7 +549,7 @@ export class AirportStateService {
         this.useVsid(icao, msg);
         break;
       case 'hoppie':
-        for (const m of parsePoll(msg.raw)) this.handleHoppie(icao, m);
+        this.state(icao).dcl.poll(msg.raw);
         break;
       case 'result':
         this.pending.get(msg.id)?.({ ok: msg.ok, error: msg.error });
@@ -798,10 +579,14 @@ export class AirportStateService {
       settings: this.rules.getSettings(icao),
       toggles: this.rules.toggles(icao),
       squawk: { providers: s.squawkProviders, auto: s.autoSquawk },
-      config: { source: this.rules.configSource(icao).kind, detail: this.rules.configSource(icao).detail, problem: s.vsidProblem ?? null },
+      config: {
+        source: this.rules.config.source(icao).kind,
+        detail: this.rules.config.source(icao).detail,
+        problem: s.vsidProblem ?? null,
+      },
       autoSid: s.autoSid,
       datalink: s.datalink ?? null,
-      dcl: { source: this.dclSource(icao).source, problem: this.dclSource(icao).problem ?? null },
+      dcl: { source: s.dcl.source().source, problem: s.dcl.source().problem ?? null },
       atis: this.feed?.atis(icao) ?? [],
       stands: { count: s.stands.length, problem: s.standsProblem ?? null, aprons: !!this.aprons?.get(icao) },
       aprons: this.apronList(icao),
@@ -821,7 +606,7 @@ export class AirportStateService {
           rnav: flight.rnav,
           suggestion: this.rules.suggest(icao, flight, now),
           startup: canStartUp(f.groundState) ? startupDefault(cdm, now) : undefined,
-          dcl: this.dclView(icao, f),
+          dcl: s.dcl.view(f),
           request: f.vsidReq && { label: requests.get(f.callsign)!, type: f.vsidReq.type, since: f.vsidReq.since },
           ...this.apronOf(icao, f),
         };
@@ -901,9 +686,9 @@ export class AirportStateService {
         return this.send(icao, 'assignSquawk', msg.callsign, vfr ? 'vfr' : 'ifr');
       }
       case 'sendDcl':
-        return this.sendDcl(icao, flight, msg);
+        return this.state(icao).dcl.send(flight, msg);
       case 'rejectDcl':
-        return this.rejectDcl(icao, msg.callsign);
+        return this.state(icao).dcl.reject(msg.callsign);
       case 'cdm':
         if (!msg.action.startsWith('set') || msg.action === 'setRea') return this.send(icao, 'cdm', msg.callsign, msg.action);
         // only the TOBT can be removed with an empty time
@@ -957,30 +742,11 @@ export class AirportStateService {
     }
   }
 
-  /**
-   * The PDC text for the airport: the admin's text first, else the DCL line of the owner's TopSkyCPDLC.txt.
-   * Without either, problem says why and DCL stays off.
-   */
-  private dclSource(icao: string): {
-    source: 'server' | 'topsky' | null;
-    template?: string;
-    constants?: Record<string, string>;
-    startupTexts?: StartupTexts;
-    problem?: string;
-  } {
-    const own = this.dclTexts?.textFor(icao);
-    if (own) return { source: 'server', template: own.template, constants: own.constants, startupTexts: own.startupTexts };
-    const s = this.state(icao);
-    if (s.dclTemplate) return { source: 'topsky', template: s.dclTemplate };
-    const topsky = s.dclProblem ?? (s.plugin ? 'TopSkyCPDLC.txt not received yet' : 'plugin not connected');
-    return { source: null, problem: `no PDC text for ${icao} in the admin area, and none from TopSky (${topsky})` };
-  }
-
   /** Tells the plugin whether it may run the DCL station; sent even while read-only, the plugin then polls nothing anyway. */
   private sendDclAllowed(icao: string) {
     const plugin = this.state(icao).plugin;
     if (!plugin) return;
-    const { template, problem } = this.dclSource(icao);
+    const { template, problem } = this.state(icao).dcl.source();
     plugin.send({ type: 'cmd', id: randomUUID(), action: 'dclAllowed', callsign: '', value: template ? '' : problem! });
   }
 

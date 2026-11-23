@@ -142,6 +142,11 @@ export function startupDefault(cdm: CdmTimes | undefined, now: Date): { approved
   return { approved: false, reason: `TSAT ${cdm.tsat}Z in ${inMin} min` };
 }
 
+/** Codes that mean "nothing assigned yet". */
+export function needsSquawk(squawk: string): boolean {
+  return ['', '0000', '2000'].includes(squawk.trim());
+}
+
 /** Ground states from which start-up still makes sense; later ones (PUSH, TAXI, ...) are never set back. */
 export function canStartUp(groundState: string): boolean {
   return ['', 'ONFREQ', 'DE-ICE'].includes(groundState);
