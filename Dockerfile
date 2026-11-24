@@ -1,5 +1,5 @@
 # One image: NestJS backend that also serves the built frontend.
-# docker run -p 8080:8080 -v delivery-data:/data --env-file backend/.env ghcr.io/frenkii/delivery
+# docker run -p 8080:8080 -v delivery-data:/data --env-file backend/.env ghcr.io/vatger/delivery
 
 FROM node:24-alpine AS frontend
 WORKDIR /src/frontend
