@@ -103,8 +103,8 @@ clearance flag, squawk via CCAMS/TopSky and CDM functions only via `StartTagFunc
 ## Workflow
 
 - **Backlog = GitHub Issues** of `vatger/delivery` (template `.github/ISSUE_TEMPLATE/observation.yml`: type, where,
-  expected, prio must/should/nice). `OBSERVATIONS.md` (the user's notes from live sessions) and `FINDINGS.md`
-  (app-tester runs) are local intake only: turn open entries into issues when asked, then mark them as moved.
+  expected, prio must/should/nice). New items go straight into issues. `OBSERVATIONS.md` and `FINDINGS.md` (local)
+  are history from before the switch: do not migrate them.
 - **One branch per issue**, never commit to `main`: `feat/<issue>-<slug>`, `fix/<issue>-<slug>` or `chore/<slug>`.
   Open a PR against `main` with `Closes #<issue>`, fill the PR template (what was tested, what still needs real ES)
   and leave merging to the user (squash). Do not push or open a PR unless the user asks.
