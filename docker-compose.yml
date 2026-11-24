@@ -1,8 +1,7 @@
-# docker compose up -d   (pulls the image from GHCR; without registry access it builds from the Dockerfile)
+# docker compose up -d   (pulls the image from GHCR; to build locally instead: docker build -t ghcr.io/vatger/delivery:latest .)
 services:
   delivery:
-    image: ghcr.io/frenkii/delivery:latest
-    build: .
+    image: ghcr.io/vatger/delivery:latest
     restart: unless-stopped
     # same uid as Arcane, so both can read and write ./data
     user: "65532:65532"
