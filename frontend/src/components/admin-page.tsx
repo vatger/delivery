@@ -1,5 +1,6 @@
 import { ArrowLeft } from 'lucide-react';
 import { useCallback, useEffect, useState } from 'react';
+import { AuditLog } from '@/components/audit-log';
 import { DclEditor } from '@/components/dcl-editor';
 import { Button } from '@/components/ui/button';
 import { api, type User } from '@/lib/auth';
@@ -53,10 +54,10 @@ export function AdminPage({ user }: { user: User }) {
   /** airports added here that have nothing stored yet */
   const [added, setAdded] = useState<string[]>([]);
   const [newIcao, setNewIcao] = useState('');
-  /** the PDC text editor is open instead of a draft */
-  const [pdc, setPdc] = useState(false);
+  /** the PDC text editor or the audit log is open instead of a draft */
+  const [panel, setPanel] = useState<'pdc' | 'log'>();
   useEffect(() => {
-    if (draft) setPdc(false);
+    if (draft) setPanel(undefined);
   }, [draft]);
 
   const reload = useCallback(
@@ -222,17 +223,28 @@ export function AdminPage({ user }: { user: User }) {
               Add airport
             </Button>
           </form>
-          <button
-            type="button"
-            onClick={() => {
-              setDraft(undefined);
-              setPdc(true);
-            }}
-            className={cn('mb-4 w-full rounded-md px-2 py-1.5 text-left hover:bg-muted', pdc && 'bg-muted ring-1 ring-border')}
-          >
-            PDC texts
-            <span className="block truncate text-xs text-muted-foreground">datalink clearance texts and their airports</span>
-          </button>
+          {(
+            [
+              ['pdc', 'PDC texts', 'datalink clearance texts and their airports'],
+              ['log', 'Log', 'who did what, by day; today live'],
+            ] as const
+          ).map(([key, title, hint]) => (
+            <button
+              key={key}
+              type="button"
+              onClick={() => {
+                setDraft(undefined);
+                setPanel(key);
+              }}
+              className={cn(
+                'mb-2 w-full rounded-md px-2 py-1.5 text-left last-of-type:mb-4 hover:bg-muted',
+                panel === key && 'bg-muted ring-1 ring-border',
+              )}
+            >
+              {title}
+              <span className="block truncate text-xs text-muted-foreground">{hint}</span>
+            </button>
+          ))}
           {list &&
             [
               ...Object.entries(list.airports),
@@ -318,8 +330,10 @@ export function AdminPage({ user }: { user: User }) {
         </nav>
 
         <main className="flex min-w-0 flex-1 flex-col gap-3 p-4">
-          {pdc ? (
+          {panel === 'pdc' ? (
             <DclEditor onSaved={reload} />
+          ) : panel === 'log' ? (
+            <AuditLog />
           ) : !draft ? (
             <>
               {/* e.g. "Deleted." after removing a version */}

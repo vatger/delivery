@@ -1,6 +1,7 @@
 import { mkdtempSync, readFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
+import { type AuditEntry, AuditLogService, actorContext } from '../audit/audit-log.service';
 import { parseAtis, VatsimFeedService } from '../auth/vatsim-feed.service';
 import { AirportConfigService, mtowTable } from '../config/airport-config.service';
 import { ApronConfigService } from '../config/apron-config.service';
@@ -1147,5 +1148,39 @@ describe('AirportStateService airport without config', () => {
     });
     expect(state.view('EDDK').config.source).toBe('vsid');
     expect(() => state.pluginDisconnected('EDDK', link)).not.toThrow();
+  });
+});
+
+describe('AirportStateService audit log', () => {
+  it('logs ES commands under the controller of the UI action, automatic ones as system', async () => {
+    const audit = new AuditLogService(mkdtempSync(join(tmpdir(), 'audit-')));
+    const state = new AirportStateService(new RulesService(testConfigs()), new CdmServerService(), undefined, undefined, undefined, audit);
+    state.handleUiMessage('EDDF', { type: 'settings', autoSid: false });
+    state.squawkGapMs = 0;
+    const plugin = fakePlugin(state);
+    state.pluginConnected('EDDF', plugin.link, { cid: '1000001', callsign: 'EDDF_DEL' });
+    state.handlePluginMessage('EDDF', { type: 'hello', airport: 'EDDF', version: PLUGIN_VERSION, squawkProviders: ['ccams'] });
+    state.handlePluginMessage('EDDF', {
+      type: 'snapshot',
+      airport: 'EDDF',
+      runways: { dep: ['18'], arr: [] },
+      flights: [
+        { ...DLH8EE, squawk: '1000', cleared: true, groundState: '' },
+        { ...DLH8EE, callsign: 'BAW1' },
+      ],
+    });
+    await actorContext.run({ cid: '1234567', name: 'Jane' }, () =>
+      state.handleUiMessage('EDDF', { type: 'startup', callsign: 'DLH8EE', manual: true }),
+    );
+    await new Promise((r) => setTimeout(r, 10));
+
+    const entries = audit.read(new Date().toISOString().slice(0, 10));
+    const line = (e: AuditEntry) => [e.kind, e.by, e.callsign, e.action, e.value].filter(Boolean).join(' ');
+    expect(entries.map(line)).toEqual([
+      'link 1000001 master connected',
+      'cmd system BAW1 assignSquawk ifr',
+      'cmd 1234567 DLH8EE setGroundState ST-UP',
+    ]);
+    expect(entries[2]).toMatchObject({ name: 'Jane', ok: true });
   });
 });

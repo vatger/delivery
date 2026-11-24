@@ -12,6 +12,8 @@ services:
       SESSION_SECRET: change-me-to-a-long-random-string
       # CIDs that may edit airport configs on /admin, comma separated
       ADMIN_CIDS: ""
+      # days the audit log (/admin → Log) is kept
+      LOG_RETENTION_DAYS: "30"
       # VATGER OAuth; AUTHORIZE_URI, TOKEN_URI and USER_URI default to the vatsim-germany.org endpoints
       CLIENT_ID: ""
       CLIENT_SECRET: ""

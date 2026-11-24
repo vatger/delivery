@@ -1,6 +1,7 @@
 import { randomUUID } from 'node:crypto';
 import { Injectable, Logger, Optional } from '@nestjs/common';
 import { Subject } from 'rxjs';
+import { AuditLogService, actorContext } from '../audit/audit-log.service';
 import { type AtisInfo, VatsimFeedService } from '../auth/vatsim-feed.service';
 import { airportFromVsidFiles, decodePluginFile, mtowTable, rnavTypes } from '../config/airport-config.service';
 import { apronFor, parseStands, Stand, standAt } from '../config/apron';
@@ -192,6 +193,7 @@ export class AirportStateService {
     @Optional() private readonly feed?: VatsimFeedService,
     @Optional() private readonly aprons?: ApronConfigService,
     @Optional() private readonly dclTexts?: DclConfigService,
+    @Optional() private readonly audit?: AuditLogService,
   ) {
     dclTexts?.changes.subscribe((icaos) => {
       for (const icao of icaos) {
@@ -284,6 +286,7 @@ export class AirportStateService {
       setCleared: (callsign) => this.send(icao, 'setCleared', callsign, '1'),
       giveStartup: (f) => this.giveStartup(icao, f),
       changed: () => this.changes.next(icao),
+      audit: (callsign, action, value) => this.audit?.write({ airport: icao, kind: 'dcl', by: 'pilot', callsign, action, value }),
     };
   }
 
@@ -294,6 +297,8 @@ export class AirportStateService {
    * Runs again after each answer, so the list is worked through one flight at a time.
    */
   private autoAssignSids(icao: string) {
+    // started from a UI action (settings): still the backend's own work, not the controller's
+    if (actorContext.getStore()) return void actorContext.exit(() => this.autoAssignSids(icao));
     const s = this.state(icao);
     if (!s.autoSid || !s.plugin || this.writeBlocked(s) || s.sidBusy || !this.rules.config.has(icao)) return;
     const now = new Date();
@@ -343,6 +348,7 @@ export class AirportStateService {
    * itself shows up with a later snapshot.
    */
   private autoAssignSquawks(icao: string) {
+    if (actorContext.getStore()) return void actorContext.exit(() => this.autoAssignSquawks(icao));
     const s = this.state(icao);
     if (!s.autoSquawk || !s.plugin || this.writeBlocked(s) || s.squawkBusy) return;
     const now = Date.now();
@@ -383,6 +389,7 @@ export class AirportStateService {
     const same = old?.link === link ? old : undefined;
     if (s.plugin && s.plugin !== link && s.owner && owner && s.owner.cid !== owner.cid && !takeOver) {
       s.secondaries.push({ ...same, cached: same?.cached ?? new Map(), link, owner });
+      this.linkLog(icao, owner, 'co-controller connected');
       // only one Hoppie station per airport: the master's
       const master = s.owner.callsign ?? `CID ${s.owner.cid}`;
       link.send({ type: 'cmd', id: randomUUID(), action: 'dclAllowed', callsign: '', value: `DCL runs at ${master}` });
@@ -399,6 +406,7 @@ export class AirportStateService {
       s.dcl.forgetTopsky();
       this.rules.config.setLive(icao);
     }
+    if (s.plugin !== link || s.owner?.cid !== owner?.cid) this.linkLog(icao, owner, takeOver ? 'takes over as master' : 'master connected');
     s.plugin = link;
     s.owner = owner;
     s.readOnly = undefined; // the new plugin reports its own state with the next snapshot
@@ -448,11 +456,13 @@ export class AirportStateService {
     const s = this.state(icao);
     const secondary = s.secondaries.findIndex((x) => x.link === link);
     if (secondary >= 0) {
+      this.linkLog(icao, s.secondaries[secondary].owner, 'co-controller disconnected');
       s.secondaries.splice(secondary, 1);
       this.changes.next(icao);
       return;
     }
     if (s.plugin !== link) return; // a newer connection already took over
+    this.linkLog(icao, s.owner, 'master disconnected');
     s.plugin = undefined;
     s.owner = undefined;
     // the owner's vSID config leaves with their plugin
@@ -504,7 +514,9 @@ export class AirportStateService {
       case 'snapshot': {
         const s = this.state(icao);
         this.rules.updateSettings(icao, { depRwys: msg.runways.dep, arrRwys: msg.runways.arr });
-        s.readOnly = msg.readOnly ? msg.readOnlyReason || 'read-only' : undefined;
+        const readOnly = msg.readOnly ? msg.readOnlyReason || 'read-only' : undefined;
+        if (readOnly !== s.readOnly) this.linkLog(icao, s.owner, readOnly ? 'read-only' : 'writable', readOnly);
+        s.readOnly = readOnly;
         s.flights = msg.flights;
         s.frequency = msg.frequency ?? '';
         s.online = msg.online ?? [];
@@ -754,7 +766,25 @@ export class AirportStateService {
     plugin.send({ type: 'cmd', id: randomUUID(), action: 'dclAllowed', callsign: '', value: template ? '' : problem! });
   }
 
-  private send(
+  /** A plugin connection change, logged under the controller whose plugin it is. */
+  private linkLog(icao: string, owner: PluginOwner | undefined, action: string, value?: string) {
+    this.audit?.write({ airport: icao, kind: 'link', by: owner?.cid ?? '?', name: owner?.callsign, action, value });
+  }
+
+  /** Every command to ES, logged with its result and who caused it (the controller of the UI action, else "system"). */
+  private async send(
+    icao: string,
+    action: PluginAction,
+    callsign: string,
+    value: string,
+    msgType?: PluginCommand['msgType'],
+  ): Promise<CommandResult> {
+    const r = await this.sendToPlugin(icao, action, callsign, value, msgType);
+    this.audit?.write({ airport: icao, kind: 'cmd', callsign, action, value, ok: r.ok, ...(r.error && { error: r.error }) });
+    return r;
+  }
+
+  private sendToPlugin(
     icao: string,
     action: PluginAction,
     callsign: string,
