@@ -1,21 +1,21 @@
 # One image: NestJS backend that also serves the built frontend.
 # docker run -p 8080:8080 -v delivery-data:/data --env-file backend/.env ghcr.io/frenkii/delivery
 
-FROM node:20-alpine AS frontend
+FROM node:24-alpine AS frontend
 WORKDIR /src/frontend
 COPY frontend/package.json frontend/package-lock.json ./
 RUN npm ci
 COPY frontend/ ./
 RUN npm run build
 
-FROM node:20-alpine AS backend
+FROM node:24-alpine AS backend
 WORKDIR /src/backend
 COPY backend/package.json backend/package-lock.json ./
 RUN npm ci
 COPY backend/ ./
 RUN npx nest build && npm prune --omit=dev
 
-FROM node:20-alpine
+FROM node:24-alpine
 ENV NODE_ENV=production PORT=8080 DATA_DIR=/data STATIC_DIR=/app/frontend/dist
 WORKDIR /app
 COPY --from=backend /src/backend/package.json backend/package.json
