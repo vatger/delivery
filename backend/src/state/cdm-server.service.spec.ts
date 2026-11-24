@@ -1,4 +1,4 @@
-import { parseDepAirport, startupFrequencies } from './cdm-server.service';
+import { CdmServerService, parseDepAirport, startupFrequencies } from './cdm-server.service';
 
 // Trimmed from GET https://viffsys.up.railway.app/ifps/depAirport?airport=EDDF on 2026-10-24.
 const response = [
@@ -83,5 +83,37 @@ describe('startupFrequencies', () => {
     expect(startupFrequencies(xml, 'EDDM')).toEqual(['121.705']);
     expect(startupFrequencies(xml, 'EDDL')).toEqual([]);
     expect(startupFrequencies('<CDM/>', 'EDDF')).toEqual([]);
+  });
+});
+
+describe('CdmServerService.boost', () => {
+  const realFetch = global.fetch;
+  afterEach(() => {
+    global.fetch = realFetch;
+    jest.useRealTimers();
+  });
+
+  it('fetches on snapshots for a while after a CDM function, throttled', async () => {
+    jest.useFakeTimers({ now: 100_000, doNotFake: ['nextTick', 'setImmediate'] });
+    const fetchMock = jest.fn().mockResolvedValue({ ok: true, json: async () => [] });
+    global.fetch = fetchMock as unknown as typeof fetch;
+    const cdm = new CdmServerService();
+    cdm.track('EDDF');
+
+    cdm.refreshSoon('EDDF', []); // nothing stale, no boost
+    expect(fetchMock).not.toHaveBeenCalled();
+
+    cdm.boost('EDDF');
+    cdm.refreshSoon('EDDF', []);
+    cdm.refreshSoon('EDDF', []); // within 4 s
+    expect(fetchMock).toHaveBeenCalledTimes(1);
+
+    jest.setSystemTime(105_000);
+    cdm.refreshSoon('EDDF', []);
+    expect(fetchMock).toHaveBeenCalledTimes(2);
+
+    jest.setSystemTime(125_000); // boost over
+    cdm.refreshSoon('EDDF', []);
+    expect(fetchMock).toHaveBeenCalledTimes(2);
   });
 });
