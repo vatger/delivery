@@ -689,12 +689,16 @@ export class AirportStateService {
         return this.state(icao).dcl.send(flight, msg);
       case 'rejectDcl':
         return this.state(icao).dcl.reject(msg.callsign);
-      case 'cdm':
-        if (!msg.action.startsWith('set') || msg.action === 'setRea') return this.send(icao, 'cdm', msg.callsign, msg.action);
+      case 'cdm': {
+        const timed = msg.action.startsWith('set') && msg.action !== 'setRea';
         // only the TOBT can be removed with an empty time
-        if (msg.time === undefined || (msg.time === '' && msg.action !== 'setTobt'))
+        if (timed && (msg.time === undefined || (msg.time === '' && msg.action !== 'setTobt')))
           return { ok: false, error: `${msg.action} needs a time (HHMM)` };
-        return this.send(icao, 'cdm', msg.callsign, `${msg.action}:${msg.time}`);
+        const r = await this.send(icao, 'cdm', msg.callsign, timed ? `${msg.action}:${msg.time}` : msg.action);
+        // CDM gives no answer; it shows on the CDM server, so look there more often for a while
+        if (r.ok) this.cdm.boost(icao);
+        return r;
+      }
     }
   }
 

@@ -14,6 +14,8 @@ const MAX_AGE_MS = 5 * 60_000;
 const REFRESH_MS = 4_000;
 /** ... and this many times, then the 20 s poll takes over */
 const MAX_REFRESHES = 4;
+/** after a CDM function (TOBT, REA, ASRT …) the server is asked that often for this long: CDM posts it there, nobody tells us when */
+const BOOST_MS = 20_000;
 
 interface ServerFlight {
   callsign?: string;
@@ -77,6 +79,8 @@ export class CdmServerService implements OnModuleInit, OnModuleDestroy {
   private readonly lastFetch = new Map<string, number>();
   /** per airport: "CALLSIGN:TOBT" -> refreshes spent on it */
   private readonly refreshes = new Map<string, Map<string, number>>();
+  /** per airport: until when every refreshSoon fetches (see BOOST_MS) */
+  private readonly boosts = new Map<string, number>();
   /** emits the ICAO code when new times arrived */
   readonly changes = new Subject<string>();
 
@@ -108,12 +112,18 @@ export class CdmServerService implements OnModuleInit, OnModuleDestroy {
     return !!tobt && !!stripTobt && tobt !== stripTobt;
   }
 
+  /** A CDM function was just run: the next refreshSoon calls fetch every REFRESH_MS for BOOST_MS. */
+  boost(icao: string) {
+    this.boosts.set(icao, Date.now() + BOOST_MS);
+  }
+
   /** Fetches early for the stale flights ("CALLSIGN:TOBT"), throttled, and gives up on each after MAX_REFRESHES. */
   refreshSoon(icao: string, stale: string[]) {
     const old = this.refreshes.get(icao);
     const spent = new Map(stale.map((k) => [k, old?.get(k) ?? 0])); // keeps only what is still stale
     this.refreshes.set(icao, spent);
-    if (!this.airports.has(icao) || ![...spent.values()].some((n) => n < MAX_REFRESHES)) return;
+    const boosted = (this.boosts.get(icao) ?? 0) > Date.now();
+    if (!this.airports.has(icao) || (!boosted && ![...spent.values()].some((n) => n < MAX_REFRESHES))) return;
     if (Date.now() - (this.lastFetch.get(icao) ?? 0) < REFRESH_MS) return;
     for (const [k, n] of spent) spent.set(k, n + 1);
     void this.fetch(icao);
