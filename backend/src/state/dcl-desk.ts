@@ -64,6 +64,8 @@ export interface DclHost {
   setCleared(callsign: string): Promise<CommandResult>;
   giveStartup(f: PluginFlight): Promise<CommandResult>;
   changed(): void;
+  /** audit log entry for a message from the pilot */
+  audit?(callsign: string, action: string, value: string): void;
 }
 
 /** like TopSky: a request without clearance, or a clearance without readback, falls back to voice */
@@ -144,6 +146,7 @@ export class DclDesk {
   }
 
   private handle(m: HoppieMessage) {
+    this.host.audit?.(m.from, `pilot ${m.type}`, m.packet.slice(0, 2000));
     const entry = this.entries.get(m.from);
     if (m.type === 'telex') {
       const request = parseDclRequest(m.packet);

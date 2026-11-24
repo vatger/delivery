@@ -1,6 +1,7 @@
 import { BadRequestException, Body, Controller, Delete, Get, NotFoundException, Param, Post, Req } from '@nestjs/common';
 import type { Request } from 'express';
 import { z } from 'zod';
+import { AuditLogService } from '../audit/audit-log.service';
 import { requireAdmin } from '../auth/session';
 import { DCL_FIELDS } from '../state/dcl';
 import { AirportConfigService, validateAirport } from './airport-config.service';
@@ -23,7 +24,12 @@ export class AdminController {
     private readonly configs: AirportConfigService,
     private readonly aprons: ApronConfigService,
     private readonly dcl: DclConfigService,
+    private readonly audit: AuditLogService,
   ) {}
+
+  private logged(user: { cid: string; name: string }, action: string, airport?: string, value?: string) {
+    this.audit.write({ airport, kind: 'admin', by: user.cid, name: user.name, action, value });
+  }
 
   @Get()
   list(@Req() req: Request) {
@@ -70,6 +76,7 @@ export class AdminController {
     if (body.validateOnly) return { ok: errors.length === 0, errors };
     if (errors.length) throw new BadRequestException(errors);
     this.aprons.save(icaoParam(icao), body.config as ApronConfig, user.cid);
+    this.logged(user, 'apron config saved', icao);
     return { ok: true, errors: [] };
   }
 
@@ -88,7 +95,10 @@ export class AdminController {
     const errors = validateDcl(body.config);
     if (errors.length) return { ok: false, errors, previews: [] };
     const config = dclConfigSchema.parse(body.config);
-    if (!body.validateOnly) this.dcl.save(config, user.cid);
+    if (!body.validateOnly) {
+      this.dcl.save(config, user.cid);
+      this.logged(user, 'PDC texts saved');
+    }
     return { ok: true, errors: [], previews: dclPreviews(config) };
   }
 
@@ -133,6 +143,7 @@ export class AdminController {
       updatedAt: new Date().toISOString(),
     });
     this.configs.reload(icao);
+    this.logged(user, 'SID config saved', icao, `${id} WEF ${wef}${comment ? `: ${comment}` : ''}`);
     return { id };
   }
 
@@ -143,6 +154,7 @@ export class AdminController {
     if (!this.configs.store.versions(icao).some((x) => x.id === id)) throw new NotFoundException();
     this.configs.store.delete(icao, id, user.cid);
     this.configs.reload(icao);
+    this.logged(user, 'SID config deleted', icao, id);
     return { ok: true };
   }
 }

@@ -1,7 +1,8 @@
 import { IncomingMessage } from 'node:http';
-import { Logger } from '@nestjs/common';
+import { Logger, Optional } from '@nestjs/common';
 import { OnGatewayConnection, WebSocketGateway } from '@nestjs/websockets';
 import { WebSocket } from 'ws';
+import { AuditLogService, actorContext } from '../audit/audit-log.service';
 import { sessionOf } from '../auth/session';
 import { AirportStateService } from '../state/airport-state.service';
 import { CLOSE_UNAUTHORIZED } from './plugin.gateway';
@@ -42,7 +43,10 @@ export class UiGateway implements OnGatewayConnection {
    */
   private readonly views = new Map<string, object>();
 
-  constructor(private readonly state: AirportStateService) {
+  constructor(
+    private readonly state: AirportStateService,
+    @Optional() private readonly audit?: AuditLogService,
+  ) {
     state.changes.subscribe((icao) => this.views.delete(icao));
   }
 
@@ -115,13 +119,26 @@ export class UiGateway implements OnGatewayConnection {
       if (blocked) result = { ok: false, error: blocked };
       else {
         try {
-          result = await this.state.handleUiMessage(airport!, msg);
+          // every ES command of this action is logged under this controller
+          result = await actorContext.run({ cid: user.cid, name: user.name }, () => this.state.handleUiMessage(airport!, msg));
         } catch (e) {
           this.log.error(e);
           result = { ok: false, error: 'internal error' };
         }
       }
       const callsign = 'callsign' in msg ? msg.callsign : undefined;
+      const { type, callsign: _, ...details } = msg as typeof msg & { callsign?: string };
+      this.audit?.write({
+        airport: airport ?? undefined,
+        kind: 'ui',
+        by: user.cid,
+        name: user.name,
+        callsign,
+        action: type,
+        ...(Object.keys(details).length && { value: JSON.stringify(details) }),
+        ok: result.ok,
+        ...(result.error && { error: result.error }),
+      });
       if (ws.readyState === WebSocket.OPEN) ws.send(JSON.stringify({ type: 'cmdResult', id, request: msg.type, callsign, ...result }));
     });
 
