@@ -1,4 +1,5 @@
-.claude
+.claude/settings.local.json
+.claude/worktrees/
 # runtime data: config versions, plugin token hashes
 backend/data/
 backend/.env

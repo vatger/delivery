@@ -1,0 +1,19 @@
+{
+  "version": "0.0.1",
+  "configurations": [
+    {
+      "name": "frontend-test",
+      "runtimeExecutable": "npm",
+      "runtimeArgs": ["--prefix", "frontend", "run", "dev", "--", "--port", "5174", "--strictPort"],
+      "env": { "BACKEND": "ws://localhost:8090" },
+      "port": 5174
+    },
+    {
+      "name": "frontend-cdm",
+      "runtimeExecutable": "npm",
+      "runtimeArgs": ["--prefix", "frontend", "run", "dev", "--", "--port", "5175", "--strictPort"],
+      "env": { "BACKEND": "ws://localhost:8091" },
+      "port": 5175
+    }
+  ]
+}

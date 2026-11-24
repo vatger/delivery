@@ -1,0 +1,27 @@
+name: Observation
+description: Bug, change or feature seen while working with the tool
+body:
+  - type: dropdown
+    id: type
+    attributes:
+      label: Type
+      options: [bug, change, feature]
+    validations:
+      required: true
+  - type: input
+    id: where
+    attributes:
+      label: Where
+      placeholder: flight list, clearance dialog, top bar, admin, plugin …
+  - type: textarea
+    id: expected
+    attributes:
+      label: Expected
+      description: What should happen. For a bug also what happens instead and how to reproduce it.
+    validations:
+      required: true
+  - type: dropdown
+    id: prio
+    attributes:
+      label: Prio
+      options: [must, should, nice]

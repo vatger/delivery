@@ -93,8 +93,7 @@ export function dclTemplate(content: string, airport: string): string | undefine
   for (const line of content.split(/\r?\n/)) {
     const m = /^DCL:([^:]*):[^:]*:(.*)$/i.exec(line.trim());
     if (
-      m &&
-      m[1]
+      m?.[1]
         .toUpperCase()
         .split(',')
         .map((a) => a.trim())
