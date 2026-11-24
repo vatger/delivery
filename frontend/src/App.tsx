@@ -18,6 +18,7 @@ import { TopBar } from '@/components/top-bar';
 import { Kbd } from '@/components/ui/kbd';
 import { useAirport } from '@/hooks/use-airport';
 import type { User } from '@/lib/auth';
+import { type CdmPending, cdmPendingState, hhmm } from '@/lib/cdm-pending';
 import { playChime } from '@/lib/chime';
 import {
   awaitsStartup,
@@ -30,7 +31,7 @@ import {
   splitRows,
   toRow,
 } from '@/lib/flight-status';
-import { depAtis, type UiRequest } from '@/lib/protocol';
+import { type CdmAction, depAtis, type UiRequest } from '@/lib/protocol';
 import { cn } from '@/lib/utils';
 
 // ?airport=EDDK shows that airport; without it the list follows the airport of the user's own plugin
@@ -119,6 +120,8 @@ export default function App({ user, onUserChanged }: { user: User; onUserChanged
   const [editing, setEditing] = useState<Editing>();
   const [rowState, setRowState] = useState<Record<string, RowState>>({});
   const [message, setMessage] = useState<{ text: string; error: boolean }>();
+  /** CDM functions we started and still wait to see in the data (TOBT, REA) */
+  const [cdmPending, setCdmPending] = useState<Record<string, CdmPending>>({});
 
   const [rwyPicker, setRwyPicker] = useState<Row>();
   const [sidPicker, setSidPicker] = useState<{ row: Row; rwy: string }>();
@@ -211,6 +214,43 @@ export default function App({ user, onUserChanged }: { user: User; onUserChanged
     [request, blocked],
   );
 
+  /** A CDM function; TOBT and REA stay marked as loading until the CDM data shows them (CDM itself does not answer). */
+  const runCdm = useCallback(
+    async (cs: string, label: string, action: CdmAction, time?: string) => {
+      const ok = await run(cs, label, { type: 'cdm', callsign: cs, action, time });
+      const target = { setTobt: time ?? '', readyTobt: hhmm(new Date()), setRea: 'REA', removeRea: '' }[action as string];
+      if (ok && target !== undefined)
+        setCdmPending((p) => ({ ...p, [cs]: { kind: action.endsWith('Rea') ? 'rea' : 'tobt', target, label, since: Date.now() } }));
+    },
+    [run],
+  );
+
+  // settles the CDM functions above: on every update, and every second for the timeout
+  useEffect(() => {
+    const callsigns = Object.keys(cdmPending);
+    if (!callsigns.length) return;
+    const settle = () => {
+      const next = { ...cdmPending };
+      for (const cs of callsigns) {
+        const f = state?.flights.find((x) => x.callsign === cs);
+        const result = f ? cdmPendingState(cdmPending[cs], f.cdm, Date.now()) : 'done';
+        if (result === 'waiting') continue;
+        delete next[cs];
+        if (!f) continue;
+        const { label } = cdmPending[cs];
+        setMessage(
+          result === 'done'
+            ? { text: `${cs}: ${label} – CDM updated ✓`, error: false }
+            : { text: `${cs}: ${label} – no change from CDM after 30 s (flight selected in ES? your CDM position?)`, error: true },
+        );
+      }
+      if (Object.keys(next).length !== callsigns.length) setCdmPending(next);
+    };
+    settle();
+    const t = setInterval(settle, 1000);
+    return () => clearInterval(t);
+  }, [cdmPending, state]);
+
   const assign = useCallback(
     (row: Row, sid: string, rwy: string, initial: number) =>
       run(row.flight.callsign, `${sid}/${rwy} ${formatAltitude(initial, transAlt)}`, {
@@ -253,7 +293,7 @@ export default function App({ user, onUserChanged }: { user: User; onUserChanged
       if (c === 'tobt') {
         const v = value.trim();
         if (!/^(([01]\d|2[0-3])[0-5]\d)?$/.test(v)) return 'HHMM (UTC), or empty to remove the TOBT';
-        run(cs, v ? `TOBT ${v}` : 'TOBT removed', { type: 'cdm', callsign: cs, action: 'setTobt', time: v });
+        runCdm(cs, v ? `TOBT ${v}` : 'TOBT removed', 'setTobt', v);
       } else if (c === 'cfl') {
         const p = parseAltitude(value, transAlt);
         if ('error' in p) return p.error;
@@ -273,7 +313,7 @@ export default function App({ user, onUserChanged }: { user: User; onUserChanged
       setEditing(undefined);
       return undefined;
     },
-    [run, transAlt],
+    [run, runCdm, transAlt],
   );
 
   /** Clearance modal for open flights, revoke modal for cleared ones. */
@@ -320,6 +360,16 @@ export default function App({ user, onUserChanged }: { user: User; onUserChanged
   );
 
   /** Datalink request answered with "revert to voice"; the flight stays open for a voice clearance. */
+  /** Takes back only the start-up: the flight keeps its clearance and goes back to "Cleared, awaiting start-up". */
+  const revokeStartup = useCallback(
+    (row: Row) => {
+      setClearance(undefined);
+      const cs = row.flight.callsign;
+      run(cs, 'start-up revoked', { type: 'setGroundState', callsign: cs, state: 'NSTS' });
+    },
+    [run],
+  );
+
   const rejectDcl = useCallback(
     (row: Row) => {
       setClearance(undefined);
@@ -462,21 +512,15 @@ export default function App({ user, onUserChanged }: { user: User; onUserChanged
           if (current) editCell(current, 'tobt');
           break;
         case 't':
-          if (!e.repeat && current)
-            run(current.flight.callsign, 'TOBT now', { type: 'cdm', callsign: current.flight.callsign, action: 'readyTobt' });
+          if (!e.repeat && current) runCdm(current.flight.callsign, 'TOBT now', 'readyTobt');
           break;
         case 'e':
-          if (!e.repeat && current)
-            run(current.flight.callsign, 'ASRT + REA', { type: 'cdm', callsign: current.flight.callsign, action: 'asrtRea' });
+          if (!e.repeat && current) runCdm(current.flight.callsign, 'ASRT + REA', 'asrtRea');
           break;
         case 'n':
           if (!e.repeat && current) {
             const remove = e.shiftKey;
-            run(current.flight.callsign, remove ? 'REA removed' : 'REA', {
-              type: 'cdm',
-              callsign: current.flight.callsign,
-              action: remove ? 'removeRea' : 'setRea',
-            });
+            runCdm(current.flight.callsign, remove ? 'REA removed' : 'REA', remove ? 'removeRea' : 'setRea');
           }
           break;
         case 'm':
@@ -510,7 +554,7 @@ export default function App({ user, onUserChanged }: { user: User; onUserChanged
     };
     window.addEventListener('keydown', onKey);
     return () => window.removeEventListener('keydown', onKey);
-  }, [dialogOpen, editing, editCell, openClearance, startup, toggleCleared, settings, setSelected, setCol, run]);
+  }, [dialogOpen, editing, editCell, openClearance, startup, toggleCleared, settings, setSelected, setCol, run, runCdm]);
 
   return (
     <div className="flex h-screen flex-col">
@@ -542,6 +586,7 @@ export default function App({ user, onUserChanged }: { user: User; onUserChanged
             transAlt={transAlt}
             now={now}
             rowState={rowState}
+            cdmPending={cdmPending}
             onToggleCleared={toggleCleared}
             onFocusCell={(cs, c) => {
               setSelected(cs);
@@ -636,6 +681,7 @@ export default function App({ user, onUserChanged }: { user: User; onUserChanged
         onClose={() => setClearance(undefined)}
         onConfirm={confirmClearance}
         onRejectDcl={rejectDcl}
+        onRevokeStartup={revokeStartup}
       />
       <CdmMenu
         row={cdmMenu}
@@ -643,7 +689,7 @@ export default function App({ user, onUserChanged }: { user: User; onUserChanged
         onRun={(action, label, time) => {
           const cs = cdmMenu!.flight.callsign;
           setCdmMenu(undefined);
-          run(cs, action === 'setTobt' && !time ? 'TOBT removed' : label, { type: 'cdm', callsign: cs, action, time });
+          runCdm(cs, action === 'setTobt' && !time ? 'TOBT removed' : label, action, time);
         }}
       />
       <GroundMenu

@@ -17,17 +17,22 @@ interface Props {
   onConfirm(row: Row, startup: boolean, dcl: boolean, remarks?: string): void;
   /** datalink request answered with "revert to voice" */
   onRejectDcl(row: Row): void;
+  /** started-up flight: take back only the start-up, the clearance stays */
+  onRevokeStartup(row: Row): void;
 }
 
 /**
  * Last look before the clearance goes out (or, on a cleared flight, before it is revoked).
  * Enter confirms (held-down Enter from the list is ignored), U toggles start-up, Esc goes back.
  * With an open DCL request, Enter sends the clearance by datalink and V sends the pilot back to voice.
+ * On a started-up flight Enter takes back only the start-up and C revokes the clearance (and the start-up).
  */
-export function ClearanceDialog({ row, transAlt, atis, onClose, onConfirm, onRejectDcl }: Props) {
+export function ClearanceDialog({ row, transAlt, atis, onClose, onConfirm, onRejectDcl, onRevokeStartup }: Props) {
   const content = useRef<HTMLDivElement>(null);
   const f = row?.flight;
   const revoke = row?.status === 'cleared';
+  // same as the backend: only a start-up that is not pushing yet can be taken back
+  const startedUp = revoke && row?.flight.groundState === 'ST-UP';
   // offered while the flight has not started up yet; the backend decides the default
   const startupOffered = !revoke && !!f?.startup;
   const [startup, setStartup] = useState(false);
@@ -95,7 +100,13 @@ export function ClearanceDialog({ row, transAlt, atis, onClose, onConfirm, onRej
           if (e.key === 'Enter') {
             e.preventDefault();
             e.stopPropagation();
-            if (!e.repeat && canConfirm) confirm();
+            if (e.repeat) return;
+            if (startedUp && row) onRevokeStartup(row);
+            else if (canConfirm) confirm();
+          } else if (e.key.toLowerCase() === 'c' && startedUp) {
+            e.preventDefault();
+            e.stopPropagation();
+            if (!e.repeat) confirm();
           } else if (e.key.toLowerCase() === 'u' && startupOffered) {
             e.preventDefault();
             setStartup((v) => !v);
@@ -108,9 +119,19 @@ export function ClearanceDialog({ row, transAlt, atis, onClose, onConfirm, onRej
         <DialogHeader>
           <DialogTitle className="font-mono text-xl tracking-wide">
             {f?.callsign}
-            {revoke && <span className="ml-3 font-sans text-base font-medium text-red-300">revoke clearance?</span>}
+            {revoke && (
+              <span className="ml-3 font-sans text-base font-medium text-red-300">
+                {startedUp ? 'revoke start-up?' : 'revoke clearance?'}
+              </span>
+            )}
           </DialogTitle>
-          <DialogDescription>{revoke ? 'The flight goes back to the open list.' : 'Check the clearance, then confirm.'}</DialogDescription>
+          <DialogDescription>
+            {startedUp
+              ? 'Revoke start-up: the flight keeps its clearance and waits for start-up again. Revoke clearance: back to the open list.'
+              : revoke
+                ? 'The flight goes back to the open list.'
+                : 'Check the clearance, then confirm.'}
+          </DialogDescription>
         </DialogHeader>
 
         {f && plan ? (
@@ -204,7 +225,9 @@ export function ClearanceDialog({ row, transAlt, atis, onClose, onConfirm, onRej
         <p className="text-xs text-muted-foreground">
           Writes to EuroScope:{' '}
           {revoke
-            ? `clearance flag off${f?.groundState === 'ST-UP' ? ', start-up taken back' : ''} (route, altitude and squawk stay)`
+            ? startedUp
+              ? 'revoke start-up: ground state NO STATE; revoke clearance: also the clearance flag off (route, altitude and squawk stay)'
+              : 'clearance flag off (route, altitude and squawk stay)'
             : changes.join(', ')}
           .
         </p>
@@ -235,12 +258,25 @@ export function ClearanceDialog({ row, transAlt, atis, onClose, onConfirm, onRej
               Voice (R/T) <Kbd>V</Kbd>
             </Button>
           )}
+          {startedUp && (
+            <Button variant="outline" disabled={!canConfirm} onClick={confirm} className="gap-2 border-red-600/60 text-red-300">
+              Revoke clearance <Kbd>C</Kbd>
+            </Button>
+          )}
           <Button
             disabled={!canConfirm}
-            onClick={confirm}
-            className={cn('gap-2 text-white', revoke ? 'bg-red-600 hover:bg-red-500' : 'bg-emerald-600 hover:bg-emerald-500')}
+            onClick={() => (startedUp && row ? onRevokeStartup(row) : confirm())}
+            className={cn(
+              'gap-2 text-white',
+              startedUp
+                ? 'bg-amber-600 hover:bg-amber-500'
+                : revoke
+                  ? 'bg-red-600 hover:bg-red-500'
+                  : 'bg-emerald-600 hover:bg-emerald-500',
+            )}
           >
-            {revoke ? 'Revoke clearance' : dcl ? 'Send DCL' : 'Confirm clearance'} <Kbd className="bg-white/20 text-white">⏎</Kbd>
+            {startedUp ? 'Revoke start-up' : revoke ? 'Revoke clearance' : dcl ? 'Send DCL' : 'Confirm clearance'}{' '}
+            <Kbd className="bg-white/20 text-white">⏎</Kbd>
           </Button>
         </DialogFooter>
       </DialogContent>

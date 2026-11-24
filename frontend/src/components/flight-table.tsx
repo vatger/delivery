@@ -3,6 +3,7 @@ import { type ReactNode, useEffect, useRef, useState } from 'react';
 import { Button } from '@/components/ui/button';
 import { Kbd } from '@/components/ui/kbd';
 import { Tooltip, TooltipContent, TooltipTrigger } from '@/components/ui/tooltip';
+import type { CdmPending } from '@/lib/cdm-pending';
 import {
   awaitsStartup,
   formatAltitude,
@@ -53,6 +54,8 @@ interface Props {
   transAlt: number;
   now: Date;
   rowState: Record<string, RowState>;
+  /** CDM functions still waiting for the CDM data: TOBT/TSAT or the network status show a spinner */
+  cdmPending: Record<string, CdmPending>;
   onToggleCleared(): void;
   onFocusCell(callsign: string, col?: Column): void;
   onEditCell(row: Row, col: Column): void;
@@ -255,6 +258,11 @@ const WTC_COLOR: Record<string, string> = {
   J: 'text-fuchsia-300',
 };
 
+/** Inline loading mark next to a value that CDM has not confirmed yet. */
+function Spinner() {
+  return <Loader2 aria-label="waiting for CDM" className="ml-1 inline size-3 animate-spin align-[-2px] text-muted-foreground" />;
+}
+
 function FlightRow({
   row,
   selected,
@@ -263,6 +271,7 @@ function FlightRow({
   transAlt,
   now,
   rowState,
+  cdmPending,
   onFocusCell,
   onEditCell,
   onCommit,
@@ -274,6 +283,9 @@ function FlightRow({
   const { flight: f, status, best, current } = row;
   const isSelected = f.callsign === selected;
   const state = rowState[f.callsign];
+  const cdmWait = cdmPending[f.callsign];
+  const waitTobt = cdmWait?.kind === 'tobt';
+  const waitRea = cdmWait?.kind === 'rea';
   const color = STATUS_COLOR[status];
   const done = status === 'cleared' || status === 'vfr';
   // CDM times stay coloured until start-up is given, also for cleared flights
@@ -354,16 +366,23 @@ function FlightRow({
             )}
           >
             {tobt ?? (f.eobt || '–')}
+            {waitTobt && <Spinner />}
           </span>,
           {
-            title: !tobt
-              ? 'EOBT (UTC) – no CDM data; Enter/B: set TOBT'
-              : `TOBT (UTC)${f.cdm?.tobtConfirmed === false ? ', not confirmed' : f.cdm?.tobtConfirmed ? ', confirmed' : ''}${tobtExpired ? ', expired' : ''} – T: TOBT now, Enter/B: edit`,
+            title: waitTobt
+              ? `${cdmWait.label} – waiting for CDM`
+              : !tobt
+                ? 'EOBT (UTC) – no CDM data; Enter/B: set TOBT'
+                : `TOBT (UTC)${f.cdm?.tobtConfirmed === false ? ', not confirmed' : f.cdm?.tobtConfirmed ? ', confirmed' : ''}${tobtExpired ? ', expired' : ''} – T: TOBT now, Enter/B: edit`,
           },
         )
       )}
-      <span className={cn('justify-self-start', timesLive && tsatColor(tsatIn))} title="TSAT (UTC), start-up window ±5 min">
+      <span
+        className={cn('justify-self-start', timesLive && tsatColor(tsatIn))}
+        title={waitTobt ? 'TSAT (UTC) – waiting for CDM after the TOBT change' : 'TSAT (UTC), start-up window ±5 min'}
+      >
         {f.cdm?.tsat ?? '–'}
+        {waitTobt && <Spinner />}
       </span>
       {/* ASRT: the pilot called ready – highlighted while the flight is still waiting */}
       <span className={cn(f.cdm?.asrt ? timesLive && 'font-semibold text-sky-300' : 'text-muted-foreground')} title="ASRT (UTC)">
@@ -381,9 +400,16 @@ function FlightRow({
           f.cdm?.status === 'REA' && timesLive ? 'font-semibold text-sky-300' : 'text-muted-foreground',
           f.cdm?.statusPending && 'italic opacity-50',
         )}
-        title={f.cdm?.statusPending ? 'CDM network status – updating, the CDM server has not got the new TOBT yet' : 'CDM network status'}
+        title={
+          waitRea
+            ? `${cdmWait.label} – waiting for the CDM server`
+            : f.cdm?.statusPending
+              ? 'CDM network status – updating, the CDM server has not got the new TOBT yet'
+              : 'CDM network status'
+        }
       >
         {f.cdm?.statusPending ? `${f.cdm.status ?? ''}…` : (f.cdm?.status ?? '–')}
+        {waitRea && <Spinner />}
       </span>
       <span>{f.acftType}</span>
       <span className={WTC_COLOR[f.wtc] ?? ''}>{f.wtc}</span>
