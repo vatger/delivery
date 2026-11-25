@@ -17,7 +17,7 @@ const icaoParam = (icao: string) => {
 
 const saveSchema = z.object({ wef: z.string().datetime(), comment: z.string().max(500).default(''), config: z.unknown() });
 
-/** Config versions for admins (ADMIN_CIDS): list, read, validate, save, delete. */
+/** Config versions for admins (admin list): list, read, validate, save, delete. */
 @Controller('api/admin/configs')
 export class AdminController {
   constructor(
