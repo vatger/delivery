@@ -51,7 +51,8 @@ export class Db {
     const file = join(dir, 'delivery.db');
     // the migration SQL ships with the backend; the CLI is the only thing that knows how to track what ran
     const root = resolve(__dirname, '../..');
-    execFileSync(join(root, 'node_modules/.bin/prisma'), ['migrate', 'deploy'], {
+    // node + the CLI's entry file: node_modules/.bin/prisma is a shell script that Windows cannot spawn
+    execFileSync(process.execPath, [join(root, 'node_modules/prisma/build/index.js'), 'migrate', 'deploy'], {
       cwd: root,
       env: { ...process.env, DATABASE_URL: `file:${file}` },
       stdio: 'pipe',
