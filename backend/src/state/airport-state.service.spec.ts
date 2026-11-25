@@ -7,6 +7,7 @@ import { AirportConfigService, mtowTable } from '../config/airport-config.servic
 import { ApronConfigService } from '../config/apron-config.service';
 import { ConfigStore } from '../config/config-store';
 import { DclConfigService } from '../config/dcl-config.service';
+import { Db } from '../db/db';
 import { PLUGIN_VERSION, PluginCommand, PluginFlight, pluginFlightSchema, uiMessageSchema } from '../gateway/protocol';
 import { RulesService } from '../rules/rules.service';
 import { AirportStateService, PluginLink } from './airport-state.service';
@@ -716,7 +717,7 @@ describe('AirportStateService', () => {
     });
 
     it('prefers the admin text over the TopSky line and tells the plugin when it changes', async () => {
-      const texts = new DclConfigService(join(mkdtempSync(join(tmpdir(), 'delivery-dcl-')), 'dcl.json'));
+      const texts = new DclConfigService(new Db());
       state = new AirportStateService(new RulesService(testConfigs()), cdm, undefined, undefined, texts);
       state.handleUiMessage('EDDF', { type: 'settings', autoSid: false });
       const plugin = online(undefined, '');
@@ -741,7 +742,7 @@ describe('AirportStateService', () => {
     });
 
     it('takes the TopSky line as first server text and fills the own start-up wording', () => {
-      const texts = new DclConfigService(join(mkdtempSync(join(tmpdir(), 'delivery-dcl-')), 'dcl.json'));
+      const texts = new DclConfigService(new Db());
       state = new AirportStateService(new RulesService(testConfigs()), cdm, undefined, undefined, texts);
       state.handleUiMessage('EDDF', { type: 'settings', autoSid: false });
       online();
@@ -788,7 +789,7 @@ describe('AirportStateService', () => {
 
 /** Config service with the EDDF fixture on a fresh temp dir, so tests never touch the real data dir. */
 export function testConfigs() {
-  const store = new ConfigStore(mkdtempSync(join(tmpdir(), 'delivery-cfg-')));
+  const store = new ConfigStore(new Db());
   const config = JSON.parse(readFileSync(join(__dirname, '../../fixtures/eddf.json'), 'utf8')).EDDF;
   store.save('EDDF', { wef: '2000-01-01T00:00:00.000Z', updatedBy: 'test', updatedAt: '2000-01-01T00:00:00.000Z', comment: '', config });
   return new AirportConfigService(store);
@@ -1060,7 +1061,7 @@ describe('AirportStateService start-up after the clearance', () => {
 
 describe('AirportStateService apron frequency', () => {
   it('labels a flight with its stand and the apron frequency of that stand', () => {
-    const aprons = new ApronConfigService(mkdtempSync(join(tmpdir(), 'delivery-apron-')));
+    const aprons = new ApronConfigService(new Db());
     aprons.save('EDDF', { rules: [{ name: 'Apron North', frequency: '121.855', stands: 'A*' }] }, '1');
     const state = new AirportStateService(new RulesService(testConfigs()), new CdmServerService(), undefined, aprons);
     state.handleUiMessage('EDDF', { type: 'settings', autoSid: false, autoSquawk: false });
@@ -1090,7 +1091,7 @@ describe('AirportStateService apron frequency', () => {
   });
 
   it('shows no apron frequency while the apron is not staffed, unless switched on by hand; same names stay apart', () => {
-    const aprons = new ApronConfigService(mkdtempSync(join(tmpdir(), 'delivery-apron-')));
+    const aprons = new ApronConfigService(new Db());
     aprons.save(
       'EDDF',
       {

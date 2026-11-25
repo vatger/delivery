@@ -1,7 +1,7 @@
 import { createHmac, randomBytes, timingSafeEqual } from 'node:crypto';
 import { IncomingMessage } from 'node:http';
 import { ForbiddenException, Logger, UnauthorizedException } from '@nestjs/common';
-import { adminStore } from './admin-store';
+import { isListedAdmin } from './admin-store';
 
 export interface SessionUser {
   cid: string;
@@ -63,7 +63,7 @@ export function sessionOf(req: IncomingMessage): SessionUser | undefined {
 }
 
 export function isAdmin(cid: string): boolean {
-  return cid === LOCAL_CID || adminStore().has(cid);
+  return cid === LOCAL_CID || isListedAdmin(cid);
 }
 
 export function requireUser(req: IncomingMessage): SessionUser {

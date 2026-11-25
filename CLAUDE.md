@@ -14,7 +14,10 @@ EuroScope + plugin/ (C++ DLL)  <-WS /plugin->  backend/ (NestJS)  <-WS /ui->  fr
 - `backend/src/gateway/protocol.ts` – zod schemas for both sockets. The single source of truth for the wire format;
   `frontend/src/lib/protocol.ts` mirrors it by hand, so change both together.
 - `backend/src/rules/` – rule engine (SID choice, initial climb). `backend/src/config/` – airport/apron/DCL config
-  schemas and versioned storage. `backend/src/state/` – per-airport state, auto SID/squawk, DCL, CDM feed.
+  schemas and versioned storage. `backend/src/db/` + `backend/prisma/schema.prisma`: SQLite via Prisma (`delivery.db` in
+  DATA_DIR). `Db` keeps an in-memory copy so services stay synchronous and writes through in order; migrations are
+  applied at start by the prisma CLI. After a schema change: `npx prisma migrate dev --name <x>` (the generated client in
+  `src/db/generated` is not committed; `npm test`/`build` regenerate it). `backend/src/state/` – per-airport state, auto SID/squawk, DCL, CDM feed.
   `backend/src/auth/` – VATGER OAuth, sessions, plugin tokens.
 - `frontend/src/components/` – UI; `shortcuts.ts` lists every key binding, `plugin-dialog.tsx` lists every
   `.delivery` command (keep it in sync with the plugin).

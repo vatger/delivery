@@ -1,6 +1,5 @@
 import { readFileSync } from 'node:fs';
-import { resolve } from 'node:path';
-import { Injectable, Logger, NotFoundException, OnModuleDestroy, OnModuleInit, Optional } from '@nestjs/common';
+import { Injectable, Logger, NotFoundException, OnModuleDestroy, OnModuleInit } from '@nestjs/common';
 import { Subject } from 'rxjs';
 import { Airport, normalizeAirport } from './airport';
 import { configFileSchema } from './airport-config.schema';
@@ -96,7 +95,7 @@ const CHECK_MS = 30_000;
 
 /**
  * Airport configs with versions: each applies from its WEF until the next one starts, so configs for a future
- * AIRAC can be prepared ahead and switch over on their own. Stored as files (ConfigStore) under DATA_DIR.
+ * AIRAC can be prepared ahead and switch over on their own. Stored in the database (ConfigStore).
  */
 @Injectable()
 export class AirportConfigService implements OnModuleInit, OnModuleDestroy {
@@ -109,8 +108,8 @@ export class AirportConfigService implements OnModuleInit, OnModuleDestroy {
   /** emits the ICAO code when another version became active (WEF passed or the active one was edited) */
   readonly changes = new Subject<string>();
 
-  constructor(@Optional() store?: ConfigStore) {
-    this.store = store ?? new ConfigStore(resolve(process.env.DATA_DIR ?? resolve(__dirname, '../../data'), 'configs'));
+  constructor(store: ConfigStore) {
+    this.store = store;
     for (const icao of this.store.airports()) this.reload(icao);
   }
 

@@ -4,15 +4,17 @@
   "private": true,
   "description": "Delivery tool backend: airport config, SID rules, plugin/UI gateway",
   "scripts": {
-    "build": "nest build",
+    "build": "prisma generate && nest build",
     "start": "nest start",
-    "start:dev": "nest start --watch",
+    "start:dev": "prisma generate && nest start --watch",
     "start:local": "nest build && node --env-file=.env dist/main.js",
     "test": "jest",
     "test:watch": "jest --watch",
     "lint": "biome check .",
     "format": "biome check --write .",
-    "test-env": "node scripts/test-env.js"
+    "test-env": "node scripts/test-env.js",
+    "pretest": "prisma generate",
+    "pretest:watch": "prisma generate"
   },
   "jest": {
     "moduleFileExtensions": [
@@ -33,6 +35,9 @@
     "@nestjs/platform-express": "^11.2.8",
     "@nestjs/platform-ws": "^11.2.8",
     "@nestjs/websockets": "^11.2.8",
+    "@prisma/adapter-better-sqlite3": "^7.10.1",
+    "@prisma/client": "^7.10.1",
+    "prisma": "^7.10.1",
     "reflect-metadata": "^0.2.2",
     "rxjs": "^7.8.2",
     "ws": "^8.22.0",
@@ -51,5 +56,8 @@
     "ts-node": "^10.9.2",
     "typescript": "^5.9.3"
   },
-  "license": "GPL-3.0-only"
+  "license": "GPL-3.0-only",
+  "allowScripts": {
+    "better-sqlite3@12.11.1": true
+  }
 }

@@ -1,5 +1,5 @@
-import { copyFileSync, existsSync, mkdirSync, readdirSync, readFileSync, renameSync, unlinkSync, writeFileSync } from 'node:fs';
-import { join } from 'node:path';
+import { Injectable } from '@nestjs/common';
+import { Db } from '../db/db';
 
 /** One stored config version: the raw airport object as in eddf.json (without the ICAO key) plus metadata. */
 export interface ConfigVersion {
@@ -37,52 +37,48 @@ export function versionId(wef: string): string {
 }
 
 /**
- * Config versions as JSON files: {dir}/{ICAO}/{versionId}.json. Every overwrite or delete first copies the
- * old file to {ICAO}/history/, so nothing an admin saved is ever lost.
+ * Config versions of the airports (kind "sid" in the database), one per WEF. Every overwrite or delete keeps the
+ * old row in the config history, so nothing an admin saved is ever lost.
  */
+@Injectable()
 export class ConfigStore {
-  constructor(readonly dir: string) {}
+  constructor(private readonly db: Db) {}
 
   airports(): string[] {
-    if (!existsSync(this.dir)) return [];
-    return readdirSync(this.dir, { withFileTypes: true })
-      .filter((e) => e.isDirectory())
-      .map((e) => e.name);
+    return [...new Set(this.db.configsOf('sid').map((r) => r.icao))];
   }
 
   versions(icao: string): { id: string; version: ConfigVersion }[] {
-    const dir = join(this.dir, icao);
-    if (!existsSync(dir)) return [];
-    return readdirSync(dir)
-      .filter((f) => f.endsWith('.json'))
-      .map((f) => ({ id: f.slice(0, -5), version: JSON.parse(readFileSync(join(dir, f), 'utf8')) as ConfigVersion }))
+    return this.db
+      .configsOf('sid', icao)
+      .map((r) => ({
+        id: versionId(r.wef),
+        version: {
+          wef: r.wef,
+          updatedBy: r.updatedBy,
+          updatedAt: r.updatedAt,
+          comment: r.comment,
+          config: JSON.parse(r.config),
+        } as ConfigVersion,
+      }))
       .sort((a, b) => Date.parse(a.version.wef) - Date.parse(b.version.wef));
   }
 
   /** Writes (or replaces) the version for v.wef and returns its id. */
   save(icao: string, v: ConfigVersion): string {
     const id = versionId(v.wef);
-    const dir = join(this.dir, icao);
-    mkdirSync(dir, { recursive: true });
-    const file = join(dir, `${id}.json`);
-    this.archive(icao, id, v.updatedBy);
-    // write-then-rename, so a crash never leaves a half-written active config behind
-    writeFileSync(`${file}.tmp`, JSON.stringify(v, null, 2));
-    renameSync(`${file}.tmp`, file);
+    // the WEF is stored as the normalised UTC time, so one id always means one row
+    const wef = new Date(Math.floor(Date.parse(v.wef) / 60_000) * 60_000).toISOString();
+    this.db.putConfig(
+      { kind: 'sid', icao, wef, config: JSON.stringify(v.config), comment: v.comment, updatedBy: v.updatedBy, updatedAt: v.updatedAt },
+      v.updatedBy,
+    );
     return id;
   }
 
   delete(icao: string, id: string, by: string) {
     if (!/^\d{8}T\d{4}Z$/.test(id)) throw new Error(`invalid version id ${id}`);
-    this.archive(icao, id, by);
-    unlinkSync(join(this.dir, icao, `${id}.json`));
-  }
-
-  private archive(icao: string, id: string, by: string) {
-    const file = join(this.dir, icao, `${id}.json`);
-    if (!existsSync(file)) return;
-    const history = join(this.dir, icao, 'history');
-    mkdirSync(history, { recursive: true });
-    copyFileSync(file, join(history, `${id}_${Date.now()}_${by}.json`));
+    const row = this.db.configsOf('sid', icao).find((r) => versionId(r.wef) === id);
+    if (row) this.db.deleteConfig('sid', icao, row.wef, by);
   }
 }

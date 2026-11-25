@@ -1,11 +1,9 @@
 import { EventEmitter } from 'node:events';
-import { mkdtempSync } from 'node:fs';
 import { IncomingMessage } from 'node:http';
-import { tmpdir } from 'node:os';
-import { join } from 'node:path';
 import { WebSocket } from 'ws';
 import { SESSION_COOKIE, signSession } from '../auth/session';
 import { TokenStore } from '../auth/token-store';
+import { Db } from '../db/db';
 import { AirportStateService } from '../state/airport-state.service';
 import { CLOSE_UNAUTHORIZED, PluginGateway } from './plugin.gateway';
 import { PLUGIN_VERSION } from './protocol';
@@ -46,7 +44,7 @@ describe('sameOrigin', () => {
 
 describe('PluginGateway', () => {
   const setup = () => {
-    const tokens = new TokenStore(join(mkdtempSync(join(tmpdir(), 'delivery-gw-')), 'tokens.json'));
+    const tokens = new TokenStore(new Db());
     const state = { pluginConnected: jest.fn(), pluginDisconnected: jest.fn(), handlePluginMessage: jest.fn() };
     const gateway = new PluginGateway(state as unknown as AirportStateService, tokens);
     const connect = (token?: string) => {
