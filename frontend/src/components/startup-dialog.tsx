@@ -93,9 +93,9 @@ export function StartupDialog({ row, frequencies, onClose, onConfirm }: Props) {
                 <dd className="font-mono text-lg font-semibold">{(silent ? frequency : f.apron?.frequency) ?? '–'}</dd>
               )}
             </div>
-            <Field label="TOBT" value={f.cdm?.tobt ? `${f.cdm.tobt}Z` : '–'} />
-            <Field label="TSAT" value={f.cdm?.tsat ? `${f.cdm.tsat}Z` : '–'} />
-            <Field label="CTOT" value={f.cdm?.ctot ? `${f.cdm.ctot}Z` : '–'} title={f.cdm?.regulation} />
+            <Field label="TOBT" value={f.cdm?.tobt || '–'} />
+            <Field label="TSAT" value={f.cdm?.tsat || '–'} />
+            <Field label="CTOT" value={f.cdm?.ctot || '–'} title={f.cdm?.regulation} />
           </dl>
         )}
 

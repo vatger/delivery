@@ -28,7 +28,7 @@ interface Rule {
 }
 
 const TEMPLATE = { elevation: 0, runways: '', transAlt: 5000, maxInitialClimb: 5000, sids: {} };
-const fmt = (iso: string) => `${iso.replace('T', ' ').slice(0, 16)}Z`;
+const fmt = (iso: string) => `${iso.replace('T', ' ').slice(0, 16)}z`;
 const snap = (d: { wef: string; comment: string; text: string }) => JSON.stringify([d.wef, d.comment, d.text]);
 const RULE_COLORS = ['#38bdf8', '#fbbf24', '#6ee7b7', '#f472b6', '#a78bfa'];
 

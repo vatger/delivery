@@ -141,7 +141,7 @@ export function AdminsPanel({ me }: { me: string }) {
                 <dt className="text-muted-foreground">Added by</dt>
                 <dd>{current.addedBy === 'env' ? 'env seed (ADMIN_CIDS)' : current.addedBy}</dd>
                 <dt className="text-muted-foreground">Added</dt>
-                <dd>{current.addedAt.replace('T', ' ').slice(0, 16)}Z</dd>
+                <dd>{current.addedAt.replace('T', ' ').slice(0, 16)}z</dd>
               </dl>
             </Card>
             {admins.length < 2 && <p className="text-sm text-amber-300">The only admin cannot be removed. Add another one first.</p>}
