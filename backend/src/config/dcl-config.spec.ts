@@ -1,6 +1,4 @@
-import { mkdtempSync, readdirSync } from 'node:fs';
-import { tmpdir } from 'node:os';
-import { join } from 'node:path';
+import { Db } from '../db/db';
 import { DclConfigService, dclPreviews, validateDcl } from './dcl-config.service';
 
 const config = {
@@ -53,7 +51,7 @@ describe('DCL texts', () => {
   });
 
   it('adopts a TopSky line: own text, joins one with the same wording, never replaces one', () => {
-    const texts = new DclConfigService(join(mkdtempSync(join(tmpdir(), 'delivery-dcl-')), 'dcl.json'));
+    const texts = new DclConfigService(new Db());
     const line = 'CLRD TO <ades> ADT <aobtMDI> <startup_own>';
     expect(texts.adopt('EDDM', line)).toBe(true);
     expect(texts.adopt('EDDN', line)).toBe(true);
@@ -64,11 +62,10 @@ describe('DCL texts', () => {
     });
   });
 
-  it('saves, keeps the previous file and loads it again', () => {
-    const dir = mkdtempSync(join(tmpdir(), 'delivery-dcl-'));
-    const file = join(dir, 'dcl.json');
+  it('saves and loads it again', () => {
+    const db = new Db();
     const changed: string[][] = [];
-    const texts = new DclConfigService(file);
+    const texts = new DclConfigService(db);
     texts.changes.subscribe((icaos) => changed.push(icaos));
     expect(texts.textFor('EDDF')).toBeUndefined();
     texts.save(config, '111');
@@ -77,8 +74,7 @@ describe('DCL texts', () => {
       ['EDDF', 'EDDK', 'EDDP'],
       ['EDDF', 'EDDK', 'EDDP'],
     ]);
-    expect(readdirSync(join(dir, 'dcl-history'))).toHaveLength(1);
-    const again = new DclConfigService(file);
+    const again = new DclConfigService(db);
     expect(again.textFor('EDDF')).toBeUndefined();
     expect(again.textFor('EDDP')).toMatchObject({ name: 'EDMM', template: 'CLRD TO <ades> SQUAWK <assr>', constants: {} });
     expect(again.meta().updatedBy).toBe('222');
