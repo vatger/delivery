@@ -23,7 +23,7 @@ interface Airac {
 
 interface ListResponse {
   airports: Record<string, { activeId: string | null; versions: VersionInfo[]; live: { source: string } | null }>;
-  apron: Record<string, { updatedBy: string; updatedAt: string } | null>;
+  apron: Record<string, { config: { rules: unknown[] }; updatedBy: string; updatedAt: string } | null>;
   /** name of the PDC text the airport is listed in */
   dcl: Record<string, string | null>;
   airac: { current: Airac; next: Airac[] };
@@ -46,6 +46,23 @@ const TEMPLATE = { elevation: 0, runways: '', transAlt: 5000, maxInitialClimb: 5
 const input = 'rounded-md border bg-transparent px-2 py-1 text-sm focus:outline-none focus:ring-2 focus:ring-ring';
 const fmt = (iso: string) => `${iso.replace('T', ' ').slice(0, 16)}Z`;
 
+/** Status pill: ok, info, warn or none. */
+function Chip({ c: [kind, text] }: { c: [string, string] }) {
+  return (
+    <span
+      className={cn(
+        'mr-1 inline-block rounded-full border px-2 text-xs whitespace-nowrap',
+        kind === 'ok' && 'border-emerald-300/30 text-emerald-300',
+        kind === 'info' && 'border-sky-300/30 text-sky-300',
+        kind === 'warn' && 'border-amber-300/30 text-amber-300',
+        kind === 'none' && 'text-muted-foreground',
+      )}
+    >
+      {text}
+    </span>
+  );
+}
+
 /** Airport config versions: view, edit, validate, and prepare versions for a future AIRAC with their WEF. */
 export function AdminPage({ user }: { user: User }) {
   const [list, setList] = useState<ListResponse>();
@@ -55,11 +72,10 @@ export function AdminPage({ user }: { user: User }) {
   /** airports added here that have nothing stored yet */
   const [added, setAdded] = useState<string[]>([]);
   const [newIcao, setNewIcao] = useState('');
-  /** the PDC text editor or the audit log is open instead of a draft */
-  const [panel, setPanel] = useState<'pdc' | 'admins' | 'log'>();
-  useEffect(() => {
-    if (draft) setPanel(undefined);
-  }, [draft]);
+  const [tab, setTab] = useState<'airports' | 'pdc' | 'admins' | 'log'>('airports');
+  /** airport whose detail view is open, and which part of it */
+  const [icao, setIcao] = useState<string>();
+  const [sub, setSub] = useState<'sid' | 'apron' | 'pdc'>('sid');
 
   const reload = useCallback(
     () =>
@@ -184,6 +200,40 @@ export function AdminPage({ user }: { user: User }) {
   const activeId = draft && list?.airports[draft.icao]?.activeId;
   const wefTime = draft ? Date.parse(draft.wef) : NaN;
 
+  const rows = list
+    ? [
+        ...Object.entries(list.airports),
+        ...added.filter((i) => !list.airports[i]).map((i) => [i, { activeId: null, versions: [], live: null }] as const),
+      ]
+    : [];
+  const current = icao ? rows.find(([i]) => i === icao)?.[1] : undefined;
+
+  const sidChip = (a: NonNullable<typeof current>): [string, string] => {
+    const next = a.versions.find((v) => Date.parse(v.wef) > Date.now());
+    if (a.live) return ['info', `live vSID${next ? ` · next ${next.airac}` : ''}`];
+    if (a.activeId)
+      return ['ok', `server ${a.versions.find((v) => v.id === a.activeId)?.airac ?? ''}${next ? ` · next ${next.airac}` : ''}`];
+    return ['warn', 'none'];
+  };
+  const apronChip = (i: string): [string, string] => {
+    const n = list?.apron[i]?.config.rules.length;
+    return n ? ['ok', `${n} rule${n > 1 ? 's' : ''}`] : ['warn', 'none'];
+  };
+  const pdcChip = (i: string): [string, string] => (list?.dcl[i] ? ['ok', list.dcl[i]!] : ['none', 'TopSky file only']);
+  const show = (i: string, s: 'sid' | 'apron' | 'pdc') => {
+    setIcao(i);
+    setSub(s);
+    setMessage(undefined);
+    if (s === 'apron') openApron(i);
+    else setDraft(undefined);
+  };
+  const tabs = [
+    ['airports', 'Airports'],
+    ['pdc', 'PDC texts'],
+    ['admins', 'Admins'],
+    ['log', 'Log'],
+  ] as const;
+
   return (
     <div className="flex h-screen flex-col">
       <header className="flex items-center gap-4 border-b px-4 py-2.5">
@@ -192,116 +242,296 @@ export function AdminPage({ user }: { user: User }) {
             <ArrowLeft className="size-4" /> Flight list
           </a>
         </Button>
-        <h1 className="font-mono text-lg font-semibold tracking-wider">Airport configs</h1>
+        <h1 className="font-mono text-lg font-semibold tracking-wider">Admin</h1>
         {list && (
           <span className="text-sm text-muted-foreground">
             current AIRAC {list.airac.current.ident} since {list.airac.current.date}
           </span>
         )}
       </header>
-
-      <div className="flex min-h-0 flex-1">
-        <nav className="w-80 shrink-0 overflow-auto border-r p-3 text-sm">
-          <form
-            className="mb-4 flex gap-2"
-            onSubmit={(e) => {
-              e.preventDefault();
-              const icao = newIcao.trim().toUpperCase();
-              if (!/^[A-Z]{4}$/.test(icao)) return setMessage({ text: 'ICAO must be four letters.', error: true });
-              if (!list?.airports[icao] && !added.includes(icao)) setAdded([...added, icao]);
-              setNewIcao('');
+      <nav className="flex gap-1 border-b px-4">
+        {tabs.map(([key, title]) => (
+          <button
+            key={key}
+            type="button"
+            onClick={() => {
+              setTab(key);
+              if (key === 'airports') setIcao(undefined);
+              setDraft(undefined);
             }}
+            className={cn(
+              '-mb-px border-b-2 px-3 py-2 text-sm',
+              tab === key ? 'border-foreground' : 'border-transparent text-muted-foreground hover:text-foreground',
+            )}
           >
-            <input
-              className={cn(input, 'w-24 font-mono uppercase')}
-              placeholder="ICAO"
-              maxLength={4}
-              value={newIcao}
-              onChange={(e) => setNewIcao(e.target.value)}
-              aria-label="ICAO of the airport to add"
-            />
-            <Button type="submit" variant="outline" size="sm">
-              Add airport
-            </Button>
-          </form>
-          {(
-            [
-              ['pdc', 'PDC texts', 'datalink clearance texts and their airports'],
-              ['admins', 'Admins', 'who may edit configs'],
-              ['log', 'Log', 'who did what, by day; today live'],
-            ] as const
-          ).map(([key, title, hint]) => (
-            <button
-              key={key}
-              type="button"
-              onClick={() => {
-                setDraft(undefined);
-                setPanel(key);
+            {title}
+            {key === 'airports' && <span className="ml-1.5 text-xs text-muted-foreground">{rows.length}</span>}
+          </button>
+        ))}
+      </nav>
+
+      <main className="flex min-w-0 flex-1 flex-col gap-3 overflow-auto p-4">
+        {tab === 'pdc' ? (
+          <DclEditor onSaved={reload} />
+        ) : tab === 'admins' ? (
+          <AdminsPanel me={user.cid} />
+        ) : tab === 'log' ? (
+          <AuditLog />
+        ) : !icao || !current ? (
+          <>
+            <form
+              className="flex items-center gap-2"
+              onSubmit={(e) => {
+                e.preventDefault();
+                const i = newIcao.trim().toUpperCase();
+                if (!/^[A-Z]{4}$/.test(i)) return setMessage({ text: 'ICAO must be four letters.', error: true });
+                if (!list?.airports[i] && !added.includes(i)) setAdded([...added, i]);
+                setNewIcao('');
+                show(i, 'sid');
               }}
-              className={cn(
-                'mb-2 w-full rounded-md px-2 py-1.5 text-left last-of-type:mb-4 hover:bg-muted',
-                panel === key && 'bg-muted ring-1 ring-border',
-              )}
             >
-              {title}
-              <span className="block truncate text-xs text-muted-foreground">{hint}</span>
-            </button>
-          ))}
-          {list &&
-            [
-              ...Object.entries(list.airports),
-              ...added.filter((i) => !list.airports[i]).map((i) => [i, { activeId: null, versions: [], live: null }] as const),
-            ].map(([icao, a]) => (
-              <section key={icao} className="mb-4">
-                <h2 className="mb-1 flex items-baseline gap-2 font-mono font-semibold">
-                  {icao}
-                  <span className="font-sans text-xs font-normal text-muted-foreground">
-                    {a.live ? 'live vSID config in use' : a.activeId ? 'server config' : 'no SID config'}
-                  </span>
-                </h2>
-                {a.live && (
-                  <button
-                    type="button"
-                    onClick={() => takeLive(icao)}
-                    className="mb-1 w-full rounded-md px-2 py-1.5 text-left text-sky-300 hover:bg-muted"
-                    title={a.live.source}
-                  >
-                    Take over live vSID config
-                    <span className="block truncate text-xs text-muted-foreground">sent by a plugin right now</span>
-                  </button>
+              <h2 className="flex-1 text-base font-semibold">Airports</h2>
+              <input
+                className={cn(input, 'w-24 font-mono uppercase')}
+                placeholder="ICAO"
+                maxLength={4}
+                value={newIcao}
+                onChange={(e) => setNewIcao(e.target.value)}
+                aria-label="ICAO of the airport to add"
+              />
+              <Button type="submit" variant="outline" size="sm">
+                Add airport
+              </Button>
+            </form>
+            {message && <p className={cn('text-sm', message.error ? 'text-red-300' : 'text-emerald-300')}>{message.text}</p>}
+            <table className="w-full rounded-lg border text-sm">
+              <thead className="text-left text-xs text-muted-foreground">
+                <tr>
+                  <th className="p-2">ICAO</th>
+                  <th className="p-2">SID config</th>
+                  <th className="p-2">Apron</th>
+                  <th className="p-2">PDC text</th>
+                </tr>
+              </thead>
+              <tbody>
+                {rows.map(([i, a]) => (
+                  <tr key={i} className="cursor-pointer border-t hover:bg-muted" onClick={() => show(i, 'sid')}>
+                    <td className="p-2 font-mono font-semibold">{i}</td>
+                    <td className="p-2">
+                      <Chip c={sidChip(a)} />
+                    </td>
+                    <td className="p-2">
+                      <Chip c={apronChip(i)} />
+                    </td>
+                    <td className="p-2">
+                      <Chip c={pdcChip(i)} />
+                    </td>
+                  </tr>
+                ))}
+              </tbody>
+            </table>
+            <p className="text-xs text-muted-foreground">
+              Green: configured. Blue: live vSID config from a connected plugin. Amber: missing. Click an airport to edit.
+            </p>
+          </>
+        ) : (
+          <>
+            <div className="flex flex-wrap items-center gap-3">
+              <Button
+                variant="outline"
+                size="sm"
+                onClick={() => {
+                  setIcao(undefined);
+                  setDraft(undefined);
+                }}
+              >
+                <ArrowLeft className="size-4" /> Airports
+              </Button>
+              <h2 className="font-mono text-base font-semibold">{icao}</h2>
+              <span>
+                <Chip c={sidChip(current)} />
+                <Chip c={apronChip(icao)} />
+                <Chip c={pdcChip(icao)} />
+              </span>
+            </div>
+            <div className="flex gap-1.5">
+              {(
+                [
+                  ['sid', 'SID versions'],
+                  ['apron', 'Apron'],
+                  ['pdc', 'PDC'],
+                ] as const
+              ).map(([key, title]) => (
+                <button
+                  key={key}
+                  type="button"
+                  onClick={() => show(icao, key)}
+                  className={cn('rounded-md border px-3 py-1 text-sm', sub === key ? 'bg-muted' : 'text-muted-foreground hover:bg-muted')}
+                >
+                  {title}
+                </button>
+              ))}
+            </div>
+            {sub === 'pdc' ? (
+              <p className="text-sm text-muted-foreground">
+                PDC text: <span className="text-foreground">{list?.dcl[icao] ?? 'none, TopSkyCPDLC.txt is used'}</span>. Texts and their
+                airports are edited under{' '}
+                <button type="button" className="underline" onClick={() => setTab('pdc')}>
+                  PDC texts
+                </button>
+                .
+              </p>
+            ) : sub === 'apron' ? (
+              draft?.kind === 'apron' ? (
+                <>
+                  <div className="flex flex-wrap items-center gap-3 text-sm">
+                    <span className="font-mono font-semibold">{draft.icao}</span>
+                    <span className="text-muted-foreground">apron frequencies by stand – applies right away when saved</span>
+                  </div>
+                  <p className="text-xs text-muted-foreground">
+                    {'{ "rules": [ { "name": "Apron North", "frequency": "121.855", "stands": "A*,B1-B20,V107" } ] }'} – stands: names,
+                    prefix with *, or a range like B1-B20. The first matching rule wins. Stand names as in GRP's GRpluginStands.txt.
+                    Optional {'"color": "#ff8800"'} colours the frequency in the flight list.
+                  </p>
+                  <textarea
+                    className={cn(input, 'min-h-0 flex-1 resize-none font-mono text-xs leading-relaxed')}
+                    spellCheck={false}
+                    value={draft.text}
+                    onChange={(e) => setDraft({ ...draft, text: e.target.value })}
+                  />
+                  {message && (
+                    <pre
+                      className={cn(
+                        'max-h-40 overflow-auto text-sm whitespace-pre-wrap',
+                        message.error ? 'text-red-300' : 'text-emerald-300',
+                      )}
+                    >
+                      {message.text}
+                    </pre>
+                  )}
+                  <div className="flex gap-2">
+                    <Button variant="secondary" onClick={validate}>
+                      Validate
+                    </Button>
+                    <Button onClick={save}>Save</Button>
+                  </div>
+                </>
+              ) : (
+                message && <p className="text-sm text-red-300">{message.text}</p>
+              )
+            ) : draft?.kind === 'sid' ? (
+              <>
+                <div className="flex flex-wrap items-center gap-3 text-sm">
+                  <span className="font-mono font-semibold">{draft.icao}</span>
+                  <span className="text-muted-foreground">{draft.id ? `version ${draft.id}` : 'new version (not saved)'}</span>
+                  <label className="flex items-center gap-2">
+                    WEF (UTC)
+                    <input
+                      className={cn(input, 'w-52 font-mono')}
+                      value={draft.wef}
+                      onChange={(e) => setDraft({ ...draft, wef: e.target.value })}
+                    />
+                  </label>
+                  {list?.airac.next.map((a) => (
+                    <Button
+                      key={a.ident}
+                      variant="outline"
+                      size="sm"
+                      onClick={() => setDraft({ ...draft, wef: `${a.date}T00:00:00.000Z` })}
+                    >
+                      {a.ident} · {a.date}
+                    </Button>
+                  ))}
+                </div>
+                <input
+                  className={input}
+                  placeholder="Comment (what changed)"
+                  value={draft.comment}
+                  onChange={(e) => setDraft({ ...draft, comment: e.target.value })}
+                />
+                {draft.id && draft.id === activeId && (
+                  <p className="text-sm text-amber-300">This is the active version: saving changes it for everyone right away.</p>
                 )}
-                {a.versions.length === 0 && (
-                  <button
-                    type="button"
-                    onClick={() => newSid(icao)}
+                {!Number.isNaN(wefTime) && wefTime <= Date.now() && draft.id !== activeId && (
+                  <p className="text-sm text-amber-300">
+                    WEF is in the past: this version applies as soon as it is saved, unless a later one exists.
+                  </p>
+                )}
+                <textarea
+                  className={cn(input, 'min-h-0 flex-1 resize-none font-mono text-xs leading-relaxed')}
+                  spellCheck={false}
+                  value={draft.text}
+                  onChange={(e) => setDraft({ ...draft, text: e.target.value })}
+                />
+                {message && (
+                  <pre
                     className={cn(
-                      'mb-1 w-full rounded-md px-2 py-1.5 text-left hover:bg-muted',
-                      draft?.kind === 'sid' && draft.icao === icao && !draft.id && 'bg-muted ring-1 ring-border',
+                      'max-h-40 overflow-auto text-sm whitespace-pre-wrap',
+                      message.error ? 'text-red-300' : 'text-emerald-300',
                     )}
                   >
-                    New SID config
-                    <span className="block truncate text-xs text-muted-foreground">template or pasted vSID file</span>
-                  </button>
+                    {message.text}
+                  </pre>
                 )}
-                <ul className="space-y-1">
-                  {[...a.versions].reverse().map((v) => {
+                <div className="flex gap-2">
+                  <Button variant="secondary" onClick={validate}>
+                    Validate
+                  </Button>
+                  <Button onClick={save}>Save</Button>
+                  <Button variant="outline" onClick={() => setDraft(undefined)}>
+                    Close
+                  </Button>
+                  {draft.id && (
+                    <Button
+                      variant="outline"
+                      onClick={() => {
+                        setDraft({ ...draft, id: undefined, wef: `${list?.airac.next[0].date}T00:00:00.000Z`, comment: '' });
+                        setMessage(undefined);
+                      }}
+                    >
+                      New version from this
+                    </Button>
+                  )}
+                  {draft.id && draft.id !== activeId && (
+                    <Button variant="ghost" className="ml-auto text-red-300" onClick={remove}>
+                      Delete version
+                    </Button>
+                  )}
+                </div>
+              </>
+            ) : (
+              <>
+                {message && <p className={cn('text-sm', message.error ? 'text-red-300' : 'text-emerald-300')}>{message.text}</p>}
+                <div className="flex items-center gap-2">
+                  <span className="flex-1 text-sm text-muted-foreground">Versions apply from their WEF (AIRAC cycle).</span>
+                  {current.live && (
+                    <Button variant="outline" size="sm" onClick={() => takeLive(icao)} title={current.live.source}>
+                      Take over live vSID config
+                    </Button>
+                  )}
+                  <Button variant="outline" size="sm" onClick={() => newSid(icao)}>
+                    New version
+                  </Button>
+                </div>
+                {current.versions.length === 0 && <p className="text-sm text-muted-foreground">No SID config yet.</p>}
+                <ul className="space-y-2">
+                  {[...current.versions].reverse().map((v) => {
                     const future = Date.parse(v.wef) > Date.now();
-                    const active = v.id === a.activeId;
+                    const active = v.id === current.activeId;
                     return (
                       <li key={v.id}>
                         <button
                           type="button"
                           onClick={() => open(icao, v.id)}
                           className={cn(
-                            'w-full rounded-md px-2 py-1.5 text-left hover:bg-muted',
-                            draft?.kind === 'sid' && draft.icao === icao && draft.id === v.id && 'bg-muted ring-1 ring-border',
+                            'w-full rounded-lg border px-3 py-2 text-left hover:bg-muted',
                             !future && !active && 'text-muted-foreground',
                           )}
                         >
                           <span className="flex items-center gap-2">
                             <span className="font-mono">{fmt(v.wef)}</span>
-                            {active && <span className="rounded bg-emerald-500/15 px-1.5 text-xs text-emerald-300">active</span>}
-                            {future && <span className="rounded bg-sky-500/15 px-1.5 text-xs text-sky-300">AIRAC {v.airac}</span>}
+                            {active && <Chip c={['ok', 'active']} />}
+                            {future && <Chip c={['info', `AIRAC ${v.airac}`]} />}
                           </span>
                           <span className="block truncate text-xs text-muted-foreground">
                             {v.comment || '–'} · {v.updatedBy}
@@ -311,145 +541,11 @@ export function AdminPage({ user }: { user: User }) {
                     );
                   })}
                 </ul>
-                <button
-                  type="button"
-                  onClick={() => openApron(icao)}
-                  className={cn(
-                    'mt-1 w-full rounded-md px-2 py-1.5 text-left hover:bg-muted',
-                    draft?.kind === 'apron' && draft.icao === icao && 'bg-muted ring-1 ring-border',
-                  )}
-                >
-                  Apron frequencies
-                  <span className="block truncate text-xs text-muted-foreground">
-                    {list.apron[icao] ? `by stand · ${list.apron[icao]!.updatedBy}` : 'not set up'}
-                  </span>
-                </button>
-                <p className="px-2 pt-1 text-xs text-muted-foreground" title="PDC text from the admin area, else TopSkyCPDLC.txt">
-                  PDC: {list.dcl[icao] ?? 'TopSky file only'}
-                </p>
-              </section>
-            ))}
-        </nav>
-
-        <main className="flex min-w-0 flex-1 flex-col gap-3 p-4">
-          {panel === 'pdc' ? (
-            <DclEditor onSaved={reload} />
-          ) : panel === 'admins' ? (
-            <AdminsPanel me={user.cid} />
-          ) : panel === 'log' ? (
-            <AuditLog />
-          ) : !draft ? (
-            <>
-              {/* e.g. "Deleted." after removing a version */}
-              {message && <p className={cn('text-sm', message.error ? 'text-red-300' : 'text-emerald-300')}>{message.text}</p>}
-              <p className="text-muted-foreground">
-                Pick a version on the left. To prepare a future AIRAC, open the active version and use “New version from this”. For a new
-                airport use “Add airport”, then “New SID config” (or take over the live vSID config a plugin sends) and “Apron frequencies”.
-              </p>
-            </>
-          ) : draft.kind === 'apron' ? (
-            <>
-              <div className="flex flex-wrap items-center gap-3 text-sm">
-                <span className="font-mono font-semibold">{draft.icao}</span>
-                <span className="text-muted-foreground">apron frequencies by stand – applies right away when saved</span>
-              </div>
-              <p className="text-xs text-muted-foreground">
-                {'{ "rules": [ { "name": "Apron North", "frequency": "121.855", "stands": "A*,B1-B20,V107" } ] }'} – stands: names, prefix
-                with *, or a range like B1-B20. The first matching rule wins. Stand names as in GRP's GRpluginStands.txt. Optional{' '}
-                {'"color": "#ff8800"'} colours the frequency in the flight list.
-              </p>
-              <textarea
-                className={cn(input, 'min-h-0 flex-1 resize-none font-mono text-xs leading-relaxed')}
-                spellCheck={false}
-                value={draft.text}
-                onChange={(e) => setDraft({ ...draft, text: e.target.value })}
-              />
-              {message && (
-                <pre
-                  className={cn('max-h-40 overflow-auto text-sm whitespace-pre-wrap', message.error ? 'text-red-300' : 'text-emerald-300')}
-                >
-                  {message.text}
-                </pre>
-              )}
-              <div className="flex gap-2">
-                <Button variant="secondary" onClick={validate}>
-                  Validate
-                </Button>
-                <Button onClick={save}>Save</Button>
-              </div>
-            </>
-          ) : (
-            <>
-              <div className="flex flex-wrap items-center gap-3 text-sm">
-                <span className="font-mono font-semibold">{draft.icao}</span>
-                <span className="text-muted-foreground">{draft.id ? `version ${draft.id}` : 'new version (not saved)'}</span>
-                <label className="flex items-center gap-2">
-                  WEF (UTC)
-                  <input
-                    className={cn(input, 'w-52 font-mono')}
-                    value={draft.wef}
-                    onChange={(e) => setDraft({ ...draft, wef: e.target.value })}
-                  />
-                </label>
-                {list?.airac.next.map((a) => (
-                  <Button key={a.ident} variant="outline" size="sm" onClick={() => setDraft({ ...draft, wef: `${a.date}T00:00:00.000Z` })}>
-                    {a.ident} · {a.date}
-                  </Button>
-                ))}
-              </div>
-              <input
-                className={input}
-                placeholder="Comment (what changed)"
-                value={draft.comment}
-                onChange={(e) => setDraft({ ...draft, comment: e.target.value })}
-              />
-              {draft.id && draft.id === activeId && (
-                <p className="text-sm text-amber-300">This is the active version: saving changes it for everyone right away.</p>
-              )}
-              {!Number.isNaN(wefTime) && wefTime <= Date.now() && draft.id !== activeId && (
-                <p className="text-sm text-amber-300">
-                  WEF is in the past: this version applies as soon as it is saved, unless a later one exists.
-                </p>
-              )}
-              <textarea
-                className={cn(input, 'min-h-0 flex-1 resize-none font-mono text-xs leading-relaxed')}
-                spellCheck={false}
-                value={draft.text}
-                onChange={(e) => setDraft({ ...draft, text: e.target.value })}
-              />
-              {message && (
-                <pre
-                  className={cn('max-h-40 overflow-auto text-sm whitespace-pre-wrap', message.error ? 'text-red-300' : 'text-emerald-300')}
-                >
-                  {message.text}
-                </pre>
-              )}
-              <div className="flex gap-2">
-                <Button variant="secondary" onClick={validate}>
-                  Validate
-                </Button>
-                <Button onClick={save}>Save</Button>
-                {draft.id && (
-                  <Button
-                    variant="outline"
-                    onClick={() => {
-                      setDraft({ ...draft, id: undefined, wef: `${list?.airac.next[0].date}T00:00:00.000Z`, comment: '' });
-                      setMessage(undefined);
-                    }}
-                  >
-                    New version from this
-                  </Button>
-                )}
-                {draft.id && draft.id !== activeId && (
-                  <Button variant="ghost" className="ml-auto text-red-300" onClick={remove}>
-                    Delete version
-                  </Button>
-                )}
-              </div>
-            </>
-          )}
-        </main>
-      </div>
+              </>
+            )}
+          </>
+        )}
+      </main>
     </div>
   );
 }
