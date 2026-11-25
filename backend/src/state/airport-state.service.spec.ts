@@ -1059,6 +1059,26 @@ describe('AirportStateService start-up after the clearance', () => {
   });
 });
 
+describe('AirportStateService ICAO names', () => {
+  it('names the destination and the airline of the callsign', () => {
+    const state = new AirportStateService(new RulesService(testConfigs()), new CdmServerService());
+    state.handleUiMessage('EDDF', { type: 'settings', autoSid: false, autoSquawk: false });
+    state.pluginConnected('EDDF', { send: () => undefined });
+    const icao = { type: 'icao' as const, path: 'ICAO', airlines: 'DLH\tLufthansa - Germany\tLUFTHANSA', airports: '', error: '' };
+    state.handlePluginMessage('EDDF', { ...icao, airports: `${DLH8EE.dest}\tSomewhere\tGermany` });
+    state.handlePluginMessage('EDDF', {
+      type: 'snapshot',
+      airport: 'EDDF',
+      runways: { dep: ['18'], arr: [] },
+      flights: [DLH8EE, { ...DLH8EE, callsign: 'DEABC', dest: 'ZZZZ' }],
+    });
+    const [dlh, ga] = state.view('EDDF').flights;
+    expect(dlh).toMatchObject({ destName: 'Somewhere, Germany', airline: { telephony: 'LUFTHANSA', name: 'Lufthansa - Germany' } });
+    expect(ga.destName).toBeUndefined();
+    expect(ga.airline).toBeUndefined();
+  });
+});
+
 describe('AirportStateService apron frequency', () => {
   it('labels a flight with its stand and the apron frequency of that stand', () => {
     const aprons = new ApronConfigService(new Db());

@@ -339,7 +339,12 @@ function FlightRow({
     >
       <span role="img" className={cn('h-7 w-1 rounded-full', color.stripe)} aria-label={STATUS_LABEL[status]} />
 
-      <span className={cn('font-semibold tracking-wide', !done && 'text-foreground')}>{f.callsign}</span>
+      <span
+        className={cn('font-semibold tracking-wide', !done && 'text-foreground')}
+        title={f.airline && `${f.airline.telephony} – ${f.airline.name}`}
+      >
+        {f.callsign}
+      </span>
       {cell('req', <RequestCell request={f.request} now={now} />, { title: 'vSID request (W)' })}
       <VdgsCell request={f.cdm?.request} unconfirmed={f.cdm?.requestUnconfirmed} />
       {/* TOBT from CDM; without CDM data the filed EOBT, dimmed */}
@@ -413,7 +418,7 @@ function FlightRow({
       </span>
       <span>{f.acftType}</span>
       <span className={WTC_COLOR[f.wtc] ?? ''}>{f.wtc}</span>
-      <span>{f.dest}</span>
+      <span title={f.destName}>{f.dest}</span>
 
       {cell('rwy', <span className={cn(rwyChanges && 'text-amber-300')}>{shown?.rwy ?? '–'}</span>, {
         disabled: status === 'vfr',
