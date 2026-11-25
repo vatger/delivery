@@ -13,6 +13,7 @@ import {
   UnauthorizedException,
 } from '@nestjs/common';
 import type { Request, Response } from 'express';
+import { adminStore } from './admin-store';
 import { cookies, isAdmin, requireUser, SESSION_COOKIE, SESSION_MS, SessionUser, sessionOf, signSession } from './session';
 import { TokenStore } from './token-store';
 
@@ -102,7 +103,9 @@ export class AuthController {
   me(@Req() req: Request) {
     const user = sessionOf(req);
     if (!user) return { user: null };
-    return { user: { ...user, admin: isAdmin(user.cid), tokenCreatedAt: this.tokens.createdAt(user.cid) ?? null } };
+    const admin = isAdmin(user.cid);
+    if (admin) adminStore().seen(user.cid, user.name);
+    return { user: { ...user, admin, tokenCreatedAt: this.tokens.createdAt(user.cid) ?? null } };
   }
 
   @Post('logout')

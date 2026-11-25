@@ -1,5 +1,6 @@
 import { ArrowLeft } from 'lucide-react';
 import { useCallback, useEffect, useState } from 'react';
+import { AdminsPanel } from '@/components/admins-panel';
 import { AuditLog } from '@/components/audit-log';
 import { DclEditor } from '@/components/dcl-editor';
 import { Button } from '@/components/ui/button';
@@ -55,7 +56,7 @@ export function AdminPage({ user }: { user: User }) {
   const [added, setAdded] = useState<string[]>([]);
   const [newIcao, setNewIcao] = useState('');
   /** the PDC text editor or the audit log is open instead of a draft */
-  const [panel, setPanel] = useState<'pdc' | 'log'>();
+  const [panel, setPanel] = useState<'pdc' | 'admins' | 'log'>();
   useEffect(() => {
     if (draft) setPanel(undefined);
   }, [draft]);
@@ -177,7 +178,7 @@ export function AdminPage({ user }: { user: User }) {
     }
   };
 
-  if (!user.admin) return <p className="p-6 text-muted-foreground">Admins only. Your CID {user.cid} is not in ADMIN_CIDS.</p>;
+  if (!user.admin) return <p className="p-6 text-muted-foreground">Admins only. Your CID {user.cid} is not an admin.</p>;
   if (loadError) return <p className="p-6 text-red-300">{loadError}</p>;
 
   const activeId = draft && list?.airports[draft.icao]?.activeId;
@@ -226,6 +227,7 @@ export function AdminPage({ user }: { user: User }) {
           {(
             [
               ['pdc', 'PDC texts', 'datalink clearance texts and their airports'],
+              ['admins', 'Admins', 'who may edit configs'],
               ['log', 'Log', 'who did what, by day; today live'],
             ] as const
           ).map(([key, title, hint]) => (
@@ -332,6 +334,8 @@ export function AdminPage({ user }: { user: User }) {
         <main className="flex min-w-0 flex-1 flex-col gap-3 p-4">
           {panel === 'pdc' ? (
             <DclEditor onSaved={reload} />
+          ) : panel === 'admins' ? (
+            <AdminsPanel me={user.cid} />
           ) : panel === 'log' ? (
             <AuditLog />
           ) : !draft ? (
