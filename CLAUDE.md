@@ -108,14 +108,13 @@ clearance flag, squawk via CCAMS/TopSky and CDM functions only via `StartTagFunc
 - **Backlog = GitHub Issues** of `vatger/delivery` (template `.github/ISSUE_TEMPLATE/observation.yml`: type, where,
   expected, prio must/should/nice). New items go straight into issues. `OBSERVATIONS.md` and `FINDINGS.md` (local)
   are history from before the switch: do not migrate them.
-- **Branches:** `main` = released (every push publishes the image as `:latest` and `:main`), `dev` = integration
-  (every push publishes `:dev` for testing before a release). One branch
+- **Branches:** `main` = released (every push publishes the image as `:latest` and `:main`), `dev` = integration and
+  GitHub default branch (every push publishes `:dev` for testing before a release). One branch
   per issue, cut from `dev`: `feat/<issue>-<slug>`, `fix/<issue>-<slug>` or `chore/<slug>`. Never commit to `main`
   or `dev` directly. Open the PR against `dev` with `Closes #<issue>`, fill the PR template (what was tested, what
   still needs real ES) and leave merging to the user (squash). `dev` → `main` only when the user releases.
   Do not push or open a PR unless the user asks.
-- `Closes #<issue>` only closes the issue automatically when the PR lands on `main`; on `dev` close it by hand or
-  with the release PR.
+- `dev` is the default branch, so `Closes #<issue>` closes the issue when its PR is merged into `dev`.
 - Before the PR: backend + frontend lint and tests, frontend build, plugin compile check if `plugin/` changed. CI must
   be green.
 - Commit only when asked. Commit messages: short imperative English summary of the user-visible change.
