@@ -136,7 +136,7 @@ export function ClearanceDialog({ row, transAlt, atis, onClose, onConfirm, onRej
 
         {f && plan ? (
           <dl className={cn('grid grid-cols-3 gap-x-6 gap-y-3 rounded-lg border bg-muted/30 p-4', revoke && 'opacity-70')}>
-            <Field label="Destination" value={f.dest} />
+            <Field label="ADES" value={f.dest} />
             <Field label="SID" value={plan.sid} />
             <Field label="Runway" value={plan.rwy} />
             <Field label="Initial climb" value={plan.initial > 0 ? formatAltitude(plan.initial, transAlt) : '–'} />

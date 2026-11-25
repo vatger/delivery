@@ -106,7 +106,9 @@ export function FlightTable(props: Props) {
         </span>
         <span role="columnheader">Type</span>
         <span role="columnheader">WTC</span>
-        <span role="columnheader">Dest</span>
+        <span role="columnheader" title="Aerodrome of destination">
+          ADES
+        </span>
         <span role="columnheader">RWY</span>
         <span role="columnheader">SID</span>
         <span role="columnheader">CFL</span>
