@@ -246,6 +246,12 @@ export class AirportStateService {
     return this.writeBlocked(s);
   }
 
+  /** Names of the GRP stands the owner's plugin sent for the airport, and why there are none (admin coverage view). */
+  standNames(icao: string): { stands: string[]; problem: string | null } {
+    const s = this.airports.get(icao);
+    return { stands: [...new Set(s?.stands.map((x) => x.name) ?? [])], problem: s?.standsProblem ?? null };
+  }
+
   private state(icao: string): AirportState {
     let s = this.airports.get(icao);
     if (!s) {

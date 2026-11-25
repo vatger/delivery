@@ -3,6 +3,7 @@ import { useEffect, useMemo, useState } from 'react';
 import { Button } from '@/components/ui/button';
 import { api } from '@/lib/auth';
 import { cn } from '@/lib/utils';
+import { Chip, DetailHead, input, ListItem, MasterDetail } from './admin/parts';
 
 /** Mirrors backend/src/audit/audit-log.service.ts AuditEntry. */
 interface Entry {
@@ -28,7 +29,6 @@ const KINDS: { kind: Entry['kind']; label: string }[] = [
 /** shortcut: only the newest rows are drawn; a virtualised list if a day ever needs scrolling through all of them */
 const MAX_ROWS = 500;
 
-const input = 'rounded-md border bg-transparent px-2 py-1 text-sm focus:outline-none focus:ring-2 focus:ring-ring';
 const today = () => new Date().toISOString().slice(0, 10);
 
 /** Audit log of one UTC day, newest first; today's follows live. */
@@ -92,41 +92,70 @@ export function AuditLog() {
     />
   );
 
+  const kb = (n: number) => (n > 1024 * 1024 ? `${(n / 1024 / 1024).toFixed(1)} MB` : `${Math.max(1, Math.round(n / 1024))} KB`);
+
   return (
-    <>
-      <div className="flex flex-wrap items-center gap-2 text-sm">
-        <select className={cn(input, 'font-mono')} value={day} onChange={(e) => setDay(e.target.value)} aria-label="Day (UTC)">
-          {dayList.map((d) => (
-            <option key={d.day} value={d.day} className="bg-background">
-              {d.day}
-              {d.day === today() ? ' (live)' : ''}
-            </option>
-          ))}
-        </select>
+    <MasterDetail
+      side={
+        <>
+          <div className="border-b p-3">
+            <b>Log</b>
+            <p className="text-xs text-muted-foreground">Who did what, by UTC day. Today follows live.</p>
+          </div>
+          <div className="min-h-0 flex-1 overflow-auto p-2">
+            {dayList.map((d) => (
+              <ListItem
+                key={d.day}
+                active={d.day === day}
+                title={<span className="font-mono">{d.day}</span>}
+                right={d.day === today() ? <Chip tone="ok">live</Chip> : undefined}
+                sub={d.bytes ? kb(d.bytes) : 'no entries yet'}
+                onClick={() => setDay(d.day)}
+              />
+            ))}
+          </div>
+        </>
+      }
+    >
+      <DetailHead
+        title={<span className="font-mono">{day}</span>}
+        right={
+          <Button variant="outline" size="sm" className="gap-2" asChild>
+            <a href={`/api/admin/log/${day}/download`} download>
+              <Download className="size-4" /> Download day
+            </a>
+          </Button>
+        }
+      >
+        {day === today() && <Chip tone="ok">live</Chip>}
+        <span className="text-xs text-muted-foreground">
+          {shown.total > MAX_ROWS ? `newest ${MAX_ROWS} of ${shown.total}` : shown.total} entries
+        </span>
+      </DetailHead>
+      <div className="flex flex-wrap items-center gap-2 border-b px-5 py-2.5 text-sm">
         {text('airport', 'Airport', 'w-20 font-mono uppercase')}
         {text('callsign', 'Callsign', 'w-28 font-mono uppercase')}
         {text('by', 'CID / name', 'w-32')}
-        <select className={input} value={filter.kind} onChange={(e) => setFilter({ ...filter, kind: e.target.value })} aria-label="Kind">
-          <option value="" className="bg-background">
-            all kinds
-          </option>
-          {KINDS.map((k) => (
-            <option key={k.kind} value={k.kind} className="bg-background">
-              {k.label}
-            </option>
-          ))}
-        </select>
-        <span className="text-muted-foreground">
-          {shown.total > MAX_ROWS ? `newest ${MAX_ROWS} of ${shown.total}` : shown.total} entries
-        </span>
-        <Button variant="outline" size="sm" className="ml-auto gap-2" asChild>
-          <a href={`/api/admin/log/${day}/download`} download>
-            <Download className="size-4" /> Download day
-          </a>
-        </Button>
+        <button
+          type="button"
+          onClick={() => setFilter({ ...filter, kind: '' })}
+          className={cn('rounded-full border px-2 text-xs', !filter.kind && 'bg-muted')}
+        >
+          all kinds
+        </button>
+        {KINDS.map((k) => (
+          <button
+            key={k.kind}
+            type="button"
+            onClick={() => setFilter({ ...filter, kind: filter.kind === k.kind ? '' : k.kind })}
+            className={cn('rounded-full border px-2 text-xs', filter.kind === k.kind ? 'bg-muted' : 'text-muted-foreground')}
+          >
+            {k.label}
+          </button>
+        ))}
       </div>
-      {error && <p className="text-sm text-red-300">{error}</p>}
-      <div className="min-h-0 flex-1 overflow-auto rounded-md border">
+      {error && <p className="px-5 pt-2 text-sm text-red-300">{error}</p>}
+      <div className="min-h-0 flex-1 overflow-auto">
         <table className="w-full text-xs">
           <thead className="sticky top-0 bg-background text-left text-muted-foreground">
             <tr>
@@ -159,6 +188,6 @@ export function AuditLog() {
           </tbody>
         </table>
       </div>
-    </>
+    </MasterDetail>
   );
 }
