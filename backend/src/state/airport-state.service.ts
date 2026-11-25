@@ -7,6 +7,7 @@ import { airportFromVsidFiles, decodePluginFile, mtowTable, rnavTypes } from '..
 import { apronFor, parseStands, Stand, standAt } from '../config/apron';
 import { ApronConfigService } from '../config/apron-config.service';
 import { DclConfigService } from '../config/dcl-config.service';
+import { airlineOf, type IcaoNames, parseIcaoNames } from '../config/icao';
 import {
   FLIGHT_PLAN_FIELDS,
   PLUGIN_VERSION,
@@ -51,6 +52,10 @@ export interface FlightView extends Omit<PluginFlight, 'cdm'> {
   startup?: ReturnType<typeof startupDefault>;
   /** GRP stand the aircraft stands on, from its position */
   stand?: string;
+  /** ICAO_Airports.txt name of the destination */
+  destName?: string;
+  /** ICAO_Airlines.txt entry of the callsign's airline: radiotelephony designator and name */
+  airline?: { telephony: string; name: string };
   /** apron the flight is handed to after the clearance, by its stand (apron config) */
   apron?: { name: string; frequency: string; color?: string };
   /** datalink clearance request and its progress */
@@ -151,6 +156,8 @@ interface AirportState {
   vsidProblem?: string;
   /** GRP stands of the airport, from the owner's plugin */
   stands: Stand[];
+  /** airline and airport names from the owner's ES package */
+  icao?: IcaoNames;
   /** why there are no stands (file not found), shown in the UI */
   standsProblem?: string;
   /** datalink clearances and the PDC text in use */
@@ -564,6 +571,12 @@ export class AirportStateService {
         this.state(icao).dcl.topskyFile(msg);
         this.sendDclAllowed(icao);
         break;
+      case 'icao': {
+        const s = this.state(icao);
+        s.icao = parseIcaoNames(msg.airlines, msg.airports);
+        if (msg.error) this.log.warn(`${icao} ICAO names: ${msg.error}`);
+        break;
+      }
       case 'cdmConfig': {
         const s = this.state(icao);
         s.startupFrequencies = startupFrequencies(decodePluginFile(msg.content), icao);
@@ -636,6 +649,8 @@ export class AirportStateService {
           dcl: s.dcl.view(f),
           request: f.vsidReq && { label: requests.get(f.callsign)!, type: f.vsidReq.type, since: f.vsidReq.since },
           ...this.apronOf(icao, f),
+          destName: s.icao?.airports.get(f.dest),
+          airline: airlineOf(s.icao, f.callsign),
         };
       }),
       allSids: this.rules.allSids(icao),

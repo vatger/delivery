@@ -15,10 +15,14 @@ export function DetailPanel({ row, transAlt, onPick }: { row?: Row; transAlt: nu
     <div className="grid grid-cols-[minmax(0,2fr)_minmax(0,3fr)] gap-x-8 gap-y-2 border-t px-4 py-3 text-sm">
       <div className="space-y-1.5">
         <div className="flex items-baseline gap-3">
-          <span className="font-mono text-base font-semibold">{f.callsign}</span>
+          <span className="font-mono text-base font-semibold" title={f.airline?.name}>
+            {f.callsign}
+          </span>
+          {f.airline?.telephony && <span className="text-xs font-medium">{f.airline.telephony}</span>}
           <span className={cn('text-xs font-medium', STATUS_COLOR[row.status].text)}>{STATUS_LABEL[row.status]}</span>
           <span className="text-muted-foreground">
-            {f.origin} → {f.dest} · FL{Math.round(f.rfl / 100)}
+            {f.origin} → {f.dest}
+            {f.destName && ` (${f.destName})`} · FL{Math.round(f.rfl / 100)}
             {f.eobt && ` · EOBT ${f.eobt}Z`}
             {f.cdm &&
               ` · ${(['tobt', 'tsat', 'ttot', 'asrt', 'ctot'] as const)
