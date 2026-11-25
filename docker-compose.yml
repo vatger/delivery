@@ -14,10 +14,12 @@ services:
       ADMIN_CIDS: ""
       # days the audit log (/admin → Log) is kept
       LOG_RETENTION_DAYS: "30"
-      # VATGER OAuth; AUTHORIZE_URI, TOKEN_URI and USER_URI default to the vatsim-germany.org endpoints
+      # Login: AUTH_PROVIDER=vatger (default, VATGER OAuth) or vatsim (VATSIM Connect; AUTH_DEV=1 = auth-dev.vatsim.net).
+      # AUTHORIZE_URI, TOKEN_URI and USER_URI default to the provider's endpoints.
+      AUTH_PROVIDER: vatger
       CLIENT_ID: ""
       CLIENT_SECRET: ""
-      # must match the redirect URL registered at VATGER
+      # must match the redirect URL registered at the login provider
       REDIRECT_URI: https://delivery.example.com/auth/callback
       # off for sweatbox/scenario connections, otherwise everything stays read-only
       VATSIM_FEED_CHECK: "on"

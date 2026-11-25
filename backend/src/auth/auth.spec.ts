@@ -1,7 +1,28 @@
 import { Db } from '../db/db';
+import { PROVIDERS } from './auth.controller';
 import { cookies, SESSION_MS, sessionOf, signSession, verifySession } from './session';
 import { TokenStore } from './token-store';
 import { depAtis, parseAtis, parseControllers, VatsimFeedService } from './vatsim-feed.service';
+
+describe('login providers', () => {
+  it('read the CID, name and rating out of each userinfo format', () => {
+    expect(PROVIDERS.vatger.profile({ id: 1234567, fullname: 'Max Mustermann', rating_atc_short: 'C1' })).toEqual({
+      id: 1234567,
+      name: 'Max Mustermann',
+      rating: 'C1',
+    });
+    expect(
+      PROVIDERS.vatsim.profile({
+        data: { cid: '1234567', personal: { name_full: 'Max Mustermann' }, vatsim: { rating: { short: 'C1' } } },
+      }),
+    ).toEqual({
+      id: '1234567',
+      name: 'Max Mustermann',
+      rating: 'C1',
+    });
+    expect(PROVIDERS.vatsim.profile({})).toEqual({ id: undefined, name: undefined, rating: undefined });
+  });
+});
 
 describe('session cookie', () => {
   const user = { cid: '1234567', name: 'Test User' };
