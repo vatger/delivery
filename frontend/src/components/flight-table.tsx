@@ -23,9 +23,16 @@ import { cn } from '@/lib/utils';
 export const COLUMNS = ['req', 'tobt', 'rwy', 'sid', 'cfl', 'sqk', 'gnd', 'rmk'] as const;
 export type Column = (typeof COLUMNS)[number];
 
-// One grid for header and rows so every column lines up.
-const GRID =
-  'grid grid-cols-[4px_7.5rem_5rem_6.5rem_3.5rem_3.5rem_3.5rem_3.5rem_4.5rem_4.5rem_2rem_4rem_3.5rem_9rem_5.5rem_4.5rem_5.5rem_7rem_4.5rem_6rem_minmax(6rem,1fr)_8.5rem] items-center gap-x-3';
+// One grid for header and rows so every column lines up. Narrower screens drop columns whose data the detail
+// panel also shows: below 2048px ASRT, CTOT, WTC (MID); below 1720px also CDM, Apron, DCL (COMPACT).
+const GRID = cn(
+  'grid items-center gap-x-3',
+  'grid-cols-[4px_7.5rem_5rem_6.5rem_3.5rem_3.5rem_3.5rem_3.5rem_4.5rem_4.5rem_2rem_4rem_3.5rem_9rem_5.5rem_4.5rem_5.5rem_7rem_4.5rem_6rem_minmax(6rem,1fr)_8.5rem]',
+  'max-[2047px]:grid-cols-[4px_6.5rem_5rem_6.5rem_3.5rem_3.5rem_4.5rem_4.5rem_4rem_3.5rem_8rem_5.5rem_4.5rem_5.5rem_6rem_4.5rem_6rem_minmax(0,1fr)_8.5rem] max-[2047px]:gap-x-2',
+  'max-[1719px]:grid-cols-[4px_6.5rem_4.5rem_4.5rem_3.5rem_3.5rem_4rem_4rem_3.5rem_minmax(5rem,8rem)_5rem_4.5rem_5rem_minmax(0,6rem)_minmax(0,1fr)_8.5rem]',
+);
+const MID = 'max-[2047px]:hidden';
+const COMPACT = 'max-[1719px]:hidden';
 
 export interface RowState {
   pending?: string;
@@ -70,7 +77,11 @@ export function FlightTable(props: Props) {
   const { awaiting, open, cleared, showCleared, onToggleCleared, sorts, onSort } = props;
   const sortButtons = (section: Section) => <SortButtons sort={sorts[section]} onSort={(k) => onSort(section, k)} />;
   return (
-    <div role="grid" aria-label="Departures" className="min-w-[118rem] font-mono text-sm">
+    <div
+      role="grid"
+      aria-label="Departures"
+      className="min-w-[118rem] font-mono text-sm max-[2047px]:min-w-[106rem] max-[1719px]:min-w-[71rem]"
+    >
       <div
         role="row"
         className={cn(
@@ -95,17 +106,19 @@ export function FlightTable(props: Props) {
         <span role="columnheader" title="CDM TSAT">
           TSAT
         </span>
-        <span role="columnheader" title="CDM ASRT – pilot reported ready">
+        <span role="columnheader" className={MID} title="CDM ASRT – pilot reported ready">
           ASRT
         </span>
-        <span role="columnheader" title="CTOT – slot from CDM/ECFMP">
+        <span role="columnheader" className={MID} title="CTOT – slot from CDM/ECFMP">
           CTOT
         </span>
-        <span role="columnheader" title="CDM network status (REA, COMPLY, FLS-CDM, ...)">
+        <span role="columnheader" className={COMPACT} title="CDM network status (REA, COMPLY, FLS-CDM, ...)">
           CDM
         </span>
         <span role="columnheader">Type</span>
-        <span role="columnheader">WTC</span>
+        <span role="columnheader" className={MID}>
+          WTC
+        </span>
         <span role="columnheader" title="Aerodrome of destination">
           ADES
         </span>
@@ -116,10 +129,14 @@ export function FlightTable(props: Props) {
         <span role="columnheader" title="Ground state (EuroScope / Ground Radar plugin)">
           GND
         </span>
-        <span role="columnheader" title="Apron frequency the flight goes to, by its GRP stand (apron config on the admin page)">
+        <span
+          role="columnheader"
+          className={COMPACT}
+          title="Apron frequency the flight goes to, by its GRP stand (apron config on the admin page)"
+        >
           Apron
         </span>
-        <span role="columnheader" title="Datalink clearance (Hoppie DCL)">
+        <span role="columnheader" className={COMPACT} title="Datalink clearance (Hoppie DCL)">
           DCL
         </span>
         <span role="columnheader" title="Remarks: ES scratchpad, TopSky RMK (OP-TEXT2)">
@@ -392,11 +409,11 @@ function FlightRow({
         {waitTobt && <Spinner />}
       </span>
       {/* ASRT: the pilot called ready – highlighted while the flight is still waiting */}
-      <span className={cn(f.cdm?.asrt ? timesLive && 'font-semibold text-sky-300' : 'text-muted-foreground')} title="ASRT (UTC)">
+      <span className={cn(MID, f.cdm?.asrt ? timesLive && 'font-semibold text-sky-300' : 'text-muted-foreground')} title="ASRT (UTC)">
         {f.cdm?.asrt ?? '–'}
       </span>
       <span
-        className={cn(f.cdm?.ctot ? timesLive && 'font-semibold text-fuchsia-300' : 'text-muted-foreground')}
+        className={cn(MID, f.cdm?.ctot ? timesLive && 'font-semibold text-fuchsia-300' : 'text-muted-foreground')}
         title={f.cdm?.regulation ? `CTOT (UTC) – regulation ${f.cdm.regulation}` : 'CTOT (UTC)'}
       >
         {f.cdm?.ctot ?? '–'}
@@ -404,6 +421,7 @@ function FlightRow({
       <span
         className={cn(
           'truncate text-xs',
+          COMPACT,
           f.cdm?.status === 'REA' && timesLive ? 'font-semibold text-sky-300' : 'text-muted-foreground',
           f.cdm?.statusPending && 'italic opacity-50',
         )}
@@ -419,7 +437,7 @@ function FlightRow({
         {waitRea && <Spinner />}
       </span>
       <span>{f.acftType}</span>
-      <span className={WTC_COLOR[f.wtc] ?? ''}>{f.wtc}</span>
+      <span className={cn(MID, WTC_COLOR[f.wtc])}>{f.wtc}</span>
       <span title={f.destName}>{f.dest}</span>
 
       {cell('rwy', <span className={cn(rwyChanges && 'text-amber-300')}>{shown?.rwy ?? '–'}</span>, {
@@ -501,7 +519,7 @@ function FlightRow({
       )}
 
       <span
-        className="flex min-w-0 gap-1.5 truncate text-xs"
+        className={cn('flex min-w-0 gap-1.5 truncate text-xs', COMPACT)}
         title={
           f.apron
             ? `${f.apron.name} ${f.apron.frequency} – stand ${f.stand}`
@@ -521,6 +539,7 @@ function FlightRow({
       <span
         className={cn(
           'truncate font-sans text-xs',
+          COMPACT,
           f.dcl ? DCL_COLOR[f.dcl.status] : 'text-muted-foreground',
           f.dcl?.answer?.startsWith('UNABLE') && 'font-semibold text-red-300',
         )}
