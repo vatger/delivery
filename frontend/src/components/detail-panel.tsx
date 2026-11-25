@@ -19,11 +19,11 @@ export function DetailPanel({ row, transAlt, onPick }: { row?: Row; transAlt: nu
           <span className={cn('text-xs font-medium', STATUS_COLOR[row.status].text)}>{STATUS_LABEL[row.status]}</span>
           <span className="text-muted-foreground">
             {f.origin} → {f.dest} · FL{Math.round(f.rfl / 100)}
-            {f.eobt && ` · EOBT ${f.eobt}Z`}
+            {f.eobt && ` · EOBT ${f.eobt}`}
             {f.cdm &&
               ` · ${(['tobt', 'tsat', 'ttot', 'asrt', 'ctot'] as const)
                 .filter((k) => f.cdm?.[k])
-                .map((k) => `${k.toUpperCase()} ${f.cdm![k]}Z`)
+                .map((k) => `${k.toUpperCase()} ${f.cdm![k]}`)
                 .join(' · ')}`}
             {f.cdm?.regulation && ` (${f.cdm.regulation})`}
           </span>

@@ -2,8 +2,14 @@ import { Dialog, DialogContent, DialogDescription, DialogHeader, DialogTitle } f
 
 // Mirrors the plugin's OnCompileCommand (plugin/DeliveryPlugin.cpp); keep both in step.
 const COMMANDS: { cmd: string; text: string }[] = [
-  { cmd: '.delivery token <token>', text: 'Ties the plugin to your login. Create the token with the key icon in the top bar.' },
-  { cmd: '.delivery server <ws(s)://host[:port]>', text: 'Backend to connect to. Default ws://localhost:8080 (local test).' },
+  {
+    cmd: '.delivery token <token>',
+    text: 'Ties the plugin to your login. The key icon in the top bar creates it and shows this command ready to copy.',
+  },
+  {
+    cmd: '.delivery server <ws(s)://host[:port]>',
+    text: 'Backend to connect to; the key icon shows the one of this page. Default ws://localhost:8080 (local test).',
+  },
   {
     cmd: '.delivery airport <ICAO> | auto',
     text: 'Airport to serve. auto: from your callsign (EDDK_DEL), else the first active departure runway.',
@@ -29,8 +35,7 @@ const COMMANDS: { cmd: string; text: string }[] = [
 const STEPS = [
   'Put DeliveryPlugin.dll into a folder Delivery next to the vSID and GRP folders of your sector package (Plugins\\Delivery). Then vSID configs and GRP stands are found on their own.',
   'Load it in EuroScope (OTHER SET → Plug-ins) before opening the ground radar ASR, and allow it under “Allowed to draw on types” for “Ground Radar display” – needed for clearance flag, CCAMS/TopSky and CDM functions.',
-  'In the web UI click the key icon, create a token and type the shown .delivery token command into EuroScope.',
-  'For a hosted backend also set .delivery server wss://<host>. Then save the EuroScope settings, so token and server stay.',
+  'In the web UI click the key icon and create a token. Type the two shown commands (.delivery server and .delivery token) into EuroScope, then save the EuroScope settings, so server and token stay.',
   'The top bar shows EuroScope connected. READ-ONLY means you are an observer, or another controller works the airport.',
 ];
 

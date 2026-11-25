@@ -378,7 +378,7 @@ function FlightRow({
         )
       )}
       <span
-        className={cn('justify-self-start', timesLive && tsatColor(tsatIn))}
+        className={cn('justify-self-start whitespace-nowrap', timesLive && tsatColor(tsatIn))}
         title={waitTobt ? 'TSAT (UTC) – waiting for CDM after the TOBT change' : 'TSAT (UTC), start-up window ±5 min'}
       >
         {f.cdm?.tsat ?? '–'}
@@ -707,7 +707,7 @@ function RequestCell({ request, now }: { request?: { label: string; type: string
   const minutes = Math.max(0, Math.floor((now.getTime() / 1000 - request.since) / 60));
   const at = new Date(request.since * 1000).toISOString().slice(11, 16).replace(':', '');
   return (
-    <span title={`vSID request: ${request.type}, since ${at}Z`} className="whitespace-nowrap">
+    <span title={`vSID request: ${request.type}, since ${at}`} className="whitespace-nowrap">
       {request.label}{' '}
       <span className={cn(minutes >= 5 ? 'text-red-400' : minutes >= 2 ? 'text-amber-300' : 'text-muted-foreground')}>{minutes}m</span>
     </span>
