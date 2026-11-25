@@ -1,6 +1,6 @@
 // Delivery plugin: reports departures of its airport (see DetectAirport) to the backend over WebSocket and executes its commands in ES.
 // Protocol: one JSON object per text frame, see backend/src/gateway/protocol.ts.
-//   plugin -> server: hello, sids (sector file SIDs, once per connection), vsid, stands, dcl, cdmConfig, snapshot (every 5 s and after commands), result
+//   plugin -> server: hello, sids (sector file SIDs, once per connection), vsid, stands, dcl, cdmConfig, icao, snapshot (every 5 s and after commands), result
 //   server -> plugin: {"type":"cmd","id":..,"action":"setRoute|setSquawk|setClearedAlt|setCleared|assignSquawk|setGroundState|setScratchpad|hoppieSend|cdm|dclAllowed|setFlightPlan","callsign":..,"value":..}
 //   plugin -> server: hoppie (raw answer of a Hoppie poll); the DCL logic itself lives in the backend.
 #include <windows.h>
@@ -24,7 +24,7 @@ using namespace EuroScopePlugIn;
 
 // Backend URL, changed with ".delivery server <url>" (saved in the ES settings).
 static const char* DEFAULT_SERVER = "ws://localhost:8080";
-static const char* VERSION = "0.25";
+static const char* VERSION = "0.26";
 // Departures beyond this are no longer sent to the backend (see GoneReason).
 static const int MAX_GROUND_SPEED_KT = 50;
 static const double MAX_DISTANCE_NM = 5.0;
@@ -308,6 +308,7 @@ class CDeliveryPlugin : public CPlugIn {
         SendStands();
         SendDclTexts();
         SendCdmConfig();
+        SendIcaoNames();
         return true;
     }
 
@@ -444,6 +445,24 @@ class CDeliveryPlugin : public CPlugIn {
         Log(error.empty() ? "sent " + file : "CDM config: " + error);
     }
 
+    // ES's ICAO_Airlines.txt and ICAO_Airports.txt: the package's ICAO folder (Plugins\<this plugin>\..\..\ICAO), else
+    // ES's own DataFiles. The backend shows the airline's radiotelephony name and the destination's name from them.
+    void SendIcaoNames() {
+        std::string dir = FullPath(DirOf((HMODULE)&__ImageBase) + "\\..\\..\\ICAO"), error;
+        if (!IsFile(dir + "\\ICAO_Airlines.txt")) {
+            char appdata[MAX_PATH];
+            DWORD n = GetEnvironmentVariableA("APPDATA", appdata, MAX_PATH);
+            std::string es = n > 0 && n < MAX_PATH ? std::string(appdata) + "\\EuroScope\\DataFiles" : "";
+            if (!es.empty() && IsFile(es + "\\ICAO_Airlines.txt")) dir = es;
+            else { error = "no ICAO_Airlines.txt in " + dir + (es.empty() ? "" : " or " + es); dir.clear(); }
+        }
+        std::string airlines = dir.empty() ? "" : ReadFile(dir + "\\ICAO_Airlines.txt");
+        std::string airports = dir.empty() || !IsFile(dir + "\\ICAO_Airports.txt") ? "" : ReadFile(dir + "\\ICAO_Airports.txt");
+        Send(std::string("{\"type\":\"icao\",\"path\":") + JStr(dir) + ",\"airlines\":" + JStr(airlines) + ",\"airports\":" + JStr(airports)
+            + ",\"error\":" + JStr(error) + "}");
+        Log(error.empty() ? "sent ICAO airlines and airports from " + dir : "ICAO names: " + error);
+    }
+
     // The airport to serve: the one set with ".delivery airport <ICAO>"; else the callsign's prefix if it is an airport
     // of the sector file (EDDK_DEL -> EDDK, but not EDGG_CTR); else the first airport with an active departure runway
     // in ES' runway dialog; else the one served so far.
@@ -483,6 +502,7 @@ class CDeliveryPlugin : public CPlugIn {
         SendStands();
         SendDclTexts();
         SendCdmConfig();
+        SendIcaoNames();
         sidsSent = false;
     }
 

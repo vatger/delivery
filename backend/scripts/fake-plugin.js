@@ -279,6 +279,17 @@ function connect() {
     const cdmXml =
       '<CDM><StartupFrequencies><Airport icao="EDDF"><Frequency value="121.855" /><Frequency value="121.955" /></Airport></StartupFrequencies></CDM>';
     ws.send(JSON.stringify({ type: 'cdmConfig', path: 'CDMconfig.xml', content: cdmXml, error: '' }));
+    // like plugin 0.26: ES's ICAO_Airlines.txt / ICAO_Airports.txt (Windows-1252, one char per byte)
+    ws.send(
+      JSON.stringify({
+        type: 'icao',
+        path: 'ICAO',
+        airlines:
+          'DLH\tLufthansa - Germany\tLUFTHANSA\r\nBAW\tBritish Airways - United Kingdom\tSPEEDBIRD\r\nKAL\tKorean Air - Korea\tKOREANAIR\r\n',
+        airports: 'EDDM\tMünchen\tGermany\r\nEGLL\tLondon Heathrow\tUnited Kingdom\r\nKJFK\tNew York John F. Kennedy Inter\t USA - NY\r\n',
+        error: '',
+      }),
+    );
     ws.send(snapshot());
     timer = setInterval(() => ws.send(snapshot()), 5000);
     DCL_REQUESTS.forEach(([cs, packet], i) =>

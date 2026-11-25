@@ -69,6 +69,7 @@ export type Stand = { name: string } & ({ pos: LatLon; radius: number } | { poly
 /**
  * GRP's GRpluginStands.txt for one airport. A stand is "STAND:EDDF:A1:N050.02.56.972:E008.34.14.956:30" (centre and
  * radius in metres) or "STAND:EDDF:A54" followed by "COORD:N050.02.49.909:E008.33.51.247" lines (polygon).
+ * Coordinates may also be decimal degrees ("COORD:48.356429:11.781248", as at EDDM).
  */
 export function parseStands(content: string, icao: string): Stand[] {
   const out: Stand[] = [];
@@ -77,10 +78,11 @@ export function parseStands(content: string, icao: string): Stand[] {
     if (polygon && polygon.polygon.length >= 3) out.push(polygon);
     polygon = undefined;
   };
+  const parseCoord = (s: string) => (/^-?\d+(\.\d+)?$/.test(s.trim()) ? Number(s) : parseCoordinate(s));
   for (const line of content.split(/\r?\n/)) {
     const p = line.trim().split(':');
     try {
-      if (p[0] === 'COORD' && polygon) polygon.polygon.push({ lat: parseCoordinate(p[1]), lon: parseCoordinate(p[2]) });
+      if (p[0] === 'COORD' && polygon) polygon.polygon.push({ lat: parseCoord(p[1]), lon: parseCoord(p[2]) });
       else if (p[0] === 'STAND') {
         close();
         if (p[1]?.toUpperCase() !== icao) continue;
@@ -88,7 +90,7 @@ export function parseStands(content: string, icao: string): Stand[] {
         else if (p.length >= 6)
           out.push({
             name: p[2].toUpperCase(),
-            pos: { lat: parseCoordinate(p[3]), lon: parseCoordinate(p[4]) },
+            pos: { lat: parseCoord(p[3]), lon: parseCoord(p[4]) },
             radius: Number(p[5]) || 0,
           });
       }

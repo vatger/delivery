@@ -56,6 +56,10 @@ export interface FlightView {
   startup?: { approved: boolean; reason: string };
   /** GRP stand from the aircraft position */
   stand?: string;
+  /** destination name from ES's ICAO_Airports.txt */
+  destName?: string;
+  /** airline of the callsign from ES's ICAO_Airlines.txt */
+  airline?: { telephony: string; name: string };
   /** apron frequency the flight is handed to, by its stand */
   apron?: { name: string; frequency: string; color?: string };
   /** datalink clearance (Hoppie DCL) request and its progress */
