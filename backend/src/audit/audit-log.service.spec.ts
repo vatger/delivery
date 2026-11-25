@@ -33,10 +33,13 @@ describe('AuditLogService', () => {
   });
 
   it('deletes days older than the retention at start and at a day change', () => {
+    // the constructor prunes against the real clock: pin it, or the test breaks when 2026-10-25 ages out
+    jest.useFakeTimers({ now: new Date('2026-11-24T00:00:00Z'), doNotFake: ['setTimeout', 'setInterval', 'setImmediate'] });
     const d = dir();
     for (const day of ['2026-10-01', '2026-10-25', '2026-11-20']) writeFileSync(join(d, `${day}.jsonl`), '');
     const audit = new AuditLogService(d, 30);
     audit.write({ kind: 'link', action: 'master connected' }, new Date('2026-11-24T00:00:00Z'));
     expect(readdirSync(d).sort()).toEqual(['2026-10-25.jsonl', '2026-11-20.jsonl', '2026-11-24.jsonl']);
+    jest.useRealTimers();
   });
 });
