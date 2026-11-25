@@ -128,6 +128,8 @@ interface AirportState {
   autoSquawk: boolean;
   /** automatic code requests per callsign: when last asked and how often */
   squawkRequested: Map<string, { at: number; attempts: number }>;
+  /** accepted assignSquawk commands whose audit entry waits for the code CCAMS/TopSky sets (old code, who asked) */
+  squawkAudit: Map<string, { before: string; by: string; name?: string }>;
   /** an automatic request is on its way; the next one waits for it plus a gap */
   squawkBusy: boolean;
   /** callsigns whose finished vSID request is being ended ("No Req" sent, not yet gone from the snapshot) */
@@ -261,6 +263,7 @@ export class AirportStateService {
         squawkProviders: [],
         autoSquawk: true,
         squawkRequested: new Map(),
+        squawkAudit: new Map(),
         squawkBusy: false,
         endingRequests: new Set(),
         autoSid: true,
@@ -532,6 +535,12 @@ export class AirportStateService {
         const present = new Set(s.flights.map((f) => f.callsign));
         for (const cs of s.sidAuto.keys()) if (!present.has(cs)) s.sidAuto.delete(cs);
         for (const cs of s.squawkRequested.keys()) if (!present.has(cs)) s.squawkRequested.delete(cs);
+        for (const [cs, p] of s.squawkAudit) {
+          const f = s.flights.find((x) => x.callsign === cs);
+          if (f && (f.squawk === p.before || needsSquawk(f.squawk))) continue;
+          s.squawkAudit.delete(cs);
+          if (f) this.audit?.write({ airport: icao, kind: 'cmd', callsign: cs, action: 'assignSquawk', value: f.squawk, ok: true, ...p });
+        }
         this.endFinishedRequests(icao);
         for (const cs of s.startupCleared.keys()) if (this.cdm.get(icao, cs)?.request !== 'STUP') s.startupCleared.delete(cs);
         this.autoAssignSids(icao);
@@ -785,7 +794,14 @@ export class AirportStateService {
     value: string,
     msgType?: PluginCommand['msgType'],
   ): Promise<CommandResult> {
+    const actor = actorContext.getStore();
+    const before = this.state(icao).flights.find((f) => f.callsign === callsign)?.squawk ?? '';
     const r = await this.sendToPlugin(icao, action, callsign, value, msgType);
+    if (action === 'assignSquawk' && r.ok) {
+      // the command only says "ifr"/"vfr": log the code once the snapshot shows it
+      this.state(icao).squawkAudit.set(callsign, { before, by: actor?.cid ?? 'system', ...(actor?.name && { name: actor.name }) });
+      return r;
+    }
     this.audit?.write({ airport: icao, kind: 'cmd', callsign, action, value, ok: r.ok, ...(r.error && { error: r.error }) });
     return r;
   }
