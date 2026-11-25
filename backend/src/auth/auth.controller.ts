@@ -18,10 +18,56 @@ import { cookies, isAdmin, requireUser, SESSION_COOKIE, SESSION_MS, SessionUser,
 import { TokenStore } from './token-store';
 
 const STATE_COOKIE = 'delivery_oauth';
-// VATGER OAuth, see https://vatsim-germany.org/.well-known/openid-configuration
-const AUTHORIZE_URI = process.env.AUTHORIZE_URI ?? 'https://vatsim-germany.org/oauth/authorize';
-const TOKEN_URI = process.env.TOKEN_URI ?? 'http://hp.vatsim-germany.org/oauth/token';
-const USER_URI = process.env.USER_URI ?? 'http://hp.vatsim-germany.org/oauth/userinfo';
+
+interface Profile {
+  id?: number | string;
+  name?: string;
+  rating?: string;
+}
+
+/**
+ * Login providers, chosen with AUTH_PROVIDER: "vatger" (default, VATGER OAuth, see
+ * https://vatsim-germany.org/.well-known/openid-configuration) or "vatsim" (VATSIM Connect; AUTH_DEV=1 or the
+ * dev image uses auth-dev.vatsim.net, else auth.vatsim.net). AUTHORIZE_URI, TOKEN_URI and USER_URI override the endpoints.
+ */
+export const PROVIDERS = {
+  vatger: {
+    label: 'VATGER',
+    authorize: 'https://vatsim-germany.org/oauth/authorize',
+    token: 'http://hp.vatsim-germany.org/oauth/token',
+    user: 'http://hp.vatsim-germany.org/oauth/userinfo',
+    scope: 'name rating',
+    // id = VATSIM CID (no scope needed), fullname from scope "name", rating_atc_short from scope "rating"
+    profile: (j: { id?: number | string; fullname?: string; rating_atc_short?: string }): Profile => ({
+      id: j.id,
+      name: j.fullname,
+      rating: j.rating_atc_short,
+    }),
+  },
+  vatsim: {
+    label: 'VATSIM',
+    authorize: 'https://auth.vatsim.net/oauth/authorize',
+    token: 'https://auth.vatsim.net/oauth/token',
+    user: 'https://auth.vatsim.net/api/user',
+    scope: 'full_name vatsim_details',
+    // { data: { cid, personal: { name_full }, vatsim: { rating: { short } } } }
+    profile: (j: {
+      data?: { cid?: number | string; personal?: { name_full?: string }; vatsim?: { rating?: { short?: string } } };
+    }): Profile => ({
+      id: j.data?.cid,
+      name: j.data?.personal?.name_full,
+      rating: j.data?.vatsim?.rating?.short,
+    }),
+  },
+};
+const PROVIDER_KEY = (process.env.AUTH_PROVIDER ?? 'vatger') as keyof typeof PROVIDERS;
+if (!(PROVIDER_KEY in PROVIDERS)) throw new Error(`AUTH_PROVIDER must be one of ${Object.keys(PROVIDERS).join(', ')}`);
+const PROVIDER = PROVIDERS[PROVIDER_KEY];
+const DEV_HOST = PROVIDER_KEY === 'vatsim' && process.env.AUTH_DEV === '1';
+const endpoint = (override: string | undefined, url: string) => override ?? (DEV_HOST ? url.replace('//auth.', '//auth-dev.') : url);
+const AUTHORIZE_URI = endpoint(process.env.AUTHORIZE_URI, PROVIDER.authorize);
+const TOKEN_URI = endpoint(process.env.TOKEN_URI, PROVIDER.token);
+const USER_URI = endpoint(process.env.USER_URI, PROVIDER.user);
 /** Where the browser lands after login; "/" works when backend and UI share the origin (or the Vite proxy). */
 const APP_URL = process.env.APP_URL ?? '/';
 /** Test-only: /auth/dev?cid=… logs in without VATSIM and plugin token "dev-<cid>" is accepted. Never on a public server. */
@@ -29,7 +75,7 @@ export const DEV_LOGIN = process.env.DEV_LOGIN === '1';
 
 const cookieOpts = { httpOnly: true, sameSite: 'lax' as const, path: '/', secure: APP_URL.startsWith('https:') };
 
-/** Browser login via VATGER OAuth2 (code flow) and the controller's plugin token. */
+/** Browser login via OAuth2 code flow (VATGER or VATSIM Connect, see PROVIDERS) and the controller's plugin token. */
 @Controller('auth')
 export class AuthController {
   private readonly log = new Logger(AuthController.name);
@@ -45,14 +91,14 @@ export class AuthController {
   @Get('login')
   login(@Res() res: Response) {
     const { CLIENT_ID: clientId, REDIRECT_URI: redirect } = process.env;
-    if (!clientId || !redirect) throw new ServiceUnavailableException('VATGER login not configured (CLIENT_ID, REDIRECT_URI)');
+    if (!clientId || !redirect) throw new ServiceUnavailableException(`${PROVIDER.label} login not configured (CLIENT_ID, REDIRECT_URI)`);
     const state = randomBytes(16).toString('hex');
     res.cookie(STATE_COOKIE, state, { ...cookieOpts, maxAge: 10 * 60_000 });
     const q = new URLSearchParams({
       client_id: clientId,
       redirect_uri: redirect,
       response_type: 'code',
-      scope: 'name rating',
+      scope: PROVIDER.scope,
       state,
     });
     res.redirect(`${AUTHORIZE_URI}?${q}`);
@@ -74,18 +120,17 @@ export class AuthController {
       }),
     });
     if (!tokenRes.ok) {
-      this.log.warn(`VATGER token exchange: HTTP ${tokenRes.status} ${await tokenRes.text()}`);
-      throw new UnauthorizedException('VATGER login failed');
+      this.log.warn(`${PROVIDER.label} token exchange: HTTP ${tokenRes.status} ${await tokenRes.text()}`);
+      throw new UnauthorizedException(`${PROVIDER.label} login failed`);
     }
     const { access_token } = (await tokenRes.json()) as { access_token: string };
     const userRes = await fetch(USER_URI, {
       headers: { Authorization: `Bearer ${access_token}`, Accept: 'application/json' },
     });
-    if (!userRes.ok) throw new UnauthorizedException('VATGER login failed');
-    // id = VATSIM CID (no scope needed), fullname from scope "name", rating_atc_short from scope "rating"
-    const info = (await userRes.json()) as { id?: number | string; fullname?: string; rating_atc_short?: string };
-    if (!/^\d+$/.test(String(info.id ?? ''))) throw new UnauthorizedException('VATGER login failed');
-    const user = { cid: String(info.id), name: info.fullname ?? String(info.id), rating: info.rating_atc_short };
+    if (!userRes.ok) throw new UnauthorizedException(`${PROVIDER.label} login failed`);
+    const info = PROVIDER.profile((await userRes.json()) as never);
+    if (!/^\d+$/.test(String(info.id ?? ''))) throw new UnauthorizedException(`${PROVIDER.label} login failed`);
+    const user = { cid: String(info.id), name: info.name ?? String(info.id), rating: info.rating };
     this.log.log(`login ${user.cid} (${user.name})`);
     this.setSession(res, user);
     res.redirect(APP_URL);
@@ -102,7 +147,7 @@ export class AuthController {
   @Get('me')
   me(@Req() req: Request) {
     const user = sessionOf(req);
-    if (!user) return { user: null };
+    if (!user) return { user: null, provider: PROVIDER.label };
     const admin = isAdmin(user.cid);
     if (admin) adminStore().seen(user.cid, user.name);
     return { user: { ...user, admin, tokenCreatedAt: this.tokens.createdAt(user.cid) ?? null } };

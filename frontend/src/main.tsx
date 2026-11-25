@@ -9,9 +9,9 @@ import '@fontsource-variable/roboto-mono';
 import './index.css';
 
 function Root() {
-  const { user, reload } = useMe();
+  const { user, provider, reload } = useMe();
   if (user === undefined) return null;
-  if (!user) return <LoginScreen />;
+  if (!user) return <LoginScreen provider={provider} />;
   if (location.pathname.startsWith('/admin')) return <AdminPage user={user} />;
   return <App user={user} onUserChanged={reload} />;
 }
