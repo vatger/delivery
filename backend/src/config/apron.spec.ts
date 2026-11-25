@@ -32,6 +32,23 @@ describe('apron', () => {
     expect(stands[2]).toMatchObject({ polygon: expect.arrayContaining([]) });
   });
 
+  it('parses polygon stands with decimal coordinates (EDDM)', () => {
+    const eddm = `STAND:EDDM:103
+COORD:48.356429130116716:11.781248495497964
+COORD:48.35571455294632:11.781360212583627
+COORD:48.35569300205695:11.781074982056134
+COORD:48.35640679712926:11.780958379911397
+COORD:48.356429130116716:11.781248495497964
+CALLSIGN:BAW
+USE:A
+MANUAL
+BLOCKS:103A,103B`;
+    const stands = parseStands(eddm, 'EDDM');
+    expect(stands.map((s) => s.name)).toEqual(['103']);
+    expect(standAt(stands, { lat: 48.35606, lon: 11.78116 })).toBe('103');
+    expect(standAt(stands, { lat: 48.3565, lon: 11.7815 })).toBeUndefined();
+  });
+
   it('finds the stand whose radius contains the aircraft', () => {
     const stands = parseStands(STANDS, 'EDDF');
     const a1 = (stands[0] as { pos: { lat: number; lon: number } }).pos;
