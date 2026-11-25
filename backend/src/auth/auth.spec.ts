@@ -1,6 +1,4 @@
-import { mkdtempSync } from 'node:fs';
-import { tmpdir } from 'node:os';
-import { join } from 'node:path';
+import { Db } from '../db/db';
 import { PROVIDERS } from './auth.controller';
 import { cookies, SESSION_MS, sessionOf, signSession, verifySession } from './session';
 import { TokenStore } from './token-store';
@@ -97,13 +95,13 @@ describe('LOCAL_CID', () => {
 
 describe('plugin tokens', () => {
   it('maps a token to its CID, survives a restart, and a new token revokes the old', () => {
-    const file = join(mkdtempSync(join(tmpdir(), 'delivery-tok-')), 'tokens.json');
-    const store = new TokenStore(file);
+    const db = new Db();
+    const store = new TokenStore(db);
     const t1 = store.create('111');
     expect(store.cidFor(t1)).toBe('111');
     const t2 = store.create('111');
     expect(store.cidFor(t1)).toBeUndefined();
-    expect(new TokenStore(file).cidFor(t2)).toBe('111');
+    expect(new TokenStore(db).cidFor(t2)).toBe('111');
     store.revoke('111');
     expect(store.cidFor(t2)).toBeUndefined();
   });

@@ -1,0 +1,55 @@
+generator client {
+  provider     = "prisma-client"
+  output       = "../src/db/generated"
+  moduleFormat = "cjs"
+}
+
+datasource db {
+  provider = "sqlite"
+}
+
+/// Timestamps are ISO strings, as everywhere else in the backend.
+/// People who may edit configs on the admin page.
+model Admin {
+  cid     String   @id
+  name    String   @default("")
+  addedBy String
+  addedAt String
+}
+
+/// One config document per kind and airport and effective-from time.
+/// sid: vSID airport config versions (wef = effective from); apron: one row per airport (wef = ""); pdc: icao = "" (all airports in one document).
+model Config {
+  kind      String
+  icao      String
+  wef       String
+  config    String
+  comment   String   @default("")
+  updatedBy String
+  updatedAt String
+
+  @@id([kind, icao, wef])
+}
+
+/// Every replaced or deleted Config row, so nothing an admin saved is lost (replaces the history/ folders).
+model ConfigHistory {
+  id         Int      @id @default(autoincrement())
+  kind       String
+  icao       String
+  wef        String
+  config     String
+  comment    String   @default("")
+  updatedBy  String
+  updatedAt  String
+  archivedBy String
+  archivedAt String
+
+  @@index([kind, icao])
+}
+
+/// One plugin token per CID; only the hash is stored.
+model Token {
+  cid       String   @id
+  hash      String
+  createdAt String
+}

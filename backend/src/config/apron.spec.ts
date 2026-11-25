@@ -1,6 +1,4 @@
-import { mkdtempSync } from 'node:fs';
-import { tmpdir } from 'node:os';
-import { join } from 'node:path';
+import { Db } from '../db/db';
 import { apronFor, parseStands, standAt } from './apron';
 import { ApronConfigService, validateApron } from './apron-config.service';
 
@@ -59,16 +57,16 @@ describe('apron', () => {
     expect(apronFor(config, 'B21', () => true)).toBeUndefined();
   });
 
-  it('validates and stores the config, keeping the old file in history', () => {
+  it('validates and stores the config, and loads it again', () => {
     expect(validateApron(config)).toEqual([]);
     expect(validateApron({ rules: [{ name: 'X', frequency: '121.8', stands: 'A*' }] })[0]).toMatch(/^rules\.0\.frequency/);
     expect(validateApron({ rules: [{ name: 'X', frequency: '121.800', stands: 'A*', color: '#12abEF' }] })).toEqual([]);
     expect(validateApron({ rules: [{ name: 'X', frequency: '121.800', stands: 'A*', color: 'red' }] })[0]).toMatch(/^rules\.0\.color/);
-    const dir = mkdtempSync(join(tmpdir(), 'delivery-apron-'));
-    const store = new ApronConfigService(dir);
+    const db = new Db();
+    const store = new ApronConfigService(db);
     store.save('EDDF', config, '1');
     store.save('EDDF', { rules: [] }, '2');
-    expect(new ApronConfigService(dir).get('EDDF')).toEqual({ rules: [] });
-    expect(new ApronConfigService(dir).meta('EDDF')?.updatedBy).toBe('2');
+    expect(new ApronConfigService(db).get('EDDF')).toEqual({ rules: [] });
+    expect(new ApronConfigService(db).meta('EDDF')?.updatedBy).toBe('2');
   });
 });

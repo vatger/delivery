@@ -1,75 +1,56 @@
-import { existsSync, mkdirSync, readFileSync, renameSync, writeFileSync } from 'node:fs';
-import { dirname, resolve } from 'node:path';
-
-export interface AdminEntry {
-  name: string;
-  addedBy: string;
-  addedAt: string;
-}
+import { Injectable, Optional } from '@nestjs/common';
+import { Db } from '../db/db';
 
 /**
- * Admin CIDs, {DATA_DIR}/admins.json. ADMIN_CIDS from the environment is only a seed: CIDs missing from the file are
- * added at start (addedBy "env"), after that the list on the admin page is what counts.
+ * Admin CIDs. ADMIN_CIDS from the environment is only a seed: CIDs missing from the list are added at start
+ * (addedBy "env"), after that the list on the admin page is what counts.
  */
+@Injectable()
 export class AdminStore {
-  private readonly admins: Record<string, AdminEntry>;
-
   constructor(
-    private readonly file = resolve(process.env.DATA_DIR ?? resolve(__dirname, '../../data'), 'admins.json'),
-    seed = process.env.ADMIN_CIDS ?? '',
+    private readonly db: Db,
+    @Optional() seed = process.env.ADMIN_CIDS ?? '',
   ) {
-    this.admins = existsSync(file) ? JSON.parse(readFileSync(file, 'utf8')) : {};
-    let changed = false;
-    for (const cid of seed.split(',').map((c) => c.trim())) {
-      if (/^\d+$/.test(cid) && !this.admins[cid]) {
-        this.admins[cid] = { name: '', addedBy: 'env', addedAt: new Date().toISOString() };
-        changed = true;
-      }
-    }
-    if (changed) this.persist();
+    for (const cid of seed.split(',').map((c) => c.trim()))
+      if (/^\d+$/.test(cid) && !this.has(cid)) this.db.putAdmin(cid, { name: '', addedBy: 'env', addedAt: new Date().toISOString() });
+    setAdminStore(this);
   }
 
   has(cid: string): boolean {
-    return cid in this.admins;
+    return this.db.admins.has(cid);
   }
 
   list() {
-    return Object.entries(this.admins).map(([cid, e]) => ({ cid, ...e }));
+    return [...this.db.admins].map(([cid, e]) => ({ cid, ...e }));
   }
 
   add(cid: string, by: string) {
     if (!/^\d{3,9}$/.test(cid)) throw new Error('CID must be numeric');
     if (this.has(cid)) throw new Error(`${cid} is already an admin`);
-    this.admins[cid] = { name: '', addedBy: by, addedAt: new Date().toISOString() };
-    this.persist();
+    this.db.putAdmin(cid, { name: '', addedBy: by, addedAt: new Date().toISOString() });
   }
 
   remove(cid: string) {
     if (!this.has(cid)) throw new Error(`${cid} is not an admin`);
-    if (Object.keys(this.admins).length === 1) throw new Error('the last admin cannot be removed');
-    delete this.admins[cid];
-    this.persist();
+    if (this.db.admins.size === 1) throw new Error('the last admin cannot be removed');
+    this.db.deleteAdmin(cid);
   }
 
   /** Remembers the name an admin logged in with, for the list. */
   seen(cid: string, name: string) {
-    const a = this.admins[cid];
-    if (a && a.name !== name) {
-      a.name = name;
-      this.persist();
-    }
-  }
-
-  private persist() {
-    mkdirSync(dirname(this.file), { recursive: true });
-    writeFileSync(`${this.file}.tmp`, JSON.stringify(this.admins, null, 2));
-    renameSync(`${this.file}.tmp`, this.file);
+    const a = this.db.admins.get(cid);
+    if (a && a.name !== name) this.db.putAdmin(cid, { ...a, name });
   }
 }
 
 let store: AdminStore | undefined;
-/** The process-wide list; created on first use so tests can swap it. */
-export const adminStore = () => (store ??= new AdminStore());
+/** The process-wide list for the module-level isAdmin(); set when the store is created. */
+export const adminStore = () => {
+  if (!store) throw new Error('admin store not created yet');
+  return store;
+};
+/** Whether cid is on the list; false before the store exists. */
+export const isListedAdmin = (cid: string) => store?.has(cid) ?? false;
 export const setAdminStore = (s?: AdminStore) => {
   store = s;
 };
