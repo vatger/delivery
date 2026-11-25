@@ -30,12 +30,16 @@ export function DetailPanel({ row, transAlt, onPick }: { row?: Row; transAlt: nu
                 .map((k) => `${k.toUpperCase()} ${f.cdm![k]}Z`)
                 .join(' · ')}`}
             {f.cdm?.regulation && ` (${f.cdm.regulation})`}
+            {f.cdm?.status && ` · CDM ${f.cdm.status}`}
           </span>
         </div>
         <p className="font-mono text-xs leading-relaxed break-words text-muted-foreground">{f.route || '–'}</p>
         <p className="text-xs text-muted-foreground">
           {f.acftInfo || f.acftType} · {f.engineCount}× {f.engineType} · {f.rnav ? 'RNAV' : 'non-RNAV'}
           {f.groundState && ` · ${f.groundState}`}
+          {f.stand && ` · stand ${f.stand}`}
+          {f.apron && ` · ${f.apron.name} ${f.apron.frequency}`}
+          {f.dcl && ` · DCL ${f.dcl.answer ?? f.dcl.status}`}
           {row.current && ` · ES: ${row.current.sid}/${row.current.rwy}`}
         </p>
       </div>
