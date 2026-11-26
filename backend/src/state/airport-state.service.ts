@@ -81,12 +81,10 @@ export interface StateMessage {
   settings: ReturnType<RulesService['getSettings']>;
   /** effective area and custom rule switches (config default + overrides) */
   toggles: ReturnType<RulesService['toggles']>;
-  /** who can hand out codes, and whether new flights get one automatically */
-  squawk: { providers: string[]; auto: boolean };
+  /** who can hand out codes (new flights always get one automatically) */
+  squawk: { providers: string[] };
   /** where the airport config comes from: the owner's vSID folder (live) or the stored server version */
   config: { source: 'vsid' | 'server'; detail: string; problem: string | null };
-  /** the best SID is written into ES automatically */
-  autoSid: boolean;
   /** GRP stands known for the airport, why there are none, and whether an apron config exists */
   stands: { count: number; problem: string | null; aprons: boolean };
   /** every rule of the apron config (id = position): staffed in ES (online) and effectively on (override or online) */
@@ -618,13 +616,12 @@ export class AirportStateService {
       readOnly: (viewerCid ? this.viewerBlocked(icao, viewerCid) : this.writeBlocked(s)) ?? null,
       settings: this.rules.getSettings(icao),
       toggles: this.rules.toggles(icao),
-      squawk: { providers: s.squawkProviders, auto: s.autoSquawk },
+      squawk: { providers: s.squawkProviders },
       config: {
         source: this.rules.config.source(icao).kind,
         detail: this.rules.config.source(icao).detail,
         problem: s.vsidProblem ?? null,
       },
-      autoSid: s.autoSid,
       datalink: s.datalink ?? null,
       dcl: { source: s.dcl.source().source, problem: s.dcl.source().problem ?? null },
       atis: this.feed?.atis(icao) ?? [],
@@ -657,13 +654,20 @@ export class AirportStateService {
     };
   }
 
+  /** Tests only: switch the automatic SIDs / squawks off to count the commands of one action. The app keeps both on. */
+  setAutomation(icao: string, on: { sid?: boolean; squawk?: boolean }) {
+    const s = this.state(icao);
+    if (on.sid !== undefined) s.autoSid = on.sid;
+    if (on.squawk !== undefined) s.autoSquawk = on.squawk;
+    this.autoAssignSids(icao);
+    this.autoAssignSquawks(icao);
+  }
+
   /** Executes a UI action; resolves once the plugin confirmed (or failed) every resulting ES call. */
   async handleUiMessage(icao: string, msg: UiMessage): Promise<CommandResult> {
     if (msg.type === 'settings') {
-      const { type, autoSquawk, autoSid, aprons, ...patch } = msg;
+      const { type, aprons, ...patch } = msg;
       const s = this.state(icao);
-      if (autoSquawk !== undefined) s.autoSquawk = autoSquawk;
-      if (autoSid !== undefined) s.autoSid = autoSid;
       for (const [name, v] of Object.entries(aprons ?? {})) {
         if (v === null) delete s.apronOverrides[name];
         else s.apronOverrides[name] = v;

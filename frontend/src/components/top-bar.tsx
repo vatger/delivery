@@ -1,4 +1,4 @@
-import { CircleHelp, KeyRound, LogOut, Plug, RadioTower, Settings, SlidersHorizontal } from 'lucide-react';
+import { CircleHelp, KeyRound, LogOut, Plug, RadioTower, Settings, SlidersHorizontal, Volume2, VolumeX } from 'lucide-react';
 import { Popover } from 'radix-ui';
 import { type ReactNode, useEffect, useRef, useState } from 'react';
 import { Button } from '@/components/ui/button';
@@ -150,29 +150,24 @@ export function TopBar({ state, connected, rows, user, dclSound, onDclSound, onS
           className="data-[state=checked]:bg-amber-400"
           disabled={!!state?.readOnly}
         />
-        {state && (
-          <span title="The best SID, runway and initial climb are written into EuroScope; SIDs picked by hand stay">
-            <Toggle label="Auto SID" checked={state.autoSid} onChange={(v) => onSettings({ autoSid: v })} disabled={!!state.readOnly} />
+        {state && !state.squawk.providers.length && (
+          <span
+            className="text-xs text-amber-300"
+            title="New flights get their squawk from CCAMS or TopSky in EuroScope; neither is loaded"
+          >
+            no CCAMS/TopSky
           </span>
         )}
-        {state && (
-          <span className="flex items-center gap-1.5" title="New flights get a code from CCAMS or TopSky in EuroScope">
-            <Toggle
-              label="Auto squawk"
-              checked={state.squawk.auto}
-              onChange={(v) => onSettings({ autoSquawk: v })}
-              disabled={!!state.readOnly}
-            />
-            <span className={cn('text-xs', state.squawk.providers.length ? 'text-muted-foreground' : 'text-amber-300')}>
-              {state.squawk.providers.length
-                ? state.squawk.providers.map((p) => (p === 'ccams' ? 'CCAMS' : 'TopSky')).join(' / ')
-                : 'no CCAMS/TopSky'}
-            </span>
-          </span>
-        )}
-        <span title="Chime on a new DCL request or silent start-up request from the VDGS (this browser only)">
-          <Toggle label="Request sound" checked={dclSound} onChange={onDclSound} />
-        </span>
+        <Button
+          variant="ghost"
+          size="icon"
+          onClick={() => onDclSound(!dclSound)}
+          aria-pressed={dclSound}
+          aria-label="Request sound"
+          title={`Request sound ${dclSound ? 'on' : 'off'}: chime on a new DCL request or silent start-up request from the VDGS (this browser only)`}
+        >
+          {dclSound ? <Volume2 className="size-4" /> : <VolumeX className="size-4 text-muted-foreground" />}
+        </Button>
         {state && <SidToggles toggles={state.toggles} onSettings={onSettings} disabled={!!state.readOnly} />}
         {state && <ApronToggles aprons={state.aprons} onSettings={onSettings} disabled={!!state.readOnly} />}
         <Button variant="ghost" size="sm" onClick={onHelp} className="gap-2">

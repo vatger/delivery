@@ -56,7 +56,7 @@ describe('AirportStateService', () => {
     cdm = new CdmServerService(); // not started: no polling, no network
     state = new AirportStateService(new RulesService(testConfigs()), cdm);
     // Most tests count the commands sent for one action; automatic SIDs are covered in their own block.
-    state.handleUiMessage('EDDF', { type: 'settings', autoSid: false });
+    state.setAutomation('EDDF', { sid: false });
   });
 
   function connect(answer?: Parameters<typeof fakePlugin>[1]) {
@@ -211,21 +211,13 @@ describe('AirportStateService', () => {
       expect(asked(plugin)).toEqual([['DEFRA', 'vfr']]);
     });
 
-    it('can be switched off', async () => {
-      const plugin = withProviders(['topsky']);
-      await state.handleUiMessage('EDDF', { type: 'settings', autoSquawk: false });
-      snapshot([DLH8EE]);
-      expect(plugin.sent).toHaveLength(0);
-      expect(state.view('EDDF').squawk).toEqual({ providers: ['topsky'], auto: false });
-    });
-
     it('manual new code goes to the provider, refused when there is none', async () => {
       const plugin = withProviders(['ccams']);
-      await state.handleUiMessage('EDDF', { type: 'settings', autoSquawk: false });
+      state.setAutomation('EDDF', { squawk: false });
       expect(await state.handleUiMessage('EDDF', { type: 'assignSquawk', callsign: 'DLH8EE' })).toEqual({ ok: true });
       expect(plugin.sent.map((c) => c.action)).toEqual(['assignSquawk']);
       // a manual request is not repeated automatically later
-      await state.handleUiMessage('EDDF', { type: 'settings', autoSquawk: true });
+      state.setAutomation('EDDF', { squawk: true });
       snapshot([DLH8EE]);
       await jest.advanceTimersByTimeAsync(60_000);
       snapshot([DLH8EE]);
@@ -280,7 +272,7 @@ describe('AirportStateService', () => {
       });
       snapshot(flights);
       plugin.sent.length = 0;
-      await state.handleUiMessage('EDDF', { type: 'settings', autoSid: true });
+      state.setAutomation('EDDF', { sid: true });
       await jest.advanceTimersByTimeAsync(1000);
       return plugin;
     }
@@ -338,15 +330,6 @@ describe('AirportStateService', () => {
       }
       expect(routes(plugin)).toHaveLength(4);
     });
-
-    it('can be switched off', async () => {
-      const plugin = connect();
-      plugin.sent.length = 0;
-      snapshot([DLH8EE]);
-      await jest.advanceTimersByTimeAsync(1000);
-      expect(plugin.sent).toHaveLength(0);
-      expect(state.view('EDDF').autoSid).toBe(false);
-    });
   });
 
   describe('read-only plugin (observer on the live network)', () => {
@@ -368,7 +351,7 @@ describe('AirportStateService', () => {
       state.handlePluginMessage('EDDF', { type: 'hello', airport: 'EDDF', version: PLUGIN_VERSION, squawkProviders: ['ccams'] });
       snapshot(true);
       plugin.sent.length = 0;
-      await state.handleUiMessage('EDDF', { type: 'settings', autoSid: true });
+      state.setAutomation('EDDF', { sid: true });
       await jest.advanceTimersByTimeAsync(60_000);
       snapshot(true);
       const r = await state.handleUiMessage('EDDF', { type: 'setCleared', callsign: 'DLH8EE', cleared: true });
@@ -661,7 +644,7 @@ describe('AirportStateService', () => {
         }),
       );
       state = new AirportStateService(new RulesService(testConfigs()), cdm, feed);
-      state.handleUiMessage('EDDF', { type: 'settings', autoSid: false });
+      state.setAutomation('EDDF', { sid: false });
       const pushed: string[] = [];
       state.changes.subscribe((icao) => pushed.push(icao));
       const plugin = online();
@@ -719,7 +702,7 @@ describe('AirportStateService', () => {
     it('prefers the admin text over the TopSky line and tells the plugin when it changes', async () => {
       const texts = new DclConfigService(new Db());
       state = new AirportStateService(new RulesService(testConfigs()), cdm, undefined, undefined, texts);
-      state.handleUiMessage('EDDF', { type: 'settings', autoSid: false });
+      state.setAutomation('EDDF', { sid: false });
       const plugin = online(undefined, '');
       expect(plugin.dclAllowed.at(-1)).not.toBe('');
 
@@ -744,7 +727,7 @@ describe('AirportStateService', () => {
     it('takes the TopSky line as first server text and fills the own start-up wording', () => {
       const texts = new DclConfigService(new Db());
       state = new AirportStateService(new RulesService(testConfigs()), cdm, undefined, undefined, texts);
-      state.handleUiMessage('EDDF', { type: 'settings', autoSid: false });
+      state.setAutomation('EDDF', { sid: false });
       online();
       expect(state.view('EDDF').dcl.source).toBe('server');
       const [adopted] = texts.meta().config.texts;
@@ -803,7 +786,7 @@ describe('AirportStateService owner', () => {
     feed = new VatsimFeedService(); // not started: controllers set by hand
     feed.setControllers(new Map([['111', 'EDDF_DEL']]));
     state = new AirportStateService(new RulesService(testConfigs()), new CdmServerService(), feed);
-    state.handleUiMessage('EDDF', { type: 'settings', autoSid: false });
+    state.setAutomation('EDDF', { sid: false });
   });
 
   const link = (sent: PluginCommand[] = []): PluginLink => ({ send: (cmd) => sent.push(cmd) });
@@ -983,7 +966,7 @@ describe('AirportStateService vSID config from the plugin', () => {
 describe('AirportStateService start-up after the clearance', () => {
   it('sets ST-UP only for cleared flights before start-up', async () => {
     const state = new AirportStateService(new RulesService(testConfigs()), new CdmServerService());
-    state.handleUiMessage('EDDF', { type: 'settings', autoSid: false, autoSquawk: false });
+    state.setAutomation('EDDF', { sid: false, squawk: false });
     const plugin = fakePlugin(state);
     state.pluginConnected('EDDF', plugin.link);
     const snap = (f: Partial<PluginFlight>) =>
@@ -1006,7 +989,7 @@ describe('AirportStateService start-up after the clearance', () => {
   it('answers a silent start-up request (VDGS) through the CDM plugin with a frequency of its CDMconfig.xml', async () => {
     const cdm = new CdmServerService();
     const state = new AirportStateService(new RulesService(testConfigs()), cdm);
-    state.handleUiMessage('EDDF', { type: 'settings', autoSid: false, autoSquawk: false });
+    state.setAutomation('EDDF', { sid: false, squawk: false });
     const plugin = fakePlugin(state);
     state.pluginConnected('EDDF', plugin.link);
     const snap = () =>
@@ -1062,7 +1045,7 @@ describe('AirportStateService start-up after the clearance', () => {
 describe('AirportStateService ICAO names', () => {
   it('names the destination and the airline of the callsign', () => {
     const state = new AirportStateService(new RulesService(testConfigs()), new CdmServerService());
-    state.handleUiMessage('EDDF', { type: 'settings', autoSid: false, autoSquawk: false });
+    state.setAutomation('EDDF', { sid: false, squawk: false });
     state.pluginConnected('EDDF', { send: () => undefined });
     const icao = { type: 'icao' as const, path: 'ICAO', airlines: 'DLH\tLufthansa - Germany\tLUFTHANSA', airports: '', error: '' };
     state.handlePluginMessage('EDDF', { ...icao, airports: `${DLH8EE.dest}\tSomewhere\tGermany` });
@@ -1084,7 +1067,7 @@ describe('AirportStateService apron frequency', () => {
     const aprons = new ApronConfigService(new Db());
     aprons.save('EDDF', { rules: [{ name: 'Apron North', frequency: '121.855', stands: 'A*' }] }, '1');
     const state = new AirportStateService(new RulesService(testConfigs()), new CdmServerService(), undefined, aprons);
-    state.handleUiMessage('EDDF', { type: 'settings', autoSid: false, autoSquawk: false });
+    state.setAutomation('EDDF', { sid: false, squawk: false });
     state.pluginConnected('EDDF', { send: () => undefined });
     state.handlePluginMessage('EDDF', {
       type: 'stands',
@@ -1123,7 +1106,7 @@ describe('AirportStateService apron frequency', () => {
       '1',
     );
     const state = new AirportStateService(new RulesService(testConfigs()), new CdmServerService(), undefined, aprons);
-    state.handleUiMessage('EDDF', { type: 'settings', autoSid: false, autoSquawk: false });
+    state.setAutomation('EDDF', { sid: false, squawk: false });
     state.pluginConnected('EDDF', { send: () => undefined });
     state.handlePluginMessage('EDDF', { type: 'stands', path: 'x', content: 'STAND:EDDF:A1:N050.02.56.972:E008.34.14.956:30', error: '' });
     const at = { lat: 50 + 2 / 60 + 56.972 / 3600, lon: 8 + 34 / 60 + 14.956 / 3600 };
@@ -1176,7 +1159,7 @@ describe('AirportStateService audit log', () => {
   it('logs ES commands under the controller of the UI action, automatic ones as system', async () => {
     const audit = new AuditLogService(mkdtempSync(join(tmpdir(), 'audit-')));
     const state = new AirportStateService(new RulesService(testConfigs()), new CdmServerService(), undefined, undefined, undefined, audit);
-    state.handleUiMessage('EDDF', { type: 'settings', autoSid: false });
+    state.setAutomation('EDDF', { sid: false });
     state.squawkGapMs = 0;
     const plugin = fakePlugin(state);
     state.pluginConnected('EDDF', plugin.link, { cid: '1000001', callsign: 'EDDF_DEL' });

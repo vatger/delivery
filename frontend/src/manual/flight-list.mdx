@@ -57,10 +57,9 @@ Airport and UTC, the connection to backend and EuroScope, where the SID config c
 station, departure and arrival runways and departures per runway (start-up given until line-up), then:
 
 - **LVP** – low visibility procedures; changes which SIDs apply.
-- **Auto SID** – writes the best SID, runway and initial climb into EuroScope. SIDs picked by hand stay.
-- **Auto squawk** – new flights get a code from CCAMS or TopSky.
-- **Request sound** – chime on a new DCL request or silent start-up request (this browser only).
-- **Areas / rules** – switch vSID areas and custom rules on or off.
+- **no CCAMS/TopSky** – only shown when neither is loaded: then new flights get no squawk.
+- **Loudspeaker** – request sound on / off: chime on a new DCL request or silent start-up request (this browser only).
+- **Areas & rules** – switch vSID areas and custom rules on or off.
 - **Aprons** – which aprons are staffed; flights on an unstaffed apron get no apron frequency.
 - **Help**, **Plugin**, the key icon (plugin token), the gear (admin page, admins only).
 
@@ -86,9 +85,10 @@ the start-up and <Kbd>C</Kbd> revokes the clearance as well.
 ### SID and runway
 
 The rule engine picks the SID from the vSID config: runway in use, route, destination, aircraft type, equipment,
-active areas and LVP. When no rule matches the flight is marked **no SID**. <Kbd>S</Kbd> opens the SID picker for
+active areas and LVP, and writes the best SID, runway and initial climb into EuroScope for every open IFR flight
+on its own; new flights also get a squawk from CCAMS or TopSky on their own. When no rule matches the flight is marked **no SID**. <Kbd>S</Kbd> opens the SID picker for
 the current runway (<Kbd>Tab</Kbd> changes the runway), <Kbd>R</Kbd> picks a runway first. A SID picked by hand
-stays, also with Auto SID on.
+stays.
 
 <Shot src={sidPicker} alt="SID picker for a flight without a matching rule: SIDs of its waypoint first, then every other SID from the runway." />
 
