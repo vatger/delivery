@@ -218,7 +218,7 @@ function UtcClock() {
   }, []);
   return (
     <time className="ml-2 font-mono text-lg tabular-nums" dateTime={now.toISOString()} title="UTC">
-      {now.toISOString().slice(11, 19)}Z
+      {now.toISOString().slice(11, 19)}z
     </time>
   );
 }

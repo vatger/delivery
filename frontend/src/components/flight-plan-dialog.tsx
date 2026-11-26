@@ -1,28 +1,95 @@
 import { useEffect, useState } from 'react';
 import { Button } from '@/components/ui/button';
 import { Dialog, DialogContent, DialogDescription, DialogHeader, DialogTitle } from '@/components/ui/dialog';
+import { joinAircraftInfo, splitAircraftInfo } from '@/lib/aircraft-info';
 import type { Row } from '@/lib/flight-status';
 import type { FlightPlanField, FlightView } from '@/lib/protocol';
 import { cn } from '@/lib/utils';
 
-/** The fields in dialog order; wide ones take a full row. */
-const FIELDS: { field: FlightPlanField; label: string; hint: string; wide?: boolean; get(f: FlightView): string }[] = [
-  { field: 'planType', label: 'Rules', hint: 'I, V, Y, Z', get: (f) => f.planType ?? '' },
-  { field: 'acftInfo', label: 'Aircraft', hint: 'type/WTC-equipment/transponder', get: (f) => f.acftInfo },
-  { field: 'tas', label: 'TAS', hint: 'knots', get: (f) => (f.tas ? String(f.tas) : '') },
-  { field: 'origin', label: 'ADEP', hint: 'ICAO', get: (f) => f.origin },
-  { field: 'dest', label: 'ADES', hint: 'ICAO', get: (f) => f.dest },
-  { field: 'alternate', label: 'Alternate', hint: 'ICAO', get: (f) => f.alternate ?? '' },
-  { field: 'rfl', label: 'RFL', hint: 'feet, e.g. 35000', get: (f) => String(f.rfl) },
-  { field: 'eobt', label: 'EOBT', hint: 'HHMM', get: (f) => f.eobt ?? '' },
-  { field: 'enroute', label: 'EET', hint: 'HHMM', get: (f) => f.enroute ?? '' },
-  { field: 'endurance', label: 'Endurance', hint: 'HHMM', get: (f) => f.endurance ?? '' },
-  { field: 'route', label: 'Route', hint: '', wide: true, get: (f) => f.route },
-  { field: 'remarks', label: 'Remarks', hint: '', wide: true, get: (f) => f.remarks ?? '' },
+type Key = Exclude<FlightPlanField, 'acftInfo'> | 'type' | 'wtc' | 'equipment';
+interface Input {
+  key: Key;
+  label: string;
+  hint?: string;
+  /** width class; without one the field fills the row */
+  w?: string;
+  max?: number;
+  options?: string[];
+  /** textarea rows */
+  rows?: number;
+}
+
+/** The dialog in ICAO item order: aircraft (7–10), departure and cruise (13, 15), destination (16, 18, 19). */
+const SECTIONS: { title: string; rows: Input[][] }[] = [
+  {
+    title: 'Aircraft',
+    rows: [
+      [
+        { key: 'planType', label: 'Rules', w: 'w-16', options: ['I', 'V', 'Y', 'Z'] },
+        { key: 'type', label: 'Type', hint: 'A320', w: 'w-20', max: 4 },
+        { key: 'wtc', label: 'WTC', w: 'w-16', options: ['L', 'M', 'H', 'J'] },
+        { key: 'equipment', label: 'Equipment', hint: 'SDE2E3FGHIJ1RWXY/LB1' },
+      ],
+    ],
+  },
+  {
+    title: 'Departure and cruise',
+    rows: [
+      [
+        { key: 'origin', label: 'ADEP', hint: 'ICAO', w: 'w-20', max: 4 },
+        { key: 'eobt', label: 'EOBT', hint: 'HHMM', w: 'w-20', max: 4 },
+        { key: 'tas', label: 'TAS', hint: 'kt', w: 'w-20', max: 4 },
+        { key: 'rfl', label: 'RFL', hint: 'ft', w: 'w-24', max: 5 },
+      ],
+      [{ key: 'route', label: 'Route', rows: 3 }],
+    ],
+  },
+  {
+    title: 'Destination',
+    rows: [
+      [
+        { key: 'dest', label: 'ADES', hint: 'ICAO', w: 'w-20', max: 4 },
+        { key: 'enroute', label: 'EET', hint: 'HHMM', w: 'w-20', max: 4 },
+        { key: 'alternate', label: 'ALTN', hint: 'ICAO', w: 'w-20', max: 4 },
+        { key: 'endurance', label: 'Endurance', hint: 'HHMM', w: 'w-24', max: 4 },
+      ],
+      [{ key: 'remarks', label: 'Remarks', rows: 2 }],
+    ],
+  },
 ];
 
+type Values = Record<Key, string>;
+
+function load(f: FlightView): Values {
+  const acft = splitAircraftInfo(f.acftInfo);
+  return {
+    planType: f.planType ?? '',
+    ...acft,
+    tas: f.tas ? String(f.tas) : '',
+    origin: f.origin,
+    dest: f.dest,
+    alternate: f.alternate ?? '',
+    rfl: String(f.rfl),
+    eobt: f.eobt ?? '',
+    enroute: f.enroute ?? '',
+    endurance: f.endurance ?? '',
+    route: f.route,
+    remarks: f.remarks ?? '',
+  };
+}
+
+// line breaks typed into route/remarks become spaces: ES fields are one line
+const norm = (v: string | undefined) => (v ?? '').replace(/\s+/g, ' ').trim().toUpperCase();
+
+/** The ES fields as they are sent: type, WTC and equipment go back together as one aircraft info. */
+function wire(v: Values): Record<FlightPlanField, string> {
+  const n = Object.fromEntries(Object.entries(v).map(([k, x]) => [k, norm(x)])) as Values;
+  const { type, wtc, equipment, ...rest } = n;
+  return { ...rest, acftInfo: joinAircraftInfo({ type, wtc, equipment }) };
+}
+
 const input =
-  'w-full rounded-md border bg-transparent px-2 py-1 font-mono text-sm uppercase focus:outline-none focus:ring-2 focus:ring-ring';
+  'h-8 w-full rounded-md border bg-transparent px-2 font-mono text-sm uppercase focus:outline-none focus:ring-2 focus:ring-ring';
 
 /**
  * The ES flight plan of one flight, every field ES lets a plugin write. Save sends only the changed fields,
@@ -38,39 +105,69 @@ export function FlightPlanDialog({
   /** writes one field; false when it failed (the reason is in the footer) */
   onSave(row: Row, field: FlightPlanField, value: string): Promise<boolean>;
 }) {
-  const [values, setValues] = useState<Record<string, string>>({});
+  const [values, setValues] = useState<Values>();
   /** what ES had when the dialog opened, or what was saved since: only fields that differ from it are sent */
-  const [base, setBase] = useState<Record<string, string>>({});
+  const [base, setBase] = useState<Values>();
   const [busy, setBusy] = useState(false);
   const f = row?.flight;
-  // line breaks typed into route/remarks become spaces: ES fields are one line
-  const norm = (v: string | undefined) => (v ?? '').replace(/\s+/g, ' ').trim().toUpperCase();
   // fresh values each time the dialog opens for a flight
   // biome-ignore lint/correctness/useExhaustiveDependencies: only on open / another flight, not on every snapshot
   useEffect(() => {
     if (!f) return;
-    const loaded = Object.fromEntries(FIELDS.map((x) => [x.field, x.get(f)]));
-    setValues(loaded);
-    setBase(loaded);
+    setValues(load(f));
+    setBase(load(f));
   }, [f?.callsign]);
 
-  if (!row || !f) return <Dialog open={false} />;
-  const changes = FIELDS.map((x) => [x.field, norm(values[x.field])] as [FlightPlanField, string]).filter(
-    ([field, v]) => v !== norm(base[field]),
-  );
+  if (!row || !f || !values || !base) return <Dialog open={false} />;
+  const sent = wire(values);
+  const had = wire(base);
+  const changes = (Object.keys(sent) as FlightPlanField[]).filter((k) => sent[k] !== had[k]);
   const save = async () => {
     setBusy(true);
-    for (const [field, value] of changes) {
-      if (!(await onSave(row, field, value))) return setBusy(false);
-      setBase((b) => ({ ...b, [field]: value })); // saved: not sent again on the next try
+    for (const field of changes) {
+      if (!(await onSave(row, field, sent[field]))) return setBusy(false);
+      // saved: not sent again on the next try
+      setBase(
+        (b) =>
+          b &&
+          (field === 'acftInfo'
+            ? { ...b, type: values.type, wtc: values.wtc, equipment: values.equipment }
+            : { ...b, [field]: values[field] }),
+      );
     }
     setBusy(false);
     onClose();
   };
 
+  const field = (x: Input) => {
+    const props = {
+      id: `fp-${x.key}`,
+      'aria-label': x.label,
+      value: values[x.key],
+      spellCheck: false,
+      className: cn(input, norm(values[x.key]) !== norm(base[x.key]) && 'border-amber-400/70'),
+      onChange: (e: { target: { value: string } }) => setValues({ ...values, [x.key]: e.target.value }),
+    };
+    if (x.options) {
+      // a value ES has that is not on the list (or none) stays selectable
+      const opts = x.options.includes(base[x.key]) ? x.options : [base[x.key], ...x.options];
+      return (
+        <select {...props}>
+          {opts.map((o) => (
+            <option key={o} value={o} className="bg-background">
+              {o || '–'}
+            </option>
+          ))}
+        </select>
+      );
+    }
+    if (x.rows) return <textarea {...props} rows={x.rows} className={cn(props.className, 'h-auto py-1')} />;
+    return <input {...props} placeholder={x.hint} maxLength={x.max} />;
+  };
+
   return (
     <Dialog open onOpenChange={(o) => !o && onClose()}>
-      <DialogContent className="sm:max-w-3xl">
+      <DialogContent className="sm:max-w-2xl">
         <DialogHeader>
           <DialogTitle className="font-mono">Flight plan {f.callsign}</DialogTitle>
           <DialogDescription>
@@ -79,42 +176,32 @@ export function FlightPlanDialog({
           </DialogDescription>
         </DialogHeader>
         <form
-          className="grid grid-cols-5 gap-3"
+          className="flex flex-col gap-3"
           onSubmit={(e) => {
             e.preventDefault();
             if (changes.length && !busy) save();
           }}
         >
-          {FIELDS.map((x) => {
-            const changed = changes.some(([field]) => field === x.field);
-            const props = {
-              id: `fp-${x.field}`,
-              'aria-label': x.label,
-              value: values[x.field] ?? '',
-              placeholder: x.hint,
-              spellCheck: false,
-              className: cn(input, changed && 'border-amber-400/70'),
-            };
-            return (
-              <label
-                key={x.field}
-                htmlFor={props.id}
-                className={cn('flex flex-col gap-1 text-xs text-muted-foreground', x.wide && 'col-span-5')}
-              >
-                {x.label}
-                {x.wide ? (
-                  <textarea
-                    {...props}
-                    rows={x.field === 'route' ? 3 : 2}
-                    onChange={(e) => setValues({ ...values, [x.field]: e.target.value })}
-                  />
-                ) : (
-                  <input {...props} onChange={(e) => setValues({ ...values, [x.field]: e.target.value })} />
-                )}
-              </label>
-            );
-          })}
-          <div className="col-span-5 flex items-center justify-end gap-2">
+          {SECTIONS.map((s) => (
+            <fieldset key={s.title} className="flex flex-col gap-3">
+              <legend className="mb-1 text-[11px] text-muted-foreground/70">{s.title}</legend>
+              {s.rows.map((r) => (
+                <div key={r[0].key} className="flex items-end gap-3">
+                  {r.map((x) => (
+                    <label
+                      key={x.key}
+                      htmlFor={`fp-${x.key}`}
+                      className={cn('flex flex-col gap-1 text-xs text-muted-foreground', x.w ?? 'flex-1')}
+                    >
+                      {x.label}
+                      {field(x)}
+                    </label>
+                  ))}
+                </div>
+              ))}
+            </fieldset>
+          ))}
+          <div className="flex items-center justify-end gap-2 border-t pt-3">
             <span className="mr-auto text-xs text-muted-foreground">
               {changes.length ? `${changes.length} field${changes.length > 1 ? 's' : ''} changed` : 'nothing changed'}
             </span>

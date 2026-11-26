@@ -250,7 +250,7 @@ export function DclEditor({ airports, onSaved }: { airports: string[]; onSaved()
         right={
           meta && (
             <span className="text-xs text-muted-foreground">
-              Last saved {meta.updatedAt.replace('T', ' ').slice(0, 16)}Z by {meta.updatedBy}
+              Last saved {meta.updatedAt.replace('T', ' ').slice(0, 16)}z by {meta.updatedBy}
             </span>
           )
         }

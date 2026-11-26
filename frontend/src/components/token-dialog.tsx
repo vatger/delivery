@@ -7,7 +7,9 @@ import { api, type User } from '@/lib/auth';
 export function TokenDialog({ open, user, onClose, onChanged }: { open: boolean; user: User; onClose(): void; onChanged(): void }) {
   const [token, setToken] = useState<string>();
   const [error, setError] = useState<string>();
-  const command = token && `.delivery token ${token}`;
+  // the backend this page comes from, so token and server always belong together (dev and prod each give their own pair)
+  const server = `${location.protocol === 'https:' ? 'wss' : 'ws'}://${location.host}`;
+  const commands = token ? [`.delivery server ${server}`, `.delivery token ${token}`] : [];
 
   const create = () =>
     api<{ token: string }>('/auth/token', { method: 'POST' })
@@ -42,15 +44,17 @@ export function TokenDialog({ open, user, onClose, onChanged }: { open: boolean;
             you can see the token, right after creating it; a new token replaces the old one.
           </DialogDescription>
         </DialogHeader>
-        {command ? (
+        {token ? (
           <div className="space-y-2">
-            <p className="text-sm">Type this into the EuroScope command line:</p>
-            <div className="flex items-center gap-2">
-              <code className="min-w-0 flex-1 rounded-md bg-muted px-3 py-2 font-mono text-sm break-all select-all">{command}</code>
-              <Button variant="secondary" size="sm" onClick={() => navigator.clipboard.writeText(command)}>
-                Copy
-              </Button>
-            </div>
+            <p className="text-sm">Type both commands into the EuroScope command line, then save the EuroScope settings:</p>
+            {commands.map((c) => (
+              <div key={c} className="flex items-center gap-2">
+                <code className="min-w-0 flex-1 rounded-md bg-muted px-3 py-2 font-mono text-sm break-all select-all">{c}</code>
+                <Button variant="secondary" size="sm" onClick={() => navigator.clipboard.writeText(c)}>
+                  Copy
+                </Button>
+              </div>
+            ))}
           </div>
         ) : (
           <p className="text-sm text-muted-foreground">
