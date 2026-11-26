@@ -47,10 +47,10 @@ At least cover:
 - Every inline edit (CFL, SQK, TOBT, RMK): valid values, invalid values (error stays in the editor), empty values.
 - Clearance flow: with and without start-up, revoke, start-up later; DCL request → preview → send → pilot answers
   (WILCO / CDA / STANDBY / UNABLE as the fake plugin sends them) → status and the answer shown verbatim.
-- SID/RWY: picker, clicking a matching variant in the detail panel, auto SID / auto squawk toggles.
+- SID/RWY: picker, clicking a matching variant in the detail panel, automatic SID and squawk for new flights.
 - CDM functions (menu M, T, B, E, N, Shift+S), vSID requests (W, Shift+C, Shift+S).
 - Flight plan dialog (Shift+F): every field, only changed fields sent, invalid values rejected by the backend.
-- Top bar: ATIS letter + full text on hover, LVP, areas & rules, aprons, request sound (DCL + silent start-up), plugin version.
+- Top bar: ATIS letter + full text on hover, LVP, areas & rules, aprons, request sound speaker button (DCL + silent start-up), plugin version.
 - Admin: PDC texts (placeholders, own constants, unknown placeholder rejected, preview, save, airport assignment),
   apron config (validate/save), SID config versions (new, validate, WEF, delete rules).
 - Read-only mode (`READONLY=1`): nothing may be written, the UI must say why.

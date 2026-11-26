@@ -126,12 +126,10 @@ export interface StateMessage {
     knownSids?: string[];
   };
   toggles: { areas: Record<string, boolean>; customRules: Record<string, boolean> };
-  /** loaded code providers ("ccams", "topsky") and whether new flights get a code automatically */
-  squawk: { providers: string[]; auto: boolean };
+  /** loaded code providers ("ccams", "topsky"); new flights always get a code automatically */
+  squawk: { providers: string[] };
   /** where the airport config comes from: the owner's vSID folder (live) or the stored server version */
   config: { source: 'vsid' | 'server'; detail: string; problem: string | null };
-  /** the best SID is written into ES automatically */
-  autoSid: boolean;
   /** Hoppie DCL station run by the plugin; null before plugin 0.10 */
   datalink: { station: string; enabled: boolean; status: string } | null;
   /** where the PDC text comes from (admin area or the TopSky file); source null: DCL cannot be switched on */
@@ -235,8 +233,6 @@ export type UiRequest =
   | {
       type: 'settings';
       lvp?: boolean;
-      autoSquawk?: boolean;
-      autoSid?: boolean;
       areas?: Record<string, boolean>;
       customRules?: Record<string, boolean>;
       /** by apron id (rule position); null drops the override, the apron then follows ES again */

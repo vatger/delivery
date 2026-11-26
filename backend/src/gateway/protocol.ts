@@ -295,8 +295,6 @@ export const uiMessageSchema = z.discriminatedUnion('type', [
   z.object({
     type: z.literal('settings'),
     lvp: z.boolean().optional(),
-    autoSquawk: z.boolean().optional(),
-    autoSid: z.boolean().optional(),
     areas: z.record(z.boolean()).optional(),
     customRules: z.record(z.boolean()).optional(),
     /** apron on/off by name; null drops the override, the apron then follows ES again */
