@@ -1,0 +1,64 @@
+import adminApron from './img/admin-apron.png';
+import adminLog from './img/admin-log.png';
+import adminPdc from './img/admin-pdc.png';
+import adminSid from './img/admin-sid.png';
+
+# Admin
+
+Admins open the admin page with the gear in the top bar of the flight list (`/admin`). Every tab is a list on the
+left and the detail on the right.
+
+## Airports
+
+All airports anything is known for. The dots show SID, apron and PDC text; amber means something is missing.
+
+### SID versions
+
+The SID rules in vSID format. Each version applies from its WEF (UTC) until the next one starts, so a version for
+the next AIRAC can be prepared ahead: the buttons under WEF set the next AIRAC dates.
+
+- **Take over live vSID config** – copies the config a connected controller's vSID folder sends.
+- **New version** – a whole vSID file can be pasted. **Validate** checks it before saving.
+- Saving the active version changes it for everyone right away. A WEF in the past applies as soon as it is saved.
+- Deleting a version keeps a copy in the history.
+
+While the working controller's plugin sends a vSID config for the airport, that one applies instead of the saved
+versions.
+
+<Shot src={adminSid} alt="SID versions of EDDF: the active one and one prepared for the next AIRAC; on the right what applies now." />
+
+### Apron
+
+Rules that map GRP stands to an apron and its frequency: name, frequency, stands and a colour. The first matching
+rule wins. Stands are names, a prefix with `*` or a range like `B1-B20`. **Stand coverage** shows which stands from
+GRpluginStands.txt no rule covers; it needs the plugin connected for the airport once. Rules apply as soon as they
+are saved. Without a rule the flight list shows no apron frequency.
+
+<Shot src={adminApron} alt="Apron rules of EDDF and the stand coverage: four stands without a rule." />
+
+### PDC
+
+Which PDC text the airport uses, with a link to the PDC texts tab.
+
+## PDC texts
+
+The text a pilot gets by DCL. One text can serve several airports. Placeholders such as `<sid>`, `<assr>` or
+`<freq_own>` are filled per flight; click one to insert it. Own constants are short texts with a name, usable as
+placeholders too. There are two variants, start-up approved and not approved (empty: the first is used), and the
+wording of `<startup_own>` can be changed under Advanced. The live preview fills the text with sample data.
+
+An airport without a text uses the DCL line of the working controller's TopSkyCPDLC.txt, or DCL cannot be switched on.
+
+<Shot src={adminPdc} alt="PDC text for EDDF and EDDK with an own constant <vdgs> and the live preview." />
+
+## Admins
+
+Add an admin by CID, remove one with the button in the detail. The last admin cannot be removed. `ADMIN_CIDS` in
+the backend environment only seeds this list at start.
+
+## Log
+
+Who did what, by UTC day; today follows live. Entries cover actions in the UI, commands sent to EuroScope (with
+their result), DCL messages, plugin connects and disconnects, and changes on the admin page. Filter by airport, callsign, CID or kind; **Download day** saves the day as a file.
+
+<Shot src={adminLog} alt="Log of today: squawks set by the system, DCL requests from pilots and the answers sent." />

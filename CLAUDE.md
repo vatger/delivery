@@ -19,8 +19,10 @@ EuroScope + plugin/ (C++ DLL)  <-WS /plugin->  backend/ (NestJS)  <-WS /ui->  fr
   applied at start by the prisma CLI. After a schema change: `npx prisma migrate dev --name <x>` (the generated client in
   `src/db/generated` is not committed; `npm test`/`build` regenerate it). `backend/src/state/` – per-airport state, auto SID/squawk, DCL, CDM feed.
   `backend/src/auth/` – VATGER OAuth, sessions, plugin tokens.
-- `frontend/src/components/` – UI; `shortcuts.ts` lists every key binding, `plugin-dialog.tsx` lists every
-  `.delivery` command (keep it in sync with the plugin).
+- `frontend/src/components/` – UI; `shortcuts.ts` lists every key binding, `frontend/src/lib/help.ts` every
+  `.delivery` command (keep it in sync with the plugin), setup steps and the status legend.
+- `frontend/src/manual/` – the public docs at `/docs` (MDX, no login). They import the lists above through
+  `components/help-content.tsx`; update the pages when a feature changes.
 
 ## Commands
 

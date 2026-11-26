@@ -4,11 +4,17 @@ import { AdminPage } from '@/components/admin-page';
 import { LoginScreen } from '@/components/login-screen';
 import { TooltipProvider } from '@/components/ui/tooltip';
 import { useMe } from '@/lib/auth';
+import { ManualPage } from '@/manual/manual-page';
 import App from './App';
 import '@fontsource-variable/roboto-mono';
 import './index.css';
 
 function Root() {
+  if (location.pathname.startsWith('/docs')) return <ManualPage />;
+  return <Authed />;
+}
+
+function Authed() {
   const { user, provider, reload } = useMe();
   if (user === undefined) return null;
   if (!user) return <LoginScreen provider={provider} />;

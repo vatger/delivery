@@ -1,0 +1,50 @@
+import { CommandList, SetupSteps } from '@/components/help-content';
+import tokenDialog from './img/token-dialog.png';
+
+# Setup
+
+Delivery is a departure list for VATSIM clearance delivery in the browser. It suggests SID, initial climb and
+squawk for every flight plan and writes them into EuroScope with one click. A small EuroScope plugin connects
+EuroScope to the Delivery server; the browser shows the list.
+
+## Log in
+
+Open the Delivery page and log in with the account it offers. Without EuroScope connected you see the page,
+but no flights.
+
+## EuroScope plugin
+
+<SetupSteps />
+
+<Shot src={tokenDialog} alt="Plugin token dialog (key icon in the top bar): copy the command into the EuroScope command line." />
+
+### Read-only
+
+One controller works an airport; everybody else sees its list read-only, observers always. `.delivery readonly on` makes your own plugin read-only on purpose. A plugin
+whose version does not match the server is read-only too: the top bar says which version is needed.
+
+## Plugin commands
+
+Type them into the EuroScope command line.
+
+<CommandList />
+
+## What the plugin uses from your sector package
+
+- **vSID** – the airport configs in the vSID folder are the SID rules. While your plugin is connected they apply
+  instead of the versions saved on the admin page. Without a vSID folder the saved version applies.
+- **Ground Radar plugin (GRP)** – ground states and stands. The stand decides the apron frequency of a flight.
+- **CDM plugin** – TOBT, TSAT, ASRT, CTOT, the CDM menu and start-up through the VDGS.
+- **CCAMS or TopSky** – squawk codes. Without them Auto squawk cannot assign codes.
+- **Hoppie** – datalink clearances (DCL). Needs your logon code (`.delivery hoppie`) and a PDC text for the airport.
+- **TopSkyCPDLC.txt** – its DCL line is the PDC text when the admin area has none for the airport.
+
+The clearance flag, CCAMS/TopSky squawks and CDM functions only work when the plugin may draw on the Ground Radar
+display and was loaded before the ASR opened. If they do nothing, check that first.
+
+## Troubleshooting
+
+- **No flights:** is the top bar showing EuroScope connected? Is the right airport set (`.delivery airport`)?
+- **A flight is missing:** `.delivery gnd` lists each flight and why it is (not) in the list.
+- **No apron frequency:** the airport needs apron rules (admin page) and GRP stands (`.delivery grp`).
+- **DCL cannot be switched on:** no PDC text for the airport, or no Hoppie logon code.
