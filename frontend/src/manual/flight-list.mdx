@@ -1,0 +1,120 @@
+import { ShortcutList, StatusLegend } from '@/components/help-content';
+import cdmMenu from './img/cdm-menu.png';
+import clearanceDialog from './img/clearance-dialog.png';
+import dclDialog from './img/dcl-dialog.png';
+import detailPanel from './img/detail-panel.png';
+import flightList from './img/flight-list.png';
+import sidPicker from './img/sid-picker.png';
+import startupDialog from './img/startup-dialog.png';
+import topBar from './img/top-bar.png';
+
+# Flight list
+
+<Shot src={flightList} alt="The flight list: two flights cleared and awaiting start-up, the open clearances below, the detail panel of the selected flight at the bottom." />
+
+Every departure with a flight plan at your airport, in three sections:
+
+- **Cleared, awaiting start-up** – clearance given, start-up not yet.
+- **Clearance** – waiting for clearance.
+- **Start-up given** – folded away, <Kbd>X</Kbd> shows it.
+
+Each section sorts by planned time; the sort chips in its header sort by another column (click again: descending,
+a third time: back).
+
+## Status
+
+The coloured stripe on the left of each row:
+
+<StatusLegend />
+
+Initial climb shows `5000 ft` up to the transition altitude and `FL70` above it.
+
+## Columns
+
+Hover a column header for a short description.
+
+- **REQ** – vSID request (clearance, start-up, pushback, taxi, departure), place in the queue and minutes waiting.
+- **VDGS** – request from the vIFF VDGS: `STUP` is a silent start-up request, `CLR` start-up given with that frequency.
+- **TOBT / TSAT / ASRT / CTOT / CDM** – CDM times and network status. TOBT falls back to the filed EOBT.
+- **Type, WTC, ADES** – aircraft type, wake turbulence category, destination.
+- **RWY, SID, CFL, SQK** – what goes into the clearance. Amber means a suggestion not yet in EuroScope.
+- **GND** – ground state from EuroScope / the Ground Radar plugin.
+- **Apron** – apron frequency the flight goes to, from its GRP stand.
+- **DCL** – datalink state, see below.
+- **RMK** – the EuroScope scratchpad and the TopSky RMK (OP-TEXT2).
+- **Notes, Action** – warnings and the clearance / start-up button.
+
+On smaller screens ASRT, CTOT and WTC, then CDM, Apron and DCL move to the detail panel below the list. The detail
+panel also shows every matching SID variant for the selected flight; clicking one writes it into EuroScope.
+
+<Shot src={detailPanel} alt="Detail panel: route, equipment, stand and apron of the selected flight, and the matching SID variants, best first." />
+
+## Top bar
+
+<Shot src={topBar} alt="Top bar: airport, UTC, connection state, runways, departures per runway, then the switches." />
+
+Airport and UTC, the connection to backend and EuroScope, where the SID config comes from (`CFG vSID`), the DCL
+station, departure and arrival runways and departures per runway (start-up given until line-up), then:
+
+- **LVP** – low visibility procedures; changes which SIDs apply.
+- **Auto SID** – writes the best SID, runway and initial climb into EuroScope. SIDs picked by hand stay.
+- **Auto squawk** – new flights get a code from CCAMS or TopSky.
+- **Request sound** – chime on a new DCL request or silent start-up request (this browser only).
+- **Areas / rules** – switch vSID areas and custom rules on or off.
+- **Aprons** – which aprons are staffed; flights on an unstaffed apron get no apron frequency.
+- **Help**, **Plugin**, the key icon (plugin token), the gear (admin page, admins only).
+
+## Shortcuts
+
+Everything works with mouse and keyboard. Clicking a field selects and edits it.
+
+<ShortcutList />
+
+## Clearance
+
+Select a flight and press <Kbd>C</Kbd> (or <Kbd>⏎</Kbd> outside a field). The clearance dialog shows ADES, SID,
+runway, initial climb, squawk, TOBT and the next frequency, lists what will be written into EuroScope and warns
+about a missing squawk, a SID other than the suggestion, or a SID that does not fit the equipment.
+<Kbd>U</Kbd> gives start-up together with the clearance. <Kbd>⏎</Kbd> confirms; EuroScope gets the SID, climb
+and the clearance flag.
+
+<Shot src={clearanceDialog} alt="Clearance dialog: everything that goes into the clearance, start-up off, what will be written into EuroScope." />
+
+On a cleared flight the same key revokes: back to the open list. Once started up, <Kbd>⏎</Kbd> only takes back
+the start-up and <Kbd>C</Kbd> revokes the clearance as well.
+
+### SID and runway
+
+The rule engine picks the SID from the vSID config: runway in use, route, destination, aircraft type, equipment,
+active areas and LVP. When no rule matches the flight is marked **no SID**. <Kbd>S</Kbd> opens the SID picker for
+the current runway (<Kbd>Tab</Kbd> changes the runway), <Kbd>R</Kbd> picks a runway first. A SID picked by hand
+stays, also with Auto SID on.
+
+<Shot src={sidPicker} alt="SID picker for a flight without a matching rule: SIDs of its waypoint first, then every other SID from the runway." />
+
+## Start-up
+
+<Kbd>U</Kbd> on a cleared flight opens the start-up dialog. <Kbd>⏎</Kbd> approves: ground state START UP in
+EuroScope. On a silent start-up request from the VDGS (`STUP`) the start-up goes through the CDM plugin and the
+pilot sees the frequency on the VDGS: the stand's apron frequency, else one from the CDM plugin's list.
+<Kbd>O</Kbd> only sets ST-UP in EuroScope, then give the frequency by voice.
+
+<Shot src={startupDialog} alt="Start-up dialog: stand, apron frequency and the CDM times of the flight." />
+
+## DCL (datalink clearance)
+
+With a Hoppie logon code and `.delivery dcl on` the airport is a Hoppie DCL station. A pilot's request shows
+`RCD` in the DCL column and plays the request sound. Open the clearance as usual: <Kbd>⏎</Kbd> sends it by
+datalink (optional remarks for the pilot go into the text), <Kbd>V</Kbd> sends the pilot back to voice
+(`R/T`). After the pilot's WILCO the clearance flag is set; the column then shows the pilot's answer (WILCO,
+UNABLE in red, STANDBY …). `T/O` means the pilot did not answer in time.
+
+<Shot src={dclDialog} alt="Clearance dialog with a DCL request: the text the pilot will get, a field for remarks, Send DCL or Voice (R/T)." />
+
+## CDM
+
+With the CDM plugin loaded the list shows its times. <Kbd>M</Kbd> opens the CDM menu with every CDM function;
+<Kbd>T</Kbd>, <Kbd>B</Kbd>, <Kbd>E</Kbd> and <Kbd>N</Kbd> are shortcuts for the common ones (see above). A
+spinner means the CDM plugin has not answered yet.
+
+<Shot src={cdmMenu} alt="CDM menu: every CDM plugin function, filterable, with its shortcut." />
