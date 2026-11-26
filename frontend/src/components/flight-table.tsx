@@ -578,6 +578,18 @@ function FlightRow({
             {!f.rnav && status !== 'vfr' && <Hint className="bg-amber-400/15 text-amber-200">non-RNAV</Hint>}
             {best && !best.equipOk && <Hint className="bg-red-500/15 text-red-300">equipment</Hint>}
             {status === 'vfr' && <Hint className="bg-zinc-500/20 text-zinc-300">VFR</Hint>}
+            {/* the DCL column is hidden in the compact layout: a waiting request or an UNABLE still shows here */}
+            {f.dcl?.answer?.startsWith('UNABLE') ? (
+              <Hint className="bg-red-500/15 text-red-300 min-[1720px]:hidden" title={`DCL: pilot ${f.dcl.answer}`}>
+                DCL {f.dcl.answer}
+              </Hint>
+            ) : (
+              f.dcl?.status === 'RCD' && (
+                <Hint className="bg-amber-400/15 text-amber-200 min-[1720px]:hidden" title="DCL request waiting – C to answer">
+                  DCL RCD
+                </Hint>
+              )
+            )}
           </>
         )}
       </span>
