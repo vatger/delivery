@@ -1,5 +1,15 @@
 import { PluginFlight } from '../gateway/protocol';
-import { buildRoute, equipment, minutesUntil, parseCdm, requestLabels, rnavCapable, startupDefault, toEngineFlight } from './flight';
+import {
+  buildRoute,
+  equipment,
+  minutesUntil,
+  parseCdm,
+  requestLabels,
+  requestsEndedBy,
+  rnavCapable,
+  startupDefault,
+  toEngineFlight,
+} from './flight';
 
 describe('requestLabels', () => {
   it('numbers each request type by age, runway requests per runway', () => {
@@ -38,6 +48,38 @@ describe('requestLabels', () => {
     );
     // equal times: vSID puts the higher callsign first
     expect(Object.fromEntries(labels)).toEqual({ A: 'D3', B: 'D1', C: 'D1', D: 'D2', E: 'D1' });
+  });
+});
+
+describe('requestsEndedBy', () => {
+  const f = (type: string, groundState = '', cleared = false, since = 100) => ({
+    callsign: 'DLH1',
+    cleared,
+    groundState,
+    vsidReq: { type, since },
+  });
+  const ended = (prev: ReturnType<typeof f>, next: ReturnType<typeof f>) => Object.fromEntries(requestsEndedBy([prev], [next]));
+
+  it('ends a request like vSID 0.16 when ES moves the flight on', () => {
+    expect(ended(f('clearance'), f('clearance', '', true))).toEqual({ DLH1: 100 });
+    expect(ended(f('startup'), f('startup', 'ST-UP'))).toEqual({ DLH1: 100 });
+    expect(ended(f('rwy startup'), f('rwy startup', 'ST-UP'))).toEqual({ DLH1: 100 });
+    expect(ended(f('pushback', 'ST-UP'), f('pushback', 'PUSH'))).toEqual({ DLH1: 100 });
+    expect(ended(f('taxi', 'PUSH'), f('taxi', 'TAXI'))).toEqual({ DLH1: 100 });
+    expect(ended(f('rwy departure', 'LINEUP'), f('rwy departure', 'DEPA'))).toEqual({ DLH1: 100 });
+  });
+
+  it('keeps a request the change does not end, as vSID does', () => {
+    expect(ended(f('pushback'), f('pushback', 'ST-UP'))).toEqual({}); // #34: start-up keeps a pushback request
+    expect(ended(f('pushback', 'ST-UP'), f('pushback', 'TAXI'))).toEqual({}); // only the change into PUSH ends it
+    expect(ended(f('taxi', 'TAXI'), f('taxi', 'TAXI'))).toEqual({}); // no change
+    expect(ended(f('clearance', '', true), f('clearance', '', true))).toEqual({});
+  });
+
+  it('keeps a request made with the change, it was not there before', () => {
+    expect(ended({ ...f('taxi', 'PUSH'), vsidReq: undefined } as never, f('taxi', 'TAXI'))).toEqual({});
+    expect(ended(f('pushback', 'PUSH', false, 50), f('taxi', 'TAXI'))).toEqual({});
+    expect(Object.fromEntries(requestsEndedBy([], [f('taxi', 'TAXI')]))).toEqual({});
   });
 });
 

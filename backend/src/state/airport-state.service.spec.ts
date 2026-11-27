@@ -142,6 +142,26 @@ describe('AirportStateService', () => {
     expect(seen).toEqual(['EDDF', 'EDDF', 'EDDF']); // connect, sids, snapshot
   });
 
+  it('hides a vSID request ES ended without a broadcast until a new one comes', () => {
+    connect();
+    const snap = (groundState: string, since: number) =>
+      state.handlePluginMessage('EDDF', {
+        type: 'snapshot',
+        airport: 'EDDF',
+        runways: { dep: ['25C', '18'], arr: ['25R', '25L'] },
+        flights: [{ ...DLH8EE, groundState, vsidReq: { type: 'pushback', since } }],
+      });
+    const request = () => state.view('EDDF').flights.find((f) => f.callsign === 'DLH8EE')?.request;
+    snap('ST-UP', 100);
+    expect(request()).toMatchObject({ label: 'P1', since: 100 });
+    snap('PUSH', 100);
+    expect(request()).toBeUndefined();
+    snap('TAXI', 100); // the plugin still reports the old request
+    expect(request()).toBeUndefined();
+    snap('TAXI', 200);
+    expect(request()).toMatchObject({ label: 'P1', since: 200 });
+  });
+
   describe('squawks', () => {
     const snapshot = (flights: PluginFlight[]) =>
       state.handlePluginMessage('EDDF', {

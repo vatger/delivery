@@ -180,6 +180,36 @@ export function buildRoute(route: string, sid: string, rwy: string, origin: stri
   return [`${sid}/${rwy}`, ...tokens].join(' ');
 }
 
+/** ES ground state that makes vSID 0.16 drop a request of the type (on the change into that state only) */
+const ENDED_BY_STATE: Record<string, string[]> = {
+  'ST-UP': ['startup', 'rwy startup'],
+  PUSH: ['pushback'],
+  TAXI: ['taxi'],
+  DEPA: ['rwy departure'],
+};
+
+/**
+ * Requests vSID 0.16 drops locally, without a "No Req" broadcast, between two snapshots: a clearance request when the
+ * clearance flag gets set, others when the ground state changes into the state above. Like vSID only on the change, and
+ * only for a request that was already there before it. Returns callsign -> the request's unix seconds.
+ */
+export function requestsEndedBy(
+  prev: Pick<PluginFlight, 'callsign' | 'cleared' | 'groundState' | 'vsidReq'>[],
+  next: Pick<PluginFlight, 'callsign' | 'cleared' | 'groundState' | 'vsidReq'>[],
+): Map<string, number> {
+  const ended = new Map<string, number>();
+  for (const f of next) {
+    const p = prev.find((x) => x.callsign === f.callsign);
+    const req = f.vsidReq;
+    if (!req || !p?.vsidReq || p.vsidReq.since !== req.since || p.vsidReq.type !== req.type) continue;
+    const type = req.type.toLowerCase();
+    const byClearance = type === 'clearance' && !p.cleared && f.cleared;
+    const byState = p.groundState !== f.groundState && !!ENDED_BY_STATE[f.groundState]?.includes(type);
+    if (byClearance || byState) ended.set(f.callsign, req.since);
+  }
+  return ended;
+}
+
 /**
  * vSID's request tag item: a letter and the place in the queue, the oldest request being 1 ("C2"). Plain requests
  * use the type's first letter and queue per type, a "rwy startup" counting in the start-up queue too (vSID 0.16 files
