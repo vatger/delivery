@@ -59,7 +59,7 @@ export const pluginFlightSchema = z.object({
 
 /** Flight plan fields the flight plan dialog may write (CFlightPlanData setters), with the format each needs. */
 export const FLIGHT_PLAN_FIELDS = {
-  planType: { re: /^[IVYZ]$/, hint: 'I, V, Y or Z' },
+  planType: { re: /^[IV]$/, hint: 'I or V' },
   acftInfo: { re: /^[\x21-\x7E]{1,60}$/, hint: 'e.g. A320/M-SDE2E3FGHIJ1RWXY/LB1, no spaces' },
   tas: { re: /^\d{1,4}$/, hint: 'knots' },
   origin: { re: /^[A-Z0-9]{4}$/, hint: 'ICAO' },

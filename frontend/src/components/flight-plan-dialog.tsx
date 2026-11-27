@@ -25,7 +25,7 @@ const SECTIONS: { title: string; rows: Input[][] }[] = [
     title: 'Aircraft',
     rows: [
       [
-        { key: 'planType', label: 'Rules', w: 'w-16', options: ['I', 'V', 'Y', 'Z'] },
+        { key: 'planType', label: 'Rules', w: 'w-16', options: ['I', 'V'] },
         { key: 'type', label: 'Type', hint: 'A320', w: 'w-20', max: 4 },
         { key: 'wtc', label: 'WTC', w: 'w-16', options: ['L', 'M', 'H', 'J'] },
         { key: 'equipment', label: 'Equipment', hint: 'SDE2E3FGHIJ1RWXY/LB1' },
