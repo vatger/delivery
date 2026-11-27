@@ -182,8 +182,9 @@ export function buildRoute(route: string, sid: string, rwy: string, origin: stri
 
 /**
  * vSID's request tag item: a letter and the place in the queue, the oldest request being 1 ("C2"). Plain requests
- * use the type's first letter and queue per type. Runway requests (vSID 0.16) show "D" for "rwy departure", else
- * "R", and queue per runway: a request sits in the queue of its runway and of every runway combined with it
+ * use the type's first letter and queue per type, a "rwy startup" counting in the start-up queue too (vSID 0.16 files
+ * it in the airport-wide queue as well; departure has none). Runway requests show "D" for "rwy departure", else "R",
+ * and queue per runway: a request sits in the queue of its runway and of every runway combined with it
  * (combinedRwys), and vSID shows the place in the first of those queues. Returns callsign -> label.
  */
 export function requestLabels(
@@ -201,7 +202,9 @@ export function requestLabels(
   for (const f of reqs) {
     const isRwy = f.type.startsWith('rwy ');
     const queueRwy = [...f.rwys].sort()[0];
-    const queue = reqs.filter((g) => g.type === f.type && (!isRwy || g.rwys.has(queueRwy)));
+    const queue = isRwy
+      ? reqs.filter((g) => g.type === f.type && g.rwys.has(queueRwy))
+      : reqs.filter((g) => g.type === f.type || (f.type === 'startup' && g.type === 'rwy startup'));
     // vSID orders by request time, equal times by callsign descending
     const place = 1 + queue.filter((g) => g.since < f.since || (g.since === f.since && g.callsign > f.callsign)).length;
     const letter = isRwy ? (f.type === 'rwy departure' ? 'D' : 'R') : f.type.charAt(0).toUpperCase();

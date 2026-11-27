@@ -15,6 +15,21 @@ describe('requestLabels', () => {
     expect(Object.fromEntries(labels)).toEqual({ A: 'C2', B: 'C1', C: 'S1', D: 'R1', E: 'R1' });
   });
 
+  it('counts runway start-ups in the start-up queue like vSID 0.16', () => {
+    const f = (callsign: string, type: string, since: number, rwy: string) => ({ callsign, rwy, vsidReq: { type, since } });
+    const dlh2 = f('DLH2', 'rwy startup', 200, '25C');
+    const dlh3 = f('DLH3', 'startup', 300, '25C');
+    expect(Object.fromEntries(requestLabels([f('DLH1', 'rwy startup', 100, '18'), dlh2, dlh3]))).toEqual({
+      DLH1: 'R1',
+      DLH2: 'R1',
+      DLH3: 'S3',
+    });
+    // DLH1 "No Req": DLH3 moves up
+    expect(Object.fromEntries(requestLabels([{ callsign: 'DLH1', rwy: '18' }, dlh2, dlh3]))).toEqual({ DLH2: 'R1', DLH3: 'S2' });
+    // a runway departure has no airport-wide queue
+    expect(requestLabels([f('A', 'rwy departure', 100, '18'), f('B', 'startup', 200, '18')]).get('B')).toBe('S1');
+  });
+
   it('queues runway departures over combined runways like vSID 0.16', () => {
     const f = (callsign: string, since: number, rwy: string) => ({ callsign, rwy, vsidReq: { type: 'rwy departure', since } });
     const labels = requestLabels(
