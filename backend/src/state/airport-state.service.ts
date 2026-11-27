@@ -31,6 +31,7 @@ import {
   needsSquawk,
   parseCdm,
   requestLabels,
+  requestsEndedBy,
   startupDefault,
   toEngineFlight,
 } from './flight';
@@ -137,6 +138,8 @@ interface AirportState {
   squawkBusy: boolean;
   /** callsigns whose finished vSID request is being ended ("No Req" sent, not yet gone from the snapshot) */
   endingRequests: Set<string>;
+  /** vSID requests ES ended without a broadcast (requestsEndedBy): callsign -> the request's unix seconds */
+  endedRequests: Map<string, number>;
   autoSid: boolean;
   /** "SID/RWY" we wrote automatically per callsign; an explicit route SID that differs was set by hand */
   sidAuto: Map<string, { value: string; attempts: number; at: number }>;
@@ -271,6 +274,7 @@ export class AirportStateService {
         squawkAudit: new Map(),
         squawkBusy: false,
         endingRequests: new Set(),
+        endedRequests: new Map(),
         autoSid: true,
         sidAuto: new Map(),
         sidBusy: false,
@@ -531,7 +535,11 @@ export class AirportStateService {
         const readOnly = msg.readOnly ? msg.readOnlyReason || 'read-only' : undefined;
         if (readOnly !== s.readOnly) this.linkLog(icao, s.owner, readOnly ? 'read-only' : 'writable', readOnly);
         s.readOnly = readOnly;
-        s.flights = msg.flights;
+        // a request stays ended while the plugin still reports it; a new request (other time) shows again
+        for (const [cs, since] of requestsEndedBy(s.flights, msg.flights)) s.endedRequests.set(cs, since);
+        for (const [cs, since] of s.endedRequests)
+          if (msg.flights.find((f) => f.callsign === cs)?.vsidReq?.since !== since) s.endedRequests.delete(cs);
+        s.flights = msg.flights.map((f) => (s.endedRequests.has(f.callsign) ? { ...f, vsidReq: undefined } : f));
         s.frequency = msg.frequency ?? '';
         s.online = msg.online ?? [];
         s.datalink = msg.datalink;
@@ -546,7 +554,7 @@ export class AirportStateService {
           s.squawkAudit.delete(cs);
           if (f) this.audit?.write({ airport: icao, kind: 'cmd', callsign: cs, action: 'assignSquawk', value: f.squawk, ok: true, ...p });
         }
-        this.endFinishedRequests(icao);
+        this.endFinishedRequests(icao, msg.flights);
         for (const cs of s.startupCleared.keys()) if (this.cdm.get(icao, cs)?.request !== 'STUP') s.startupCleared.delete(cs);
         this.autoAssignSids(icao);
         this.autoAssignSquawks(icao);
@@ -779,10 +787,11 @@ export class AirportStateService {
   }
 
   /** A clearance request ends with the clearance, a start-up request with the start-up, however they were given (app, DCL, ES). */
-  private endFinishedRequests(icao: string) {
+  private endFinishedRequests(icao: string, flights: PluginFlight[]) {
     const s = this.state(icao);
     if (!s.plugin || this.writeBlocked(s)) return;
-    const done = s.flights.filter(
+    // the flights as the plugin reports them: a request hidden by endedRequests still gets its "No Req"
+    const done = flights.filter(
       (f) => (f.vsidReq?.type === 'clearance' && f.cleared) || (f.vsidReq?.type === 'startup' && !canStartUp(f.groundState)),
     );
     for (const cs of s.endingRequests) if (!done.some((f) => f.callsign === cs)) s.endingRequests.delete(cs);
