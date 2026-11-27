@@ -142,9 +142,18 @@ export function startupDefault(cdm: CdmTimes | undefined, now: Date): { approved
   return { approved: false, reason: `TSAT ${cdm.tsat}Z in ${inMin} min` };
 }
 
-/** Codes that mean "nothing assigned yet". */
+/** Codes that mean "nothing assigned yet"; 1234 is the default of some add-ons (PMDG) that ends up as assigned code. */
 export function needsSquawk(squawk: string): boolean {
-  return ['', '0000', '2000'].includes(squawk.trim());
+  return ['', '0000', '2000', '1234'].includes(squawk.trim());
+}
+
+/** Callsigns whose code another flight already has; the cleared or earlier flight keeps it. */
+export function duplicateSquawks(flights: { callsign: string; squawk: string; cleared: boolean }[]): Set<string> {
+  const out = new Set<string>();
+  for (const [i, f] of flights.entries())
+    if (!needsSquawk(f.squawk) && flights.some((o, j) => j !== i && o.squawk === f.squawk && (o.cleared || (j < i && !f.cleared))))
+      out.add(f.callsign);
+  return out;
 }
 
 /** Ground states from which start-up still makes sense; later ones (PUSH, TAXI, ...) are never set back. */

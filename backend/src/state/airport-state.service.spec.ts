@@ -190,7 +190,7 @@ describe('AirportStateService', () => {
 
     it('asks CCAMS/TopSky for open flights without a code, one at a time', async () => {
       const plugin = withProviders(['ccams']);
-      snapshot([DLH8EE, { ...DLH8EE, callsign: 'DLH2', squawk: '2000' }, { ...DLH8EE, callsign: 'DLH3', squawk: '1234' }, done]);
+      snapshot([DLH8EE, { ...DLH8EE, callsign: 'DLH2', squawk: '2000' }, { ...DLH8EE, callsign: 'DLH3', squawk: '2514' }, done]);
       expect(asked(plugin)).toEqual([['DLH8EE', 'ifr']]);
       await jest.advanceTimersByTimeAsync(999);
       expect(plugin.sent).toHaveLength(1); // still waiting for the gap
@@ -201,6 +201,26 @@ describe('AirportStateService', () => {
       ]);
       await jest.advanceTimersByTimeAsync(5000);
       expect(plugin.sent).toHaveLength(2); // DLH3 has a code, DLH900 is cleared
+    });
+
+    it('replaces the add-on default 1234 and a code another flight already has', async () => {
+      const plugin = withProviders(['ccams']);
+      state.squawkGapMs = 0;
+      snapshot([
+        { ...DLH8EE, squawk: '1234' },
+        { ...DLH8EE, callsign: 'DLH2', squawk: '2514', cleared: true },
+        { ...DLH8EE, callsign: 'DLH3', squawk: '2514' },
+        { ...DLH8EE, callsign: 'DLH4', squawk: '2515' },
+        { ...DLH8EE, callsign: 'DLH5', squawk: '2515' },
+        { ...DEFRA, squawk: '7000' },
+        { ...DEFRA, callsign: 'DEFRB', squawk: '7000' },
+      ]);
+      await jest.advanceTimersByTimeAsync(100);
+      expect(asked(plugin)).toEqual([
+        ['DLH8EE', 'ifr'],
+        ['DLH3', 'ifr'],
+        ['DLH5', 'ifr'],
+      ]);
     });
 
     it('asks again when no code arrived, at most three times', async () => {
@@ -389,6 +409,13 @@ describe('AirportStateService', () => {
       expect(await state.handleUiMessage('EDDF', { type: 'setCleared', callsign: 'DLH8EE', cleared: true })).toEqual({ ok: true });
       expect(plugin.sent).toHaveLength(1);
     });
+  });
+
+  it('leaves out flights the CDM server reports airborne', () => {
+    connect();
+    cdm.set('EDDF', new Map([['DLH8EE', { status: 'AIRB' }]]));
+    state.handlePluginMessage('EDDF', { type: 'snapshot', airport: 'EDDF', runways: { dep: ['25C', '18'], arr: [] }, flights: [DLH8EE] });
+    expect(state.view('EDDF').flights).toEqual([]);
   });
 
   it('shows CDM server times, with locally set annotation values taking precedence', () => {

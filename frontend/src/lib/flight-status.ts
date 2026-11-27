@@ -82,6 +82,19 @@ export function awaitsStartup(r: Row): boolean {
   return r.status === 'cleared' && BEFORE_STARTUP.includes(r.flight.groundState);
 }
 
+/**
+ * The top bar's flights towards the holding point per runway: the Start-up given rows except those lined up.
+ * Active DEP runways always show, even at 0.
+ */
+export function runwayCounts(rows: Row[], depRwys: string[] = []): Record<string, number> {
+  const counts: Record<string, number> = Object.fromEntries(depRwys.map((r) => [r, 0]));
+  for (const r of rows) {
+    const rwy = r.current?.rwy || r.flight.rwy;
+    if (rwy && r.status === 'cleared' && !awaitsStartup(r) && r.flight.groundState !== 'LINEUP') counts[rwy] = (counts[rwy] ?? 0) + 1;
+  }
+  return counts;
+}
+
 export type Section = 'awaiting' | 'open' | 'cleared';
 export const SORT_KEYS = ['tobt', 'tsat', 'asrt', 'rwy', 'sid'] as const;
 export type SortKey = (typeof SORT_KEYS)[number];

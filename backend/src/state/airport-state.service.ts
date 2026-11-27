@@ -26,6 +26,7 @@ import {
   buildRoute,
   CdmTimes,
   canStartUp,
+  duplicateSquawks,
   explicitSid,
   mergeCdm,
   needsSquawk,
@@ -370,9 +371,11 @@ export class AirportStateService {
     const s = this.state(icao);
     if (!s.autoSquawk || !s.plugin || this.writeBlocked(s) || s.squawkBusy) return;
     const now = Date.now();
+    // VFR codes (7000) are shared by design
+    const duplicates = duplicateSquawks(s.flights.filter((f) => f.planType?.toUpperCase() !== 'V'));
     const next = s.flights.find((f) => {
       const vfr = f.planType?.toUpperCase() === 'V';
-      if (f.cleared || !needsSquawk(f.squawk) || (!vfr && s.squawkProviders.length === 0)) return false;
+      if (f.cleared || !(needsSquawk(f.squawk) || duplicates.has(f.callsign)) || (!vfr && s.squawkProviders.length === 0)) return false;
       const asked = s.squawkRequested.get(f.callsign);
       return !asked || (asked.attempts < SQUAWK_MAX_ATTEMPTS && now - asked.at >= this.squawkRetryMs);
     });
@@ -539,7 +542,10 @@ export class AirportStateService {
         for (const [cs, since] of requestsEndedBy(s.flights, msg.flights)) s.endedRequests.set(cs, since);
         for (const [cs, since] of s.endedRequests)
           if (msg.flights.find((f) => f.callsign === cs)?.vsidReq?.since !== since) s.endedRequests.delete(cs);
-        s.flights = msg.flights.map((f) => (s.endedRequests.has(f.callsign) ? { ...f, vsidReq: undefined } : f));
+        // CDM saw the take-off: still on the ground in ES means stale data (reconnect, reposition), not a departure
+        s.flights = msg.flights
+          .filter((f) => this.cdm.get(icao, f.callsign)?.status !== 'AIRB')
+          .map((f) => (s.endedRequests.has(f.callsign) ? { ...f, vsidReq: undefined } : f));
         s.frequency = msg.frequency ?? '';
         s.online = msg.online ?? [];
         s.datalink = msg.datalink;
