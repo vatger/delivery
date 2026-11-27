@@ -2,7 +2,7 @@
 export const SHORTCUTS: { keys: string[]; label: string; footer?: string }[] = [
   { keys: ['↑', '↓'], label: 'Select flight (also J / K)', footer: 'Flight' },
   { keys: ['←', '→'], label: 'Select field: REQ, TOBT, RWY, SID, CFL, SQK, GND, RMK', footer: 'Field' },
-  { keys: ['W'], label: 'vSID request (clearance, start-up, pushback, taxi, departure, none)' },
+  { keys: ['W'], label: 'vSID request (clearance, start-up, pushback, taxi, runway departure, none)' },
   {
     keys: ['⏎', 'F2'],
     label: 'On a field: edit it. Otherwise: clearance; on a cleared flight start-up, once started up revoke',

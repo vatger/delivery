@@ -27,6 +27,12 @@ describe('airport config', () => {
     expect(eddf.areas.east25.polygon).toHaveLength(10);
   });
 
+  it('reads vSID 0.16 combinedRwys', () => {
+    expect(eddf.combinedRwys).toEqual([]);
+    const combined = loadAirports({ EDDF: { ...raw.EDDF, combinedRwys: { '25': ['25L', '25c'] } } }).get('EDDF')!;
+    expect(combined.combinedRwys).toEqual([['25L', '25C']]);
+  });
+
   it('merges conditions SID < designator < variant', () => {
     const f1 = eddf.variants.find((v) => v.id === 'ANEKI F 1')!;
     expect(f1.cond).toMatchObject({ rwy: '25C,25L', prio: 20, initial: 5000 }); // initial from designator F

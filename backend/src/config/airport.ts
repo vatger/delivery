@@ -38,6 +38,8 @@ export interface Airport {
   customRules: Record<string, boolean>;
   timeMode: boolean;
   timezone: string;
+  /** groups of runways that share one runway request queue (vSID combinedRwys) */
+  combinedRwys: string[][];
   variants: SidVariant[];
   areas: Record<string, Area>;
 }
@@ -129,6 +131,7 @@ export function normalizeAirport(icao: string, raw: RawAirport): Airport {
     customRules: raw.customRules,
     timeMode: raw.timeMode,
     timezone: raw.timezone,
+    combinedRwys: Object.values(raw.combinedRwys).map((g) => g.map((r) => r.toUpperCase())),
     variants,
     areas,
   };

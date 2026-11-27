@@ -181,21 +181,31 @@ export function buildRoute(route: string, sid: string, rwy: string, origin: stri
 }
 
 /**
- * vSID's request tag item: first letter of the type and the place in its queue, the oldest request being 1
- * ("C2"). "rwy ..." requests queue per runway. Returns callsign -> label.
+ * vSID's request tag item: a letter and the place in the queue, the oldest request being 1 ("C2"). Plain requests
+ * use the type's first letter and queue per type. Runway requests (vSID 0.16) show "D" for "rwy departure", else
+ * "R", and queue per runway: a request sits in the queue of its runway and of every runway combined with it
+ * (combinedRwys), and vSID shows the place in the first of those queues. Returns callsign -> label.
  */
-export function requestLabels(flights: Pick<PluginFlight, 'callsign' | 'rwy' | 'vsidReq'>[]): Map<string, string> {
-  const queues = new Map<string, { callsign: string; since: number }[]>();
-  for (const f of flights) {
-    if (!f.vsidReq) continue;
-    const type = f.vsidReq.type.toLowerCase();
-    const key = type.startsWith('rwy ') ? `${type}/${f.rwy}` : type;
-    queues.set(key, [...(queues.get(key) ?? []), { callsign: f.callsign, since: f.vsidReq.since }]);
-  }
+export function requestLabels(
+  flights: Pick<PluginFlight, 'callsign' | 'rwy' | 'vsidReq'>[],
+  combinedRwys: string[][] = [],
+): Map<string, string> {
+  const targets = (rwy = '') => {
+    const r = rwy.toUpperCase();
+    return new Set([r, ...combinedRwys.filter((g) => g.includes(r)).flat()]);
+  };
+  const reqs = flights.flatMap((f) =>
+    f.vsidReq ? [{ callsign: f.callsign, type: f.vsidReq.type.toLowerCase(), since: f.vsidReq.since, rwys: targets(f.rwy) }] : [],
+  );
   const labels = new Map<string, string>();
-  for (const [key, queue] of queues) {
-    const letter = key.replace(/^rwy /, '').charAt(0).toUpperCase();
-    queue.sort((a, b) => a.since - b.since).forEach((q, i) => labels.set(q.callsign, `${letter}${i + 1}`));
+  for (const f of reqs) {
+    const isRwy = f.type.startsWith('rwy ');
+    const queueRwy = [...f.rwys].sort()[0];
+    const queue = reqs.filter((g) => g.type === f.type && (!isRwy || g.rwys.has(queueRwy)));
+    // vSID orders by request time, equal times by callsign descending
+    const place = 1 + queue.filter((g) => g.since < f.since || (g.since === f.since && g.callsign > f.callsign)).length;
+    const letter = isRwy ? (f.type === 'rwy departure' ? 'D' : 'R') : f.type.charAt(0).toUpperCase();
+    labels.set(f.callsign, `${letter}${place}`);
   }
   return labels;
 }

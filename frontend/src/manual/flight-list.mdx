@@ -33,7 +33,9 @@ Initial climb shows `5000 ft` up to the transition altitude and `FL70` above it.
 
 Hover a column header for a short description.
 
-- **REQ** – vSID request (clearance, start-up, pushback, taxi, departure), place in the queue and minutes waiting.
+- **REQ** – vSID request (clearance, start-up, pushback, taxi, runway departure), place in the queue and minutes
+  waiting. As in vSID 0.16, runway requests (`D` = runway departure, `R` = runway start-up) queue per runway, shared
+  by runways linked with `combinedRwys` in the vSID config.
 - **VDGS** – request from the vIFF VDGS: `STUP` is a silent start-up request, `CLR` start-up given with that frequency.
 - **TOBT / TSAT / ASRT / CTOT / CDM** – CDM times and network status. TOBT falls back to the filed EOBT.
 - **Type, WTC, ADES** – aircraft type, wake turbulence category, destination.

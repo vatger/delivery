@@ -12,7 +12,17 @@ describe('requestLabels', () => {
       f('E', 'rwy startup', 500, '25C'),
       { callsign: 'F', rwy: '25C' },
     ]);
-    expect(Object.fromEntries(labels)).toEqual({ A: 'C2', B: 'C1', C: 'S1', D: 'S1', E: 'S1' });
+    expect(Object.fromEntries(labels)).toEqual({ A: 'C2', B: 'C1', C: 'S1', D: 'R1', E: 'R1' });
+  });
+
+  it('queues runway departures over combined runways like vSID 0.16', () => {
+    const f = (callsign: string, since: number, rwy: string) => ({ callsign, rwy, vsidReq: { type: 'rwy departure', since } });
+    const labels = requestLabels(
+      [f('A', 300, '25C'), f('B', 100, '25L'), f('C', 200, '18'), f('D', 300, '25c'), f('E', 50, '07C')],
+      [['25L', '25C']],
+    );
+    // equal times: vSID puts the higher callsign first
+    expect(Object.fromEntries(labels)).toEqual({ A: 'D3', B: 'D1', C: 'D1', D: 'D2', E: 'D1' });
   });
 });
 

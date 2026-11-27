@@ -64,6 +64,8 @@ export const airportSchema = z
     maxInitialClimb: z.number(),
     customRules: boolMap.default({}),
     intersections: z.record(z.string()).default({}),
+    /** vSID 0.16: runways that share one request queue, e.g. {"25": ["25L", "25C"]} */
+    combinedRwys: z.record(z.array(z.string())).default({}),
     timeMode: z.boolean().default(false),
     timezone: z.string().default('UTC'),
     appSI: z.string().optional(),
