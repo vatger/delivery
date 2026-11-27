@@ -277,9 +277,9 @@ const WTC_COLOR: Record<string, string> = {
   J: 'text-fuchsia-300',
 };
 
-/** Inline loading mark next to a value that CDM has not confirmed yet. */
-function Spinner() {
-  return <Loader2 aria-label="waiting for CDM" className="ml-1 inline size-3 animate-spin align-[-2px] text-muted-foreground" />;
+/** Inline loading mark next to a value that CDM (or CCAMS/TopSky for a squawk) has not delivered yet. */
+function Spinner({ label = 'waiting for CDM' }: { label?: string }) {
+  return <Loader2 aria-label={label} className="ml-1 inline size-3 animate-spin align-[-2px] text-muted-foreground" />;
 }
 
 function FlightRow({
@@ -305,6 +305,7 @@ function FlightRow({
   const cdmWait = cdmPending[f.callsign];
   const waitTobt = cdmWait?.kind === 'tobt';
   const waitRea = cdmWait?.kind === 'rea';
+  const waitSqk = cdmWait?.kind === 'sqk';
   const color = STATUS_COLOR[status];
   const done = status === 'cleared' || status === 'vfr';
   // CDM times stay coloured until start-up is given, also for cleared flights
@@ -497,9 +498,10 @@ function FlightRow({
             <>
               {f.squawk}
               {f.transponder !== undefined && f.transponder !== f.squawk && <span className="text-amber-300">!</span>}
+              {waitSqk && <Spinner label="waiting for the new squawk" />}
             </>
           ) : (
-            <span className="text-muted-foreground">····</span>
+            <span className="text-muted-foreground">····{waitSqk && <Spinner label="waiting for the new squawk" />}</span>
           ),
           {
             title:

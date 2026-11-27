@@ -4,7 +4,7 @@ import { Subject } from 'rxjs';
 import { AuditLogService, actorContext } from '../audit/audit-log.service';
 import { type AtisInfo, VatsimFeedService } from '../auth/vatsim-feed.service';
 import { airportFromVsidFiles, decodePluginFile, mtowTable, rnavTypes } from '../config/airport-config.service';
-import { apronFor, parseStands, Stand, standAt } from '../config/apron';
+import { apronFor, apronFrequencies, parseStands, Stand, standAt } from '../config/apron';
 import { ApronConfigService } from '../config/apron-config.service';
 import { DclConfigService } from '../config/dcl-config.service';
 import { airlineOf, type IcaoNames, parseIcaoNames } from '../config/icao';
@@ -26,6 +26,7 @@ import {
   buildRoute,
   CdmTimes,
   canStartUp,
+  duplicateSquawks,
   explicitSid,
   mergeCdm,
   needsSquawk,
@@ -88,8 +89,8 @@ export interface StateMessage {
   config: { source: 'vsid' | 'server'; detail: string; problem: string | null };
   /** GRP stands known for the airport, why there are none, and whether an apron config exists */
   stands: { count: number; problem: string | null; aprons: boolean };
-  /** every rule of the apron config (id = position): staffed in ES (online) and effectively on (override or online) */
-  aprons: { id: number; name: string; frequency: string; color?: string; online: boolean; on: boolean }[];
+  /** every frequency of the apron config (rules and fallbacks): staffed in ES (online) and effectively on (override or online) */
+  aprons: { name: string; frequency: string; color?: string; online: boolean; on: boolean }[];
   /** start-up frequencies of the CDM plugin (CDMconfig.xml) for silent requests, the controller's own, why there are none */
   startupFrequencies: { list: string[]; own: string; problem: string | null };
   /** Hoppie DCL station run by the plugin; null before plugin 0.10 */
@@ -148,7 +149,7 @@ interface AirportState {
   frequency: string;
   /** primary frequencies of all controllers ES sees */
   online: string[];
-  /** apron on/off set by the controller, by rule position; others follow online */
+  /** apron on/off set by the controller, by frequency; others follow online */
   apronOverrides: Record<string, boolean>;
   datalink?: { station: string; enabled: boolean; status: string };
   /** MTOW and RNAV types from the owner's vSID folder */
@@ -370,9 +371,11 @@ export class AirportStateService {
     const s = this.state(icao);
     if (!s.autoSquawk || !s.plugin || this.writeBlocked(s) || s.squawkBusy) return;
     const now = Date.now();
+    // VFR codes (7000) are shared by design
+    const duplicates = duplicateSquawks(s.flights.filter((f) => f.planType?.toUpperCase() !== 'V'));
     const next = s.flights.find((f) => {
       const vfr = f.planType?.toUpperCase() === 'V';
-      if (f.cleared || !needsSquawk(f.squawk) || (!vfr && s.squawkProviders.length === 0)) return false;
+      if (f.cleared || !(needsSquawk(f.squawk) || duplicates.has(f.callsign)) || (!vfr && s.squawkProviders.length === 0)) return false;
       const asked = s.squawkRequested.get(f.callsign);
       return !asked || (asked.attempts < SQUAWK_MAX_ATTEMPTS && now - asked.at >= this.squawkRetryMs);
     });
@@ -457,16 +460,17 @@ export class AirportStateService {
   private apronOf(icao: string, f: PluginFlight): Pick<FlightView, 'stand' | 'apron'> {
     const stand = standAt(this.state(icao).stands, f.position);
     const list = this.apronList(icao);
-    const rule = apronFor(this.aprons?.get(icao), stand, (i) => list[i].on);
+    const on = (freq: string) => !!list.find((a) => a.frequency === freq)?.on;
+    const rule = apronFor(this.aprons?.get(icao), stand, on, this.rules.getSettings(icao).depRwys);
     return { stand, apron: rule && { name: rule.name, frequency: rule.frequency, color: rule.color } };
   }
 
-  /** Every apron rule of the config, by position; staffed when a controller in ES (or this one) is on its frequency. */
+  /** Every frequency of the apron config, once; staffed when a controller in ES (or this one) is on it. */
   private apronList(icao: string): StateMessage['aprons'] {
     const s = this.state(icao);
-    return (this.aprons?.get(icao)?.rules ?? []).map((r, id) => {
-      const online = s.online.includes(r.frequency) || s.frequency === r.frequency;
-      return { id, name: r.name, frequency: r.frequency, color: r.color, online, on: s.apronOverrides[id] ?? online };
+    return apronFrequencies(this.aprons?.get(icao)).map((a) => {
+      const online = s.online.includes(a.frequency) || s.frequency === a.frequency;
+      return { ...a, online, on: s.apronOverrides[a.frequency] ?? online };
     });
   }
 
@@ -539,7 +543,10 @@ export class AirportStateService {
         for (const [cs, since] of requestsEndedBy(s.flights, msg.flights)) s.endedRequests.set(cs, since);
         for (const [cs, since] of s.endedRequests)
           if (msg.flights.find((f) => f.callsign === cs)?.vsidReq?.since !== since) s.endedRequests.delete(cs);
-        s.flights = msg.flights.map((f) => (s.endedRequests.has(f.callsign) ? { ...f, vsidReq: undefined } : f));
+        // CDM saw the take-off: still on the ground in ES means stale data (reconnect, reposition), not a departure
+        s.flights = msg.flights
+          .filter((f) => this.cdm.get(icao, f.callsign)?.status !== 'AIRB')
+          .map((f) => (s.endedRequests.has(f.callsign) ? { ...f, vsidReq: undefined } : f));
         s.frequency = msg.frequency ?? '';
         s.online = msg.online ?? [];
         s.datalink = msg.datalink;

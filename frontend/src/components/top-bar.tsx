@@ -6,7 +6,7 @@ import { Kbd } from '@/components/ui/kbd';
 import { Switch } from '@/components/ui/switch';
 import { Tooltip, TooltipContent, TooltipTrigger } from '@/components/ui/tooltip';
 import { logout, type User } from '@/lib/auth';
-import type { Row } from '@/lib/flight-status';
+import { type Row, runwayCounts } from '@/lib/flight-status';
 import type { Atis, StateMessage, UiRequest } from '@/lib/protocol';
 import { cn } from '@/lib/utils';
 
@@ -21,19 +21,6 @@ interface Props {
   onHelp(): void;
   onToken(): void;
   onPluginHelp(): void;
-}
-
-// from start-up until line-up, i.e. on the way to the holding point
-const TOWARDS_HOLDING: string[] = ['ST-UP', 'PUSH', 'TAXI', 'DE-ICE'];
-
-/** flights towards the holding point per runway; active DEP runways always show, even at 0 */
-function perRunway(rows: Row[], depRwys: string[] = []) {
-  const counts: Record<string, number> = Object.fromEntries(depRwys.map((r) => [r, 0]));
-  for (const r of rows) {
-    const rwy = r.current?.rwy || r.flight.rwy;
-    if (rwy && TOWARDS_HOLDING.includes(r.flight.groundState)) counts[rwy] = (counts[rwy] ?? 0) + 1;
-  }
-  return counts;
 }
 
 export function TopBar({ state, connected, rows, user, dclSound, onDclSound, onSettings, onHelp, onToken, onPluginHelp }: Props) {
@@ -128,7 +115,7 @@ export function TopBar({ state, connected, rows, user, dclSound, onDclSound, onS
         aria-label="Departures per runway"
         title="Start-up given until line-up, per runway"
       >
-        {Object.entries(perRunway(rows, s?.depRwys)).map(([rwy, n]) => (
+        {Object.entries(runwayCounts(rows, s?.depRwys)).map(([rwy, n]) => (
           <span
             key={rwy}
             className={cn(
@@ -395,11 +382,11 @@ function ApronToggles({
           <Group label="Aprons (from EuroScope, switch to override)">
             {aprons.map((a) => (
               <Toggle
-                key={a.id}
+                key={a.frequency}
                 label={`${a.name} ${a.frequency}${a.on !== a.online ? ' (manual)' : a.online ? ' (online)' : ''}`}
                 checked={a.on}
                 // switching back to what ES says drops the override
-                onChange={(c) => onSettings({ aprons: { [a.id]: c === a.online ? null : c } })}
+                onChange={(c) => onSettings({ aprons: { [a.frequency]: c === a.online ? null : c } })}
                 disabled={disabled}
               />
             ))}

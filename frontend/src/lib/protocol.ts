@@ -136,8 +136,8 @@ export interface StateMessage {
   dcl: { source: 'server' | 'topsky' | null; problem: string | null };
   /** GRP stands known (from the plugin), why none, and whether an apron config exists */
   stands: { count: number; problem: string | null; aprons: boolean };
-  /** every rule of the apron config (id = position): staffed in ES (online) and effectively on (override or online) */
-  aprons: { id: number; name: string; frequency: string; color?: string; online: boolean; on: boolean }[];
+  /** every frequency of the apron config (rules and fallbacks): staffed in ES (online) and effectively on (override or online) */
+  aprons: { name: string; frequency: string; color?: string; online: boolean; on: boolean }[];
   /** start-up frequencies of the CDM plugin (CDMconfig.xml) for silent requests, the controller's own, why there are none */
   startupFrequencies: { list: string[]; own: string; problem: string | null };
   /** ATIS stations from the VATSIM feed, DEP / combined first; kind null = combined ATIS */
@@ -235,7 +235,7 @@ export type UiRequest =
       lvp?: boolean;
       areas?: Record<string, boolean>;
       customRules?: Record<string, boolean>;
-      /** by apron id (rule position); null drops the override, the apron then follows ES again */
+      /** by apron frequency; null drops the override, the apron then follows ES again */
       aprons?: Record<string, boolean | null>;
     };
 

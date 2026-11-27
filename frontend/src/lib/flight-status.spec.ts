@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { explicitSid, minutesUntil, parseAltitude, sortRows, splitRows, toRow } from './flight-status';
+import { explicitSid, minutesUntil, parseAltitude, runwayCounts, sortRows, splitRows, toRow } from './flight-status';
 import type { Candidate, FlightView } from './protocol';
 
 const best: Candidate = {
@@ -97,6 +97,16 @@ describe('sorting', () => {
     const started = toRow(flight({ callsign: 'S', cleared: true, groundState: 'ST-UP' }));
     const s = splitRows([waiting, started, a], now);
     expect([s.awaiting, s.open, s.cleared].map((g) => g.map((r) => r.flight.callsign))).toEqual([['W'], ['A'], ['S']]);
+  });
+  it('counts per runway the Start-up given rows except lined up ones', () => {
+    const rows = [
+      flight({ callsign: 'S', cleared: true, groundState: 'ST-UP', rwy: '18' }),
+      flight({ callsign: 'T', cleared: true, groundState: 'TAXI', rwy: '18' }),
+      flight({ callsign: 'L', cleared: true, groundState: 'LINEUP', rwy: '18' }),
+      flight({ callsign: 'D', cleared: true, groundState: 'DE-ICE', rwy: '18' }),
+      flight({ callsign: 'U', cleared: false, groundState: 'ST-UP', rwy: '18' }),
+    ].map((f) => toRow(f));
+    expect(runwayCounts(rows, ['18', '07C'])).toEqual({ '18': 2, '07C': 0 });
   });
 });
 
