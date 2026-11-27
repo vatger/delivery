@@ -34,6 +34,11 @@ rule wins. Stands are names, a prefix with `*` or a range like `B1-B20`. **Stand
 GRpluginStands.txt no rule covers; it needs the plugin connected for the airport once. Rules apply as soon as they
 are saved. Without a rule the flight list shows no apron frequency.
 
+- **Runways** (optional) – the rule only applies while one of these is an active DEP runway, e.g. `25C,25L`. For
+  apron responsibilities that change with the operating direction, write one rule per direction for the same stands.
+- **Fallback** (optional) – who takes over while the rule's frequency is not staffed, e.g. `121.955,119.900`: the
+  first staffed frequency wins. Empty: the first rule of the config takes over, if staffed.
+
 <Shot src={adminApron} alt="Apron rules of EDDF and the stand coverage: four stands without a rule." />
 
 ### PDC

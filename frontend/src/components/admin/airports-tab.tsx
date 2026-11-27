@@ -25,12 +25,18 @@ interface Rule {
   frequency: string;
   stands: string;
   color?: string;
+  /** "25C,25L": only while one of these is an active DEP runway */
+  actDepRwy?: string;
+  /** "121.955,119.900": who takes over while the frequency is not staffed */
+  fallback?: string;
 }
 
 const TEMPLATE = { elevation: 0, runways: '', transAlt: 5000, maxInitialClimb: 5000, sids: {} };
 const fmt = (iso: string) => `${iso.replace('T', ' ').slice(0, 16)}z`;
 const snap = (d: { wef: string; comment: string; text: string }) => JSON.stringify([d.wef, d.comment, d.text]);
 const RULE_COLORS = ['#38bdf8', '#fbbf24', '#6ee7b7', '#f472b6', '#a78bfa'];
+/** name, frequency, stands, colour, delete; runways and fallback go in a second line */
+const RULE_GRID = 'grid grid-cols-[1.2fr_110px_1.6fr_56px_32px] gap-2';
 
 type Sub = 'sid' | 'apron' | 'pdc';
 type Row = ListResponse['airports'][string];
@@ -451,7 +457,7 @@ export function AirportsTab({ list, reload, goPdc }: { list: ListResponse | unde
                             No rules yet. Without a rule the flight list shows no apron frequency.
                           </p>
                         ) : (
-                          <div className="mb-1 grid grid-cols-[1.2fr_110px_1.6fr_56px_32px] gap-2 text-xs text-muted-foreground">
+                          <div className={cn(RULE_GRID, 'mb-1 text-xs text-muted-foreground')}>
                             <span>Name</span>
                             <span>Frequency</span>
                             <span>Stands</span>
@@ -461,41 +467,69 @@ export function AirportsTab({ list, reload, goPdc }: { list: ListResponse | unde
                         )}
                         {rules.map((r, n) => (
                           // biome-ignore lint/suspicious/noArrayIndexKey: rules are told apart by their position
-                          <div key={n} className="mb-2 grid grid-cols-[1.2fr_110px_1.6fr_56px_32px] items-center gap-2">
-                            <input
-                              className={input}
-                              value={r.name ?? ''}
-                              aria-label="Rule name"
-                              onChange={(e) => setRules(rules.map((x, j) => (j === n ? { ...x, name: e.target.value } : x)))}
-                            />
-                            <input
-                              className={cn(input, 'font-mono')}
-                              value={r.frequency ?? ''}
-                              aria-label="Frequency"
-                              onChange={(e) => setRules(rules.map((x, j) => (j === n ? { ...x, frequency: e.target.value } : x)))}
-                            />
-                            <input
-                              className={cn(input, 'font-mono')}
-                              value={r.stands ?? ''}
-                              aria-label="Stands"
-                              onChange={(e) => setRules(rules.map((x, j) => (j === n ? { ...x, stands: e.target.value } : x)))}
-                            />
-                            <input
-                              type="color"
-                              className="h-8 w-full rounded-md border bg-transparent p-0"
-                              value={r.color ?? RULE_COLORS[n % RULE_COLORS.length]}
-                              aria-label="Colour"
-                              onChange={(e) => setRules(rules.map((x, j) => (j === n ? { ...x, color: e.target.value } : x)))}
-                            />
-                            <Button
-                              variant="ghost"
-                              size="icon-sm"
-                              className="text-red-300"
-                              aria-label="Delete rule"
-                              onClick={() => setRules(rules.filter((_, j) => j !== n))}
-                            >
-                              <Trash2 className="size-4" />
-                            </Button>
+                          <div key={n} className="mb-3">
+                            <div className={cn(RULE_GRID, 'items-center')}>
+                              <input
+                                className={input}
+                                value={r.name ?? ''}
+                                aria-label="Rule name"
+                                onChange={(e) => setRules(rules.map((x, j) => (j === n ? { ...x, name: e.target.value } : x)))}
+                              />
+                              <input
+                                className={cn(input, 'font-mono')}
+                                value={r.frequency ?? ''}
+                                aria-label="Frequency"
+                                onChange={(e) => setRules(rules.map((x, j) => (j === n ? { ...x, frequency: e.target.value } : x)))}
+                              />
+                              <input
+                                className={cn(input, 'font-mono')}
+                                value={r.stands ?? ''}
+                                aria-label="Stands"
+                                onChange={(e) => setRules(rules.map((x, j) => (j === n ? { ...x, stands: e.target.value } : x)))}
+                              />
+                              <input
+                                type="color"
+                                className="h-8 w-full rounded-md border bg-transparent p-0"
+                                value={r.color ?? RULE_COLORS[n % RULE_COLORS.length]}
+                                aria-label="Colour"
+                                onChange={(e) => setRules(rules.map((x, j) => (j === n ? { ...x, color: e.target.value } : x)))}
+                              />
+                              <Button
+                                variant="ghost"
+                                size="icon-sm"
+                                className="text-red-300"
+                                aria-label="Delete rule"
+                                onClick={() => setRules(rules.filter((_, j) => j !== n))}
+                              >
+                                <Trash2 className="size-4" />
+                              </Button>
+                            </div>
+                            <div className="mt-1 grid grid-cols-2 gap-2 pr-10">
+                              {(
+                                [
+                                  ['actDepRwy', 'Runways', 'always', 'Only while one of these is an active DEP runway, e.g. 25C,25L'],
+                                  [
+                                    'fallback',
+                                    'Fallback',
+                                    'first rule',
+                                    'Takes over while the frequency is not staffed, e.g. 121.955,119.900; first staffed wins',
+                                  ],
+                                ] as const
+                              ).map(([key, label, empty, hint]) => (
+                                <label key={key} className="flex items-center gap-2 text-xs text-muted-foreground" title={hint}>
+                                  {label}
+                                  <input
+                                    className={cn(input, 'min-w-0 flex-1 font-mono')}
+                                    value={r[key] ?? ''}
+                                    placeholder={empty}
+                                    // empty leaves the field out: the config has no empty values
+                                    onChange={(e) =>
+                                      setRules(rules.map((x, j) => (j === n ? { ...x, [key]: e.target.value || undefined } : x)))
+                                    }
+                                  />
+                                </label>
+                              ))}
+                            </div>
                           </div>
                         ))}
                         <Button

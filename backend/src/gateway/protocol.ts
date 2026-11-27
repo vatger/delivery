@@ -297,8 +297,8 @@ export const uiMessageSchema = z.discriminatedUnion('type', [
     lvp: z.boolean().optional(),
     areas: z.record(z.boolean()).optional(),
     customRules: z.record(z.boolean()).optional(),
-    /** apron on/off by name; null drops the override, the apron then follows ES again */
-    aprons: z.record(z.boolean().nullable()).optional(),
+    /** apron on/off by frequency; null drops the override, the apron then follows ES again */
+    aprons: z.record(z.string().regex(/^1[1-3]\d\.\d{3}$/), z.boolean().nullable()).optional(),
   }),
 ]);
 

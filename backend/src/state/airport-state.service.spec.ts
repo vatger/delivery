@@ -1137,7 +1137,7 @@ describe('AirportStateService apron frequency', () => {
     expect(v.flights[0]).toMatchObject({ stand: 'A1', apron: { name: 'Apron North', frequency: '121.855' } });
     expect(v.flights[1].stand).toBeUndefined();
     expect(v.stands).toEqual({ count: 1, problem: null, aprons: true });
-    expect(v.aprons).toEqual([{ id: 0, name: 'Apron North', frequency: '121.855', online: true, on: true }]);
+    expect(v.aprons).toEqual([{ name: 'Apron North', frequency: '121.855', online: true, on: true }]);
   });
 
   it('shows no apron frequency while the apron is not staffed, unless switched on by hand; same names stay apart', () => {
@@ -1166,12 +1166,34 @@ describe('AirportStateService apron frequency', () => {
     });
     expect(state.view('EDDF').flights[0].apron).toBeUndefined();
     expect(state.view('EDDF').aprons).toHaveLength(2);
-    expect(state.view('EDDF').aprons[1]).toMatchObject({ id: 1, online: false, on: false });
-    state.handleUiMessage('EDDF', { type: 'settings', aprons: { '1': true } });
+    expect(state.view('EDDF').aprons[1]).toMatchObject({ frequency: '121.900', online: false, on: false });
+    state.handleUiMessage('EDDF', { type: 'settings', aprons: { '121.900': true } });
     expect(state.view('EDDF').flights[0].apron).toEqual({ name: 'Apron North', frequency: '121.900', color: '#ff8800' });
     expect(state.view('EDDF').aprons[0].on).toBe(false);
-    state.handleUiMessage('EDDF', { type: 'settings', aprons: { '1': null } });
+    state.handleUiMessage('EDDF', { type: 'settings', aprons: { '121.900': null } });
     expect(state.view('EDDF').flights[0].apron).toBeUndefined();
+  });
+
+  it('follows the active DEP runways of the snapshot', () => {
+    const aprons = new ApronConfigService(new Db());
+    aprons.save('EDDF', { rules: [{ name: 'South 25', frequency: '121.705', stands: 'A*', actDepRwy: '25C' }] }, '1');
+    const state = new AirportStateService(new RulesService(testConfigs()), new CdmServerService(), undefined, aprons);
+    state.setAutomation('EDDF', { sid: false, squawk: false });
+    state.pluginConnected('EDDF', { send: () => undefined });
+    state.handlePluginMessage('EDDF', { type: 'stands', path: 'x', content: 'STAND:EDDF:A1:N050.02.56.972:E008.34.14.956:30', error: '' });
+    const at = { lat: 50 + 2 / 60 + 56.972 / 3600, lon: 8 + 34 / 60 + 14.956 / 3600 };
+    const snapshot = (dep: string[]) =>
+      state.handlePluginMessage('EDDF', {
+        type: 'snapshot',
+        airport: 'EDDF',
+        runways: { dep, arr: [] },
+        online: ['121.705'],
+        flights: [{ ...DLH8EE, position: at }],
+      });
+    snapshot(['18']);
+    expect(state.view('EDDF').flights[0].apron).toBeUndefined();
+    snapshot(['25C', '18']);
+    expect(state.view('EDDF').flights[0].apron?.name).toBe('South 25');
   });
 });
 
