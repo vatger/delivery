@@ -4,9 +4,10 @@ import type { FlightView } from './protocol';
  * A CDM function we started and wait for: the CDM plugin gives no answer, so we watch the data until it shows the
  * result. tobt: target "HHMM" ("" = TOBT removed), done once the CDM server has it too (no statusPending).
  * rea: target "REA" (set) or "" (removed), done once the CDM network status says so.
+ * sqk: a new code from CCAMS/TopSky, which answer only through the data as well; target is the code before.
  */
 export interface CdmPending {
-  kind: 'tobt' | 'rea';
+  kind: 'tobt' | 'rea' | 'sqk';
   target: string;
   label: string;
   since: number;
@@ -27,13 +28,15 @@ function sameOrNextMinute(value: string | undefined, target: string): boolean {
   return value === target || value === next;
 }
 
-export function cdmPendingState(p: CdmPending, cdm: FlightView['cdm'], now: number): 'done' | 'waiting' | 'timeout' {
+export function cdmPendingState(p: CdmPending, cdm: FlightView['cdm'], now: number, squawk = ''): 'done' | 'waiting' | 'timeout' {
   const done =
-    p.kind === 'tobt'
-      ? !cdm?.statusPending && (p.target === '' ? !cdm?.tobt : sameOrNextMinute(cdm?.tobt, p.target))
-      : p.target === 'REA'
-        ? cdm?.status === 'REA'
-        : cdm?.status !== 'REA';
+    p.kind === 'sqk'
+      ? squawk !== p.target
+      : p.kind === 'tobt'
+        ? !cdm?.statusPending && (p.target === '' ? !cdm?.tobt : sameOrNextMinute(cdm?.tobt, p.target))
+        : p.target === 'REA'
+          ? cdm?.status === 'REA'
+          : cdm?.status !== 'REA';
   if (done) return 'done';
   return now - p.since > CDM_PENDING_MS ? 'timeout' : 'waiting';
 }

@@ -233,15 +233,19 @@ export default function App({ user, onUserChanged }: { user: User; onUserChanged
       const next = { ...cdmPending };
       for (const cs of callsigns) {
         const f = state?.flights.find((x) => x.callsign === cs);
-        const result = f ? cdmPendingState(cdmPending[cs], f.cdm, Date.now()) : 'done';
+        const result = f ? cdmPendingState(cdmPending[cs], f.cdm, Date.now(), f.squawk) : 'done';
         if (result === 'waiting') continue;
         delete next[cs];
         if (!f) continue;
-        const { label } = cdmPending[cs];
+        const { label, kind } = cdmPending[cs];
         setMessage(
-          result === 'done'
-            ? { text: `${cs}: ${label} – CDM updated ✓`, error: false }
-            : { text: `${cs}: ${label} – no change from CDM after 30 s (flight selected in ES? your CDM position?)`, error: true },
+          kind === 'sqk'
+            ? result === 'done'
+              ? { text: `${cs}: squawk ${f.squawk} ✓`, error: false }
+              : { text: `${cs}: ${label} – no code from CCAMS/TopSky after 30 s`, error: true }
+            : result === 'done'
+              ? { text: `${cs}: ${label} – CDM updated ✓`, error: false }
+              : { text: `${cs}: ${label} – no change from CDM after 30 s (flight selected in ES? your CDM position?)`, error: true },
         );
       }
       if (Object.keys(next).length !== callsigns.length) setCdmPending(next);
@@ -306,8 +310,13 @@ export default function App({ user, onUserChanged }: { user: User; onUserChanged
       } else {
         const v = value.trim();
         // Empty means "give me a new code" from CCAMS / TopSky.
-        if (v === '') run(cs, 'new squawk', { type: 'assignSquawk', callsign: cs });
-        else if (!/^[0-7]{4}$/.test(v)) return 'four digits 0–7, or empty for a new code';
+        if (v === '') {
+          const before = row.flight.squawk;
+          // shortcut: shares the one pending slot per flight with TOBT/REA; a second wait replaces the first
+          run(cs, 'new squawk', { type: 'assignSquawk', callsign: cs }).then(
+            (ok) => ok && setCdmPending((p) => ({ ...p, [cs]: { kind: 'sqk', target: before, label: 'new squawk', since: Date.now() } })),
+          );
+        } else if (!/^[0-7]{4}$/.test(v)) return 'four digits 0–7, or empty for a new code';
         else run(cs, `squawk ${v}`, { type: 'setSquawk', callsign: cs, squawk: v });
       }
       setEditing(undefined);
@@ -419,6 +428,17 @@ export default function App({ user, onUserChanged }: { user: User; onUserChanged
       if (e.defaultPrevented || e.ctrlKey || e.metaKey || e.altKey) return;
       if (e.target instanceof HTMLInputElement || e.target instanceof HTMLTextAreaElement) return;
       const { visible, state } = keyState.current;
+      /** Shift+C / Shift+S: the pilot asked for what the flight's list waits for. */
+      const pilotRequest = (row: Row) => {
+        const { callsign, cdm } = row.flight;
+        if (row.status !== 'cleared') run(callsign, 'REQ Clearance', { type: 'vsidRequest', callsign, request: 'Clearance' });
+        else if (awaitsStartup(row))
+          // ASRT now unless the CDM plugin has one (toggleAsrt would clear it); one after the other, so the footer ends on the last step
+          run(callsign, 'REQ Startup', { type: 'vsidRequest', callsign, request: 'Startup' }).then(
+            (ok) => ok && !cdm?.asrt && run(callsign, 'REQ Startup + ASRT now', { type: 'cdm', callsign, action: 'toggleAsrt' }),
+          );
+        else setMessage({ text: `${callsign}: start-up already given – no request`, error: true });
+      };
       const col = colRef.current;
       const current = visible.find((r) => r.flight.callsign === selectedRef.current);
       const idx = current ? visible.indexOf(current) : -1;
@@ -469,9 +489,7 @@ export default function App({ user, onUserChanged }: { user: User; onUserChanged
           break;
         case 'c':
           if (e.repeat || !current) break;
-          // Shift+C: the pilot asked for clearance (vSID request, the flight moves to the top of Clearance)
-          if (e.shiftKey)
-            run(current.flight.callsign, 'REQ Clearance', { type: 'vsidRequest', callsign: current.flight.callsign, request: 'Clearance' });
+          if (e.shiftKey) pilotRequest(current);
           else openClearance(current);
           break;
         case 'r':
@@ -483,15 +501,7 @@ export default function App({ user, onUserChanged }: { user: User; onUserChanged
             editCell(current, 'sid');
             break;
           }
-          // Shift+S: the pilot asked for start-up: vSID request, and ASRT now unless the CDM plugin has one (toggleAsrt would clear it)
-          if (e.repeat) break;
-          {
-            // one after the other, so the footer ends on the result of the last step
-            const { callsign, cdm } = current.flight;
-            run(callsign, 'REQ Startup', { type: 'vsidRequest', callsign, request: 'Startup' }).then(
-              (ok) => ok && !cdm?.asrt && run(callsign, 'REQ Startup + ASRT now', { type: 'cdm', callsign, action: 'toggleAsrt' }),
-            );
-          }
+          if (!e.repeat) pilotRequest(current); // same as Shift+C, kept for habit
           break;
         case 'a':
           if (current) editCell(current, 'cfl');

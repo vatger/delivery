@@ -17,8 +17,11 @@ export const SHORTCUTS: { keys: string[]; label: string; footer?: string }[] = [
   { keys: ['G'], label: 'Ground state (any state, also back to none)' },
   { keys: ['P'], label: 'RMK – scratchpad, TopSky OP-TEXT2 (empty removes it)' },
   { keys: ['C'], label: 'Clearance / revoke', footer: 'Clearance' },
-  { keys: ['Shift+C'], label: 'Pilot requests clearance: vSID request, flight goes to the top of Clearance' },
-  { keys: ['Shift+S'], label: 'Pilot requests start-up: vSID request + ASRT now (CDM)' },
+  {
+    keys: ['Shift+C', 'Shift+S'],
+    label:
+      'Pilot request, by the list the flight is in: Clearance → clearance request (top of Clearance); awaiting start-up → start-up request + ASRT now (CDM)',
+  },
   {
     keys: ['U'],
     label:
