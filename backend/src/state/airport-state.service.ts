@@ -601,7 +601,7 @@ export class AirportStateService {
   view(icao: string, viewerCid?: string): StateMessage {
     const s = this.state(icao);
     const now = new Date();
-    const requests = requestLabels(s.flights);
+    const requests = requestLabels(s.flights, this.rules.config.get(icao).combinedRwys);
     return {
       type: 'state',
       airport: icao,
@@ -722,6 +722,8 @@ export class AirportStateService {
         return this.send(icao, 'setFlightPlan', msg.callsign, `${msg.field}:${msg.value}`);
       }
       case 'vsidRequest':
+        // vSID queues runway requests per runway and drops them without one
+        if (msg.request.startsWith('RWY ') && !flight.rwy) return { ok: false, error: `${msg.request} needs a departure runway` };
         return this.broadcastRequest(icao, flight, msg.request);
       case 'assignSquawk': {
         const vfr = flight.planType?.toUpperCase() === 'V';

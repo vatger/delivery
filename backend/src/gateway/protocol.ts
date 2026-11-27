@@ -219,8 +219,8 @@ export const CDM_ACTIONS = [
 /** Ground states a departure can be set to by hand (plugin GROUND_STATE_CODES). */
 export const GROUND_STATES = ['NSTS', 'ONFREQ', 'DE-ICE', 'ST-UP', 'PUSH', 'TAXI', 'LINEUP', 'DEPA'] as const;
 
-/** vSID's request menu entries without "RWY Startup", which vSID drops without a runway in the route. */
-export const VSID_REQUESTS = ['Clearance', 'Startup', 'Pushback', 'Taxi', 'Departure', 'No Req'] as const;
+/** vSID's request menu entries (0.16) without "RWY Startup"; vSID drops runway requests without a runway in the flight plan. */
+export const VSID_REQUESTS = ['Clearance', 'Startup', 'Pushback', 'Taxi', 'RWY Departure', 'No Req'] as const;
 
 /** cleared altitude / initial climb in feet, the range the UI accepts (1000 ft – FL600) */
 const altitude = z.number().int().min(1000).max(60000);
