@@ -775,6 +775,7 @@ export class AirportStateService {
       this.changes.next(icao);
       return { ok: true };
     }
+    if (msg.type === 'setDcl' || msg.type === 'setHoppieLogon') return this.datalinkSetting(icao, msg);
 
     const flight = this.state(icao).flights.find((f) => f.callsign === msg.callsign);
     if (!flight) return { ok: false, error: `unknown callsign ${msg.callsign}` };
@@ -890,6 +891,18 @@ export class AirportStateService {
     }
   }
 
+  /** DCL switch and Hoppie logon code of the master's plugin, the one that runs the airport's DCL station. */
+  private async datalinkSetting(icao: string, msg: Extract<UiMessage, { type: 'setDcl' | 'setHoppieLogon' }>): Promise<CommandResult> {
+    const { owner } = this.state(icao);
+    const cid = actorContext.getStore()?.cid;
+    if (owner && cid && owner.cid !== cid) return { ok: false, error: `DCL runs in the plugin of ${owner.callsign ?? `CID ${owner.cid}`}` };
+    if (msg.type === 'setDcl') return this.send(icao, 'dcl', '', msg.on ? 'on' : 'off');
+    // the code is a secret: passed on, but neither stored nor written to the audit log
+    const r = await this.sendToPlugin(icao, 'hoppieLogon', '', msg.code);
+    this.audit?.write({ airport: icao, kind: 'cmd', action: 'hoppieLogon', ok: r.ok, ...(r.error && { error: r.error }) });
+    return r;
+  }
+
   /** Tells the plugin whether it may run the DCL station; sent even while read-only, the plugin then polls nothing anyway. */
   private sendDclAllowed(icao: string) {
     const plugin = this.state(icao).plugin;
@@ -949,7 +962,7 @@ export class AirportStateService {
         clearTimeout(timer);
         resolve(r);
       });
-      this.log.log(`${icao} ${action} ${callsign} ${value}`);
+      this.log.log(`${icao} ${action} ${callsign} ${action === 'hoppieLogon' ? '***' : value}`);
       plugin.send({ type: 'cmd', id, action, callsign, value, ...(msgType && { msgType }) });
     });
   }

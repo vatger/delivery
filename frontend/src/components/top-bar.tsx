@@ -7,8 +7,9 @@ import { Switch } from '@/components/ui/switch';
 import { Tooltip, TooltipContent, TooltipTrigger } from '@/components/ui/tooltip';
 import { logout, type User } from '@/lib/auth';
 import { type Row, runwayCounts } from '@/lib/flight-status';
-import type { Atis, StateMessage, UiRequest } from '@/lib/protocol';
+import type { Atis, CmdResult, StateMessage, UiRequest } from '@/lib/protocol';
 import { cn } from '@/lib/utils';
+import { input } from './admin/parts';
 
 interface Props {
   state?: StateMessage;
@@ -21,9 +22,22 @@ interface Props {
   onHelp(): void;
   onToken(): void;
   onPluginHelp(): void;
+  onDatalink(req: Extract<UiRequest, { type: 'setDcl' | 'setHoppieLogon' }>): Promise<CmdResult>;
 }
 
-export function TopBar({ state, connected, rows, user, dclSound, onDclSound, onSettings, onHelp, onToken, onPluginHelp }: Props) {
+export function TopBar({
+  state,
+  connected,
+  rows,
+  user,
+  dclSound,
+  onDclSound,
+  onSettings,
+  onHelp,
+  onToken,
+  onPluginHelp,
+  onDatalink,
+}: Props) {
   const s = state?.settings;
   return (
     <header className="flex flex-wrap items-center gap-x-6 gap-y-2 border-b px-4 py-2.5">
@@ -106,18 +120,8 @@ export function TopBar({ state, connected, rows, user, dclSound, onDclSound, onS
             DCL off – no PDC text
           </span>
         )}
-        {state?.pluginConnected && state.datalink?.enabled && state.dcl?.source && (
-          <span
-            title={`Hoppie DCL station ${state.datalink.station}: ${state.datalink.status}. PDC text from ${state.dcl.source === 'server' ? 'the admin area' : 'TopSkyCPDLC.txt'}. Switch with .delivery dcl on/off`}
-            className={cn(
-              'flex items-center gap-1.5',
-              state.datalink.status === 'online' ? 'text-muted-foreground' : 'font-medium text-amber-300',
-            )}
-          >
-            <span className={cn('size-2 rounded-full', state.datalink.status === 'online' ? 'bg-emerald-500' : 'bg-amber-400')} />
-            DCL {state.datalink.station}
-            {state.datalink.status !== 'online' && ` – ${state.datalink.status}`}
-          </span>
+        {state?.pluginConnected && state.datalink && state.dcl?.source && (
+          <DclSwitch datalink={state.datalink} source={state.dcl.source} disabled={!!state.readOnly} onDatalink={onDatalink} />
         )}
       </div>
 
@@ -408,6 +412,112 @@ function ApronToggles({
               />
             ))}
           </Group>
+        </Popover.Content>
+      </Popover.Portal>
+    </Popover.Root>
+  );
+}
+
+/** The plugin's Hoppie DCL station: on / off, and the logon code while the plugin has none (or to change it). */
+function DclSwitch({
+  datalink,
+  source,
+  disabled,
+  onDatalink,
+}: {
+  datalink: NonNullable<StateMessage['datalink']>;
+  source: 'server' | 'topsky';
+  disabled: boolean;
+  onDatalink: Props['onDatalink'];
+}) {
+  const [code, setCode] = useState('');
+  const [editing, setEditing] = useState(false);
+  const [note, setNote] = useState<{ text: string; error?: boolean }>();
+  const online = datalink.enabled && datalink.status === 'online';
+  const run = (req: Parameters<Props['onDatalink']>[0], done: string) =>
+    onDatalink(req).then((r) => {
+      setNote(r.ok ? { text: done } : { text: r.error ?? 'failed', error: true });
+      return r.ok;
+    });
+  const saveCode = async () => {
+    if (!(await run({ type: 'setHoppieLogon', code: code.trim() }, 'Stored in EuroScope – save the EuroScope settings to keep it.')))
+      return;
+    setCode('');
+    setEditing(false);
+  };
+  return (
+    <Popover.Root
+      onOpenChange={(o) => {
+        if (o) return;
+        setNote(undefined);
+        setEditing(false);
+      }}
+    >
+      <Popover.Trigger asChild>
+        <button
+          type="button"
+          title={`Hoppie DCL station ${datalink.station}: ${datalink.status}`}
+          className={cn(
+            'flex items-center gap-1.5 rounded px-1 hover:bg-accent',
+            datalink.enabled && !online ? 'font-medium text-amber-300' : 'text-muted-foreground',
+          )}
+        >
+          <span
+            className={cn('size-2 rounded-full', !datalink.enabled ? 'bg-muted-foreground/50' : online ? 'bg-emerald-500' : 'bg-amber-400')}
+          />
+          DCL {datalink.enabled ? datalink.station : 'off'}
+          {datalink.enabled && !online && ` – ${datalink.status}`}
+        </button>
+      </Popover.Trigger>
+      <Popover.Portal>
+        <Popover.Content
+          align="start"
+          sideOffset={6}
+          className="z-50 w-80 space-y-3 rounded-md border bg-popover p-3 text-sm text-popover-foreground shadow-md"
+        >
+          <Toggle
+            label={`DCL station ${datalink.station}`}
+            checked={datalink.enabled}
+            onChange={(on) => run({ type: 'setDcl', on }, on ? 'DCL on' : 'DCL off')}
+            disabled={disabled || !datalink.logon}
+          />
+          <p className="text-xs text-muted-foreground">
+            PDC text from {source === 'server' ? 'the admin area' : 'TopSkyCPDLC.txt'}. Do not switch on while TopSky’s DCL runs on the same
+            station: Hoppie hands each message to only one of them.
+          </p>
+          {!datalink.logon || editing ? (
+            <form
+              className="space-y-2"
+              onSubmit={(e) => {
+                e.preventDefault();
+                saveCode();
+              }}
+            >
+              <div className="text-xs text-muted-foreground">
+                {datalink.logon ? 'New Hoppie logon code' : 'The plugin has no Hoppie logon code yet'}
+              </div>
+              <div className="flex gap-2">
+                <input
+                  type="password"
+                  autoComplete="off"
+                  className={cn(input, 'min-w-0 flex-1 font-mono')}
+                  placeholder="Hoppie logon code"
+                  aria-label="Hoppie logon code"
+                  value={code}
+                  onChange={(e) => setCode(e.target.value)}
+                  disabled={disabled}
+                />
+                <Button type="submit" size="sm" disabled={disabled || !/^[A-Za-z0-9]{4,32}$/.test(code.trim())}>
+                  Save
+                </Button>
+              </div>
+            </form>
+          ) : (
+            <Button variant="ghost" size="sm" onClick={() => setEditing(true)} disabled={disabled}>
+              Change logon code
+            </Button>
+          )}
+          {note && <p className={cn('text-xs', note.error ? 'text-red-300' : 'text-muted-foreground')}>{note.text}</p>}
         </Popover.Content>
       </Popover.Portal>
     </Popover.Root>

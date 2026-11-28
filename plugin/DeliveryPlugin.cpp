@@ -1,7 +1,7 @@
 // Delivery plugin: reports departures of its airport (see DetectAirport) to the backend over WebSocket and executes its commands in ES.
 // Protocol: one JSON object per text frame, see backend/src/gateway/protocol.ts.
 //   plugin -> server: hello, sids (sector file SIDs, once per connection), vsid, stands, dcl, cdmConfig, icao, snapshot (every 5 s and after commands), result
-//   server -> plugin: {"type":"cmd","id":..,"action":"setRoute|setSquawk|setClearedAlt|setCleared|assignSquawk|setGroundState|setScratchpad|hoppieSend|cdm|dclAllowed|setFlightPlan","callsign":..,"value":..}
+//   server -> plugin: {"type":"cmd","id":..,"action":"setRoute|setSquawk|setClearedAlt|setCleared|assignSquawk|setGroundState|setScratchpad|hoppieSend|cdm|dclAllowed|dcl|hoppieLogon|setFlightPlan","callsign":..,"value":..}
 //   plugin -> server: hoppie (raw answer of a Hoppie poll); the DCL logic itself lives in the backend.
 #include <windows.h>
 #include <winhttp.h>
@@ -24,7 +24,7 @@ using namespace EuroScopePlugIn;
 
 // Backend URL, changed with ".delivery server <url>" (saved in the ES settings).
 static const char* DEFAULT_SERVER = "ws://localhost:8080";
-static const char* VERSION = "0.27";
+static const char* VERSION = "0.28";
 // Departures beyond this are no longer sent to the backend (see GoneReason).
 static const int MAX_GROUND_SPEED_KT = 50;
 static const double MAX_DISTANCE_NM = 5.0;
@@ -630,6 +630,17 @@ class CDeliveryPlugin : public CPlugIn {
             else if (changed) Log(value.empty() ? "DCL available (.delivery dcl on)" : "DCL not available: " + value);
             return;
         }
+        if (action == "dcl" || action == "hoppieLogon") { // settings of this plugin from the web UI, nothing written to ES
+            std::string err;
+            if (action == "hoppieLogon") { StoreHoppieLogon(value); Log("Hoppie logon code stored from the web UI (save the settings to keep it)"); }
+            else {
+                std::lock_guard<std::mutex> l(hmu);
+                err = SwitchDcl(value == "on");
+                Log(err.empty() ? "DCL " + value + " from the web UI, station " + hoppieStation : err);
+            }
+            SendResult(id, err.empty(), err); // the logon code is never logged
+            return;
+        }
         std::string error = WriteBlocked();
         if (!error.empty()) {
             Log(cs + " " + action + " refused, " + error);
@@ -845,6 +856,21 @@ class CDeliveryPlugin : public CPlugIn {
         }
     }
 
+    // ".delivery dcl on|off" and the web UI's DCL switch: "" when done, else why not. The caller holds hmu.
+    std::string SwitchDcl(bool on) {
+        if (on && !dclBlocked.empty()) return "DCL not available: " + dclBlocked;
+        hoppieOn = on;
+        if (on) hoppieNextPoll = GetTickCount();
+        return "";
+    }
+
+    // ".delivery hoppie <code>" and the web UI's logon field; on ES' thread (settings)
+    void StoreHoppieLogon(const std::string& code) {
+        SaveDataToSettings("HoppieLogon", "Delivery: Hoppie logon code", code.c_str());
+        std::lock_guard<std::mutex> l(hmu);
+        hoppieLogon = code;
+    }
+
     void HoppieLoadSettings() {
         const char* logon = GetDataFromSettings("HoppieLogon");
         const char* station = GetDataFromSettings("HoppieStation");
@@ -913,7 +939,7 @@ class CDeliveryPlugin : public CPlugIn {
         {
             std::lock_guard<std::mutex> l(hmu);
             datalink = "{\"station\":" + JStr(hoppieStation) + ",\"enabled\":" + (hoppieOn ? "true" : "false")
-                + ",\"status\":" + JStr(hoppieStatus) + "}";
+                + ",\"status\":" + JStr(hoppieStatus) + ",\"logon\":" + (hoppieLogon.empty() ? "false" : "true") + "}";
         }
         CController me = ControllerMyself();
         double freq = me.IsValid() ? me.GetPrimaryFrequency() : 0;
@@ -977,6 +1003,7 @@ public:
     // (and why not), and toggles logging of scratchpad broadcasts (diagnosis).
     // ".delivery token <token>": plugin token from the web UI, ties this plugin to the logged-in controller.
     // ".delivery server <ws(s)://host[:port]>": backend to connect to.
+    // ".delivery connect <ws(s)://host[:port]> <token>": both at once, as the web UI's key icon shows it.
     // ".delivery vsid [<folder>|auto]": sends the vSID configs again; with a folder uses that one, "auto" searches again.
     // ".delivery grp [<file>|auto]": same for GRP's GRpluginStands.txt.
     // ".delivery airport [<ICAO>|auto]": serves that airport; "auto" detects it again (callsign, active runways).
@@ -1013,11 +1040,22 @@ public:
             return true;
         }
         bool isToken = _strnicmp(s.c_str(), ".delivery token ", 16) == 0;
-        if (isToken || _strnicmp(s.c_str(), ".delivery server ", 17) == 0) {
-            std::string arg = s.substr(isToken ? 16 : 17);
-            if (isToken) { token = arg; SaveDataToSettings("PluginToken", "Delivery: plugin token", arg.c_str()); }
-            else { server = arg; SaveDataToSettings("Server", "Delivery: backend URL", arg.c_str()); }
-            Log(std::string(isToken ? "token" : "server " + arg) + " stored (save the settings to keep it), reconnecting");
+        bool isConnect = _strnicmp(s.c_str(), ".delivery connect ", 18) == 0;
+        if (isToken || isConnect || _strnicmp(s.c_str(), ".delivery server ", 17) == 0) {
+            std::string arg = s.substr(isToken ? 16 : isConnect ? 18 : 17), newServer, newToken;
+            if (isToken) newToken = arg;
+            else if (!isConnect) newServer = arg;
+            else {
+                size_t sp = arg.find(' ');
+                size_t tok = sp == std::string::npos ? sp : arg.find_first_not_of(' ', sp);
+                if (tok == std::string::npos) { Log("usage: .delivery connect <ws(s)://host[:port]> <token>"); return true; }
+                newServer = arg.substr(0, sp);
+                newToken = arg.substr(tok);
+            }
+            if (!newToken.empty()) { token = newToken; SaveDataToSettings("PluginToken", "Delivery: plugin token", token.c_str()); }
+            if (!newServer.empty()) { server = newServer; SaveDataToSettings("Server", "Delivery: backend URL", server.c_str()); }
+            Log(std::string(newServer.empty() ? "token" : "server " + newServer + (newToken.empty() ? "" : " and token"))
+                + " stored (save the settings to keep it), reconnecting");
             Disconnect();
             if (hConn) { WinHttpCloseHandle(hConn); hConn = 0; }
             authFailed = false;
@@ -1040,18 +1078,17 @@ public:
             return true;
         }
         if (_strnicmp(s.c_str(), ".delivery hoppie ", 17) == 0) {
-            std::string code = s.substr(17);
-            SaveDataToSettings("HoppieLogon", "Delivery: Hoppie logon code", code.c_str());
-            { std::lock_guard<std::mutex> l(hmu); hoppieLogon = code; }
+            StoreHoppieLogon(s.substr(17));
             Log("Hoppie logon code stored (save the settings to keep it)");
             return true;
         }
         if (_strnicmp(s.c_str(), ".delivery dcl ", 14) == 0) {
             std::string arg = s.substr(14);
             std::lock_guard<std::mutex> l(hmu);
-            if (arg == "on" && !dclBlocked.empty()) { Log("DCL not available: " + dclBlocked); return true; }
-            if (arg == "on") { hoppieOn = true; hoppieNextPoll = GetTickCount(); }
-            else if (arg == "off") hoppieOn = false;
+            if (arg == "on" || arg == "off") {
+                std::string err = SwitchDcl(arg == "on");
+                if (!err.empty()) { Log(err); return true; }
+            }
             else if (_strnicmp(arg.c_str(), "station ", 8) == 0 && arg.size() > 8) {
                 hoppieStation = arg.substr(8);
                 SaveDataToSettings("HoppieStation", "Delivery: Hoppie station", hoppieStation.c_str());

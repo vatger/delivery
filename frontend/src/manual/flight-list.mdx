@@ -108,7 +108,10 @@ pilot sees the frequency on the VDGS: the stand's apron frequency, else one from
 
 ## DCL (datalink clearance)
 
-With a Hoppie logon code and `.delivery dcl on` the airport is a Hoppie DCL station. A pilot's request shows
+Click **DCL** in the top bar to switch the airport's Hoppie DCL station on or off (or `.delivery dcl on|off`). While the
+plugin has no Hoppie logon code, the same popup asks for it (or `.delivery hoppie <code>`); save the EuroScope settings
+afterwards so it stays. Do not switch DCL on while TopSky's DCL runs on the same station: Hoppie hands each message to
+only one of them. A pilot's request shows
 `RCD` in the DCL column and plays the request sound. Open the clearance as usual: <Kbd>⏎</Kbd> sends it by
 datalink (optional remarks for the pilot go into the text), <Kbd>V</Kbd> sends the pilot back to voice
 (`R/T`). After the pilot's WILCO the clearance flag is set; the column then shows the pilot's answer (WILCO,

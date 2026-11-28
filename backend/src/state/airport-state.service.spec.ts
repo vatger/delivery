@@ -1381,4 +1381,25 @@ describe('AirportStateService audit log', () => {
     ]);
     expect(entries[1]).toMatchObject({ name: 'Jane', ok: true });
   });
+
+  it("passes DCL switch and Hoppie logon code to the master's plugin, never the code into the audit log", async () => {
+    const dir = mkdtempSync(join(tmpdir(), 'audit-'));
+    const audit = new AuditLogService(dir);
+    const state = new AirportStateService(new RulesService(testConfigs()), new CdmServerService(), undefined, undefined, undefined, audit);
+    const plugin = fakePlugin(state);
+    state.pluginConnected('EDDF', plugin.link, { cid: '111', callsign: 'EDDF_DEL' });
+    const as = (cid: string, msg: Parameters<typeof state.handleUiMessage>[1]) =>
+      actorContext.run({ cid }, () => state.handleUiMessage('EDDF', msg));
+    expect(await as('111', { type: 'setDcl', on: true })).toEqual({ ok: true });
+    expect(await as('111', { type: 'setHoppieLogon', code: 'secret42abc' })).toEqual({ ok: true });
+    expect((await as('222', { type: 'setDcl', on: false })).error).toMatch(/plugin of EDDF_DEL/);
+    expect(plugin.sent.map((c) => [c.action, c.value])).toEqual([
+      ['dcl', 'on'],
+      ['hoppieLogon', 'secret42abc'],
+    ]);
+    const day = new Date().toISOString().slice(0, 10);
+    expect(audit.read(day).map((e) => e.action)).toContain('hoppieLogon');
+    expect(JSON.stringify(audit.read(day))).not.toContain('secret42abc');
+    expect(uiMessageSchema.safeParse({ type: 'setHoppieLogon', code: 'a b' }).success).toBe(false);
+  });
 });
