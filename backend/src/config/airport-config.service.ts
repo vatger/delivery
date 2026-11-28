@@ -80,6 +80,7 @@ export function rnavTypes(content: string): Set<string> {
 /** A controller's vSID config in use for an airport; raw is the config as in the vSID file, for admins to take over. */
 export interface LiveConfig {
   airport: Airport;
+  /** vSID file name, never the full local path */
   source: string;
   raw: unknown;
 }

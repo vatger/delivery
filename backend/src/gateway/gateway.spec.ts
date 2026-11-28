@@ -6,7 +6,7 @@ import { TokenStore } from '../auth/token-store';
 import { Db } from '../db/db';
 import { AirportStateService } from '../state/airport-state.service';
 import { CLOSE_UNAUTHORIZED, PluginGateway } from './plugin.gateway';
-import { PLUGIN_VERSION } from './protocol';
+import { PLUGIN_VERSION, pluginMessageSchema } from './protocol';
 import { CLOSE_FOREIGN_ORIGIN, sameOrigin, UiGateway } from './ui.gateway';
 
 /** Enough of a ws socket for the gateways: messages in, sent frames and the close code out. */
@@ -119,5 +119,20 @@ describe('UiGateway', () => {
     state.changes.next('EDDF');
     expect(view).toHaveBeenCalledTimes(1);
     for (const ws of tabs) expect(ws.sent.at(-1)).toEqual({ type: 'state', airport: 'EDDF', readOnly: null });
+  });
+});
+
+describe('plugin paths', () => {
+  it('hides the Windows user folder in paths and errors (#64)', () => {
+    const msg = pluginMessageSchema.parse({
+      type: 'stands',
+      path: String.raw`C:\Users\Jane Doe\AppData\Roaming\EuroScope\GRpluginStands.txt`,
+      content: '',
+      error: 'no GRpluginStands.txt (nothing in c:/users/jane/ES)',
+    });
+    expect(msg).toMatchObject({
+      path: String.raw`%USERPROFILE%\AppData\Roaming\EuroScope\GRpluginStands.txt`,
+      error: 'no GRpluginStands.txt (nothing in %USERPROFILE%/ES)',
+    });
   });
 });
