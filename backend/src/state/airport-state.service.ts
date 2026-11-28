@@ -790,7 +790,9 @@ export class AirportStateService {
     const since = same ? flight.vsidReq!.since : Math.floor(Date.now() / 1000);
     const r = await this.send(icao, 'setScratchpad', flight.callsign, `.vsid_req_${request}/${since}`);
     if (!r.ok) return r;
-    return this.send(icao, 'setScratchpad', flight.callsign, flight.scratchpad ?? '');
+    // a snapshot can catch a broadcast (ours or vSID's) still in the scratchpad: putting it back re-sends the request (loop)
+    const old = (flight.scratchpad ?? '').replace(/\.vsid_req_[^/]*\/\d*/gi, '').trim();
+    return this.send(icao, 'setScratchpad', flight.callsign, old);
   }
 
   /** A clearance request ends with the clearance, a start-up request with the start-up, however they were given (app, DCL, ES). */

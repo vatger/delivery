@@ -586,6 +586,19 @@ describe('AirportStateService', () => {
     expect(state.view('EDDF').flights[0].request).toEqual({ label: 'S1', type: 'startup', since: 1000 });
   });
 
+  it('never restores a vSID broadcast the snapshot caught in the scratchpad', async () => {
+    const plugin = fakePlugin(state);
+    state.pluginConnected('EDDF', plugin.link);
+    state.handlePluginMessage('EDDF', {
+      type: 'snapshot',
+      airport: 'EDDF',
+      runways: { dep: ['25C'], arr: ['25L'] },
+      flights: [{ ...DLH8EE, cleared: true, scratchpad: '.VSID_REQ_CLEARANCE/1000', vsidReq: { type: 'clearance', since: 1000 } }],
+    });
+    await new Promise((r) => setTimeout(r, 0));
+    expect(plugin.sent.map((c) => c.value.replace(/\/\d+$/, ''))).toEqual(['.vsid_req_No Req', '']);
+  });
+
   it('ends a clearance request once cleared and a start-up request once started, once each', async () => {
     const plugin = fakePlugin(state);
     state.pluginConnected('EDDF', plugin.link);
