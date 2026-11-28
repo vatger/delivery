@@ -33,8 +33,13 @@ Type them into the EuroScope command line.
 
 - **vSID** – the airport configs in the vSID folder are the SID rules. While your plugin is connected they apply
   instead of the versions saved on the admin page. Without a vSID folder the saved version applies.
+  vSID requests go both ways: set in vSID they show in the REQ column, set here they show in vSID. For that,
+  load Delivery **before** vSID; otherwise the top bar shows an amber `vSID ⚠`. Delivery knows vSID up to 0.16
+  (RWY Departure needs 0.16).
 - **Ground Radar plugin (GRP)** – ground states and stands. The stand decides the apron frequency of a flight.
-- **CDM plugin** – TOBT, TSAT, ASRT, CTOT, the CDM menu and start-up through the VDGS.
+- **CDM plugin** – TOBT, TSAT, ASRT, CTOT, the CDM menu and start-up through the VDGS. Delivery knows CDM
+  2.29.1 to 2.32.x (start-up through the VDGS needs 2.32); with another version CDM functions are refused. They
+  run only in the EuroScope of the CDM master.
 - **CCAMS or TopSky** – squawk codes. Without them new flights get no code.
 - **Hoppie** – datalink clearances (DCL). Needs your logon code (`.delivery hoppie`) and a PDC text for the airport.
 - **TopSkyCPDLC.txt** – its DCL line is the PDC text when the admin area has none for the airport.

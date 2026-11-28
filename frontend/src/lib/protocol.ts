@@ -138,6 +138,13 @@ export interface StateMessage {
   stands: { count: number; problem: string | null; aprons: boolean };
   /** every frequency of the apron config (rules and fallbacks): staffed in ES (online) and effectively on (override or online) */
   aprons: { name: string; frequency: string; color?: string; online: boolean; on: boolean }[];
+  /**
+   * CDM functions run only in the plugin of the CDM master (vIFF GET /airport): its stations (null while unknown), the
+   * connected controller CDM commands go to, and why they cannot run right now (null when they can)
+   */
+  cdmMaster: { stations: string[] | null; via: string | null; problem: string | null };
+  /** the owner's vSID plugin: version (null = none or not recognised) and why the request sync may fail (null = fine) */
+  vsid: { version: string | null; problem: string | null };
   /** start-up frequencies of the CDM plugin (CDMconfig.xml) for silent requests, the controller's own, why there are none */
   startupFrequencies: { list: string[]; own: string; problem: string | null };
   /** ATIS stations from the VATSIM feed, DEP / combined first; kind null = combined ATIS */

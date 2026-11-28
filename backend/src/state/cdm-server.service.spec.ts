@@ -1,4 +1,4 @@
-import { CdmServerService, parseDepAirport, startupFrequencies } from './cdm-server.service';
+import { CdmServerService, cdmVersionProblem, parseDepAirport, parseMasters, startupFrequencies } from './cdm-server.service';
 
 // Trimmed from GET https://viffsys.up.railway.app/ifps/depAirport?airport=EDDF on 2026-10-24.
 const response = [
@@ -115,5 +115,51 @@ describe('CdmServerService.boost', () => {
     jest.setSystemTime(125_000); // boost over
     cdm.refreshSoon('EDDF', []);
     expect(fetchMock).toHaveBeenCalledTimes(2);
+  });
+});
+
+describe('CDM masters', () => {
+  it('reads GET /airport into stations per airport and drops what is not two plain strings', () => {
+    // trimmed from GET https://api.viffsys.com/airport on 2026-11-28
+    const masters = parseMasters([
+      { _id: '6b0a', icao: 'EDDH', position: 'EDDH_E_GND', createdAt: '2026-11-28T11:58:54.288Z', __v: 0 },
+      { icao: 'ekch', position: 'FlightStrips' },
+      { icao: 'EDDF', position: 'EDDF__DEL' },
+      { icao: 'EDDF', position: 'EDDF__DEL' },
+      { icao: 'EDDF', position: 'EDDF_TWR' },
+      { icao: 'EDDM', position: 42 },
+      { icao: 'TOO_LONG', position: 'X_TWR' },
+      null,
+    ]);
+    expect(masters).toEqual(
+      new Map([
+        ['EDDH', ['EDDH_E_GND']],
+        ['EKCH', ['FLIGHTSTRIPS']],
+        ['EDDF', ['EDDF__DEL', 'EDDF_TWR']],
+      ]),
+    );
+    expect(parseMasters({ error: 'x' })).toEqual(new Map());
+  });
+
+  it('knows no master before the first answer and none for an unlisted airport after it', () => {
+    const cdm = new CdmServerService();
+    expect(cdm.masterOf('EDDF')).toBeUndefined();
+    cdm.setMasters(new Map([['EDDH', ['EDDH_E_GND']]]));
+    expect(cdm.masterOf('EDDF')).toEqual([]);
+    expect(cdm.masterOf('EDDH')).toEqual(['EDDH_E_GND']);
+  });
+});
+
+describe('cdmVersionProblem', () => {
+  it('runs the CDM functions of the versions checked against the CDM source, startupClear from 2.32', () => {
+    expect(cdmVersionProblem('2.32b')).toBeUndefined();
+    expect(cdmVersionProblem('2.32.1b', 'startupClear')).toBeUndefined();
+    expect(cdmVersionProblem('2.29.5.3', 'setTobt')).toBeUndefined();
+    expect(cdmVersionProblem('2.30.3', 'startupClear')).toBe('startupClear needs CDM plugin 2.32 or newer, 2.30.3 is loaded');
+    expect(cdmVersionProblem('2.29')).toBe('CDM plugin 2.29 is too old, Delivery needs 2.29.1 or newer');
+    expect(cdmVersionProblem('2.33')).toBe('CDM plugin 2.33 is not known to Delivery yet (known up to 2.32.x)');
+    expect(cdmVersionProblem('3.0')).toMatch(/not known/);
+    expect(cdmVersionProblem('')).toBe('CDM plugin not loaded or its version not recognised');
+    expect(cdmVersionProblem('beta')).toMatch(/not recognised/);
   });
 });

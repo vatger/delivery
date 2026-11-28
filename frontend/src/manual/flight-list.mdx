@@ -122,4 +122,10 @@ With the CDM plugin loaded the list shows its times. <Kbd>M</Kbd> opens the CDM 
 <Kbd>T</Kbd>, <Kbd>B</Kbd>, <Kbd>E</Kbd> and <Kbd>N</Kbd> are shortcuts for the common ones (see above). A
 spinner means the CDM plugin has not answered yet.
 
+CDM functions run only in the EuroScope of the CDM master, as listed by the vIFF server: never on a CDM slave,
+whose CDM plugin works from the master's data. The master can be any controller connected to Delivery for the
+airport, also a co-controller. The top bar shows `CDM` and the controller the functions go to. When it is amber,
+no CDM master is connected to Delivery (or the vIFF server cannot be reached), and CDM functions and the start-up
+through the VDGS are refused. <Kbd>O</Kbd> in the start-up dialog still sets ST-UP.
+
 <Shot src={cdmMenu} alt="CDM menu: every CDM plugin function, filterable, with its shortcut." />

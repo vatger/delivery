@@ -82,10 +82,13 @@ const HHMM = /^([01]\d|2[0-3])[0-5]\d$/;
 /** All CDM plugin functions for one flight. Type to filter, Enter runs; functions with a time ask for it first. */
 export function CdmMenu({
   row,
+  problem,
   onClose,
   onRun,
 }: {
   row?: Row;
+  /** why CDM functions cannot run (no CDM master in Delivery), shown on top */
+  problem?: string | null;
   onClose(): void;
   onRun(action: CdmAction, label: string, time?: string): void;
 }) {
@@ -114,6 +117,11 @@ export function CdmMenu({
         <span className="font-mono font-semibold">{row?.flight.callsign}</span>
         <span className="text-muted-foreground">{asking ? asking.label : 'CDM'}</span>
       </div>
+      {problem && (
+        <div role="alert" className="border-b px-3 py-2 text-xs text-amber-300">
+          {problem}. CDM functions run only in the CDM master's EuroScope.
+        </div>
+      )}
       {asking ? (
         <form
           className="flex items-center gap-3 p-3"

@@ -198,6 +198,52 @@ const ENDED_BY_STATE: Record<string, string[]> = {
 };
 
 /**
+ * Plugin versions as the plugin reads them from CDM.dll / vSID.dll ("2.32.1b", "0.16.0"): -1 if a is older than b, 0 if
+ * equal on the parts b has (so "2.32.1b" is within "2.32"), 1 if newer; undefined unless a starts with a dotted number.
+ */
+export function compareVersions(a: string, b: string): number | undefined {
+  const parts = (v: string) => /^(\d+(?:\.\d+)*)[a-z]*$/i.exec(v.trim())?.[1].split('.').map(Number);
+  const x = parts(a);
+  const y = parts(b) ?? [];
+  if (!x) return undefined;
+  for (let i = 0; i < y.length; i++) if ((x[i] ?? 0) !== y[i]) return (x[i] ?? 0) < y[i] ? -1 : 1;
+  return 0;
+}
+
+/** vSID request sync as Delivery knows it: up to 0.16 (RWY Departure, requests dropped locally without broadcast). */
+const VSID_NEWEST = '0.16';
+const VSID_SINCE: Record<string, string> = { 'RWY Departure': '0.16' };
+
+/**
+ * Why the request sync with the controller's own vSID may fail, undefined if it should work: loaded before Delivery (its
+ * broadcasts never reach us), version not recognised or newer than known. Nothing to say without vSID in ES.
+ */
+export function vsidProblem(v: { loaded: boolean; version: string; loadedFirst: boolean }): string | undefined {
+  if (!v.loaded) return undefined;
+  if (v.loadedFirst) return 'vSID was loaded before Delivery, so its requests do not reach the REQ column: unload vSID and load it again';
+  const cmp = compareVersions(v.version, VSID_NEWEST);
+  if (cmp === undefined) return 'vSID version not recognised, requests may not match';
+  if (cmp > 0) return `vSID ${v.version} is not known to Delivery yet (known up to ${VSID_NEWEST}.x), requests may not match`;
+  return undefined;
+}
+
+/** Why vSID (of that version, "" = unknown) does not know this request type, undefined if it does or the version is unknown. */
+export function vsidRequestProblem(version: string, request: string): string | undefined {
+  const since = VSID_SINCE[request];
+  if (!since || (compareVersions(version, since) ?? 0) >= 0) return undefined;
+  return `${request} needs vSID ${since} or newer, ${version} is loaded`;
+}
+
+/**
+ * The scratchpad text without a vSID request broadcast in it (".vsid_req_<type>/<n>", any case). The text to restore
+ * after our own broadcast comes from a snapshot that may have caught someone else's broadcast (vSID, or the CDM plugin's
+ * vSID mode, which leaves it there for up to 5 s); writing that back would send their request again (#54, #59).
+ */
+export function withoutVsidReq(scratchpad: string): string {
+  return scratchpad.replace(/\.vsid_req_[^/]*(?:\/\d*)?/gi, '').trim();
+}
+
+/**
  * Requests vSID 0.16 drops locally, without a "No Req" broadcast, between two snapshots: a clearance request when the
  * clearance flag gets set, others when the ground state changes into the state above. Like vSID only on the change, and
  * only for a request that was already there before it. Returns callsign -> the request's unix seconds.
