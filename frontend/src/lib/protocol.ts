@@ -131,7 +131,8 @@ export interface StateMessage {
   /** where the airport config comes from: the owner's vSID folder (live) or the stored server version */
   config: { source: 'vsid' | 'server'; detail: string; problem: string | null };
   /** Hoppie DCL station run by the plugin; null before plugin 0.10 */
-  datalink: { station: string; enabled: boolean; status: string } | null;
+  /** logon: the plugin has a Hoppie logon code (plugin 0.28) */
+  datalink: { station: string; enabled: boolean; status: string; logon: boolean } | null;
   /** where the PDC text comes from (admin area or the TopSky file); source null: DCL cannot be switched on */
   dcl: { source: 'server' | 'topsky' | null; problem: string | null };
   /** GRP stands known (from the plugin), why none, and whether an apron config exists */
@@ -231,6 +232,10 @@ export type UiRequest =
   | { type: 'vsidRequest'; callsign: string; request: VsidRequest }
   | { type: 'sendDcl'; callsign: string; sid: string; rwy: string; startup: boolean; remarks?: string }
   | { type: 'rejectDcl'; callsign: string }
+  /** the master plugin's Hoppie DCL station on / off (plugin 0.28) */
+  | { type: 'setDcl'; on: boolean }
+  /** Hoppie logon code for the master plugin (plugin 0.28), letters and digits */
+  | { type: 'setHoppieLogon'; code: string }
   /** one flight plan field (plugin 0.24); the backend checks the format */
   | { type: 'setFlightPlan'; callsign: string; field: FlightPlanField; value: string }
   /** frequency: for a silent VDGS request, one of startupFrequencies; manual: only ST-UP in ES, not through CDM */

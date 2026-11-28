@@ -579,6 +579,7 @@ export default function App({ user, onUserChanged }: { user: User; onUserChanged
         onHelp={() => setHelp(true)}
         onToken={() => setTokenOpen(true)}
         onPluginHelp={() => setPluginHelp(true)}
+        onDatalink={request}
       />
 
       <main className="min-h-0 flex-1 overflow-auto">

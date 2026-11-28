@@ -127,7 +127,8 @@ export class UiGateway implements OnGatewayConnection {
         }
       }
       const callsign = 'callsign' in msg ? msg.callsign : undefined;
-      const { type, callsign: _, ...details } = msg as typeof msg & { callsign?: string };
+      // the Hoppie logon code is a secret and stays out of the audit log
+      const { type, callsign: _, code: _code, ...details } = msg as typeof msg & { callsign?: string; code?: string };
       this.audit?.write({
         airport: airport ?? undefined,
         kind: 'ui',

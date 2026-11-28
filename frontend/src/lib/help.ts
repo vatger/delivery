@@ -5,13 +5,11 @@ import type { Status } from '@/lib/flight-status';
 // Mirrors the plugin's OnCompileCommand (plugin/DeliveryPlugin.cpp); keep both in step.
 export const COMMANDS: { cmd: string; text: string }[] = [
   {
-    cmd: '.delivery token <token>',
-    text: 'Ties the plugin to your login. The key icon in the top bar creates it and shows this command ready to copy.',
+    cmd: '.delivery connect <ws(s)://host[:port]> <token>',
+    text: 'Backend and plugin token at once. The key icon in the top bar creates the token and shows this command ready to copy.',
   },
-  {
-    cmd: '.delivery server <ws(s)://host[:port]>',
-    text: 'Backend to connect to; the key icon shows the one of this page. Default ws://localhost:8080 (local test).',
-  },
+  { cmd: '.delivery token <token>', text: 'Only the plugin token, which ties the plugin to your login.' },
+  { cmd: '.delivery server <ws(s)://host[:port]>', text: 'Only the backend to connect to. Default ws://localhost:8080 (local test).' },
   {
     cmd: '.delivery airport <ICAO> | auto',
     text: 'Airport to serve. auto: from your callsign (EDDK_DEL), else the first active departure runway.',
@@ -21,10 +19,13 @@ export const COMMANDS: { cmd: string; text: string }[] = [
     text: 'Sends the vSID airport configs again; with a folder uses that one (vsid/vSID Airportconfig).',
   },
   { cmd: '.delivery grp [<file> | auto]', text: 'Sends the GRP stands again (GRpluginStands.txt), for the apron frequency.' },
-  { cmd: '.delivery hoppie <logon code>', text: 'Your Hoppie logon code for datalink clearances (DCL).' },
+  {
+    cmd: '.delivery hoppie <logon code>',
+    text: 'Your Hoppie logon code for datalink clearances (DCL); also in the DCL popup of the top bar.',
+  },
   {
     cmd: '.delivery dcl on | off',
-    text: 'DCL station on / off; only with a PDC text for the airport (admin area, else TopSkyCPDLC.txt). Not together with TopSky’s DCL on the same station.',
+    text: 'DCL station on / off, also with DCL in the top bar; only with a PDC text for the airport (admin area, else TopSkyCPDLC.txt). Not together with TopSky’s DCL on the same station.',
   },
   { cmd: '.delivery dcl station <ICAO>', text: 'Hoppie station name, default the airport.' },
   { cmd: '.delivery readonly on | off', text: 'Blocks every write to EuroScope (observer stays read-only anyway).' },
@@ -37,7 +38,7 @@ export const COMMANDS: { cmd: string; text: string }[] = [
 export const STEPS = [
   'Put DeliveryPlugin.dll into a folder Delivery next to the vSID and GRP folders of your sector package (Plugins\\Delivery). Then vSID configs and GRP stands are found on their own.',
   'Load it in EuroScope (OTHER SET → Plug-ins) before opening the ground radar ASR and before vSID (so vSID requests reach the REQ column), and allow it under “Allowed to draw on types” for “Ground Radar display” – needed for clearance flag, CCAMS/TopSky and CDM functions.',
-  'In the web UI click the key icon and create a token. Type the two shown commands (.delivery server and .delivery token) into EuroScope, then save the EuroScope settings, so server and token stay.',
+  'In the web UI click the key icon and create a token. Type the shown command (.delivery connect) into EuroScope, then save the EuroScope settings, so server and token stay.',
   'The top bar shows EuroScope connected. READ-ONLY means you are an observer, or another controller works the airport.',
 ];
 

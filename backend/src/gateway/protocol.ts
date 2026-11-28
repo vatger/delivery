@@ -75,7 +75,7 @@ export const FLIGHT_PLAN_FIELDS = {
 export type FlightPlanField = keyof typeof FLIGHT_PLAN_FIELDS;
 
 /** The plugin version this backend speaks to; keep equal to VERSION in plugin/DeliveryPlugin.cpp (checked by a test). */
-export const PLUGIN_VERSION = '0.27';
+export const PLUGIN_VERSION = '0.28';
 
 export const pluginMessageSchema = z.discriminatedUnion('type', [
   z.object({
@@ -103,8 +103,8 @@ export const pluginMessageSchema = z.discriminatedUnion('type', [
     frequency: z.string().optional(),
     /** primary frequencies of all controllers ES sees (plugin 0.19), to tell which aprons are staffed */
     online: z.array(z.string()).optional(),
-    /** Hoppie DCL station as run by the plugin (plugin 0.10) */
-    datalink: z.object({ station: z.string(), enabled: z.boolean(), status: z.string() }).optional(),
+    /** Hoppie DCL station as run by the plugin (plugin 0.10); logon: the plugin has a Hoppie logon code (0.28) */
+    datalink: z.object({ station: z.string(), enabled: z.boolean(), status: z.string(), logon: z.boolean().default(false) }).optional(),
     flights: z.array(pluginFlightSchema),
   }),
   z.object({ type: z.literal('result'), id: z.string(), ok: z.boolean(), error: z.string().optional() }),
@@ -170,6 +170,8 @@ export type PluginMessage = z.infer<typeof pluginMessageSchema>;
  * feedback; "ok" means the function was started, not that CDM accepted it.
  * dclAllowed: value "" allows DCL for the airport, otherwise it is the reason why not (plugin 0.23); the plugin
  * switches DCL off and refuses ".delivery dcl on". Sent without waiting for a result.
+ * dcl: value "on" / "off", the DCL switch of the web UI (plugin 0.28). hoppieLogon: value is the Hoppie logon code the
+ * plugin stores like ".delivery hoppie" (0.28); a secret, never logged.
  */
 export type PluginAction =
   | 'setRoute'
@@ -182,6 +184,8 @@ export type PluginAction =
   | 'hoppieSend'
   | 'cdm'
   | 'dclAllowed'
+  | 'dcl'
+  | 'hoppieLogon'
   | 'setFlightPlan';
 
 /** Kept flat with a string value so the plugin can parse it without a JSON library. */
@@ -283,6 +287,10 @@ export const uiMessageSchema = z.discriminatedUnion('type', [
   }),
   /** DCL request answered with "revert to voice" */
   z.object({ type: z.literal('rejectDcl'), callsign: z.string() }),
+  /** the master plugin's Hoppie DCL station on / off (plugin 0.28) */
+  z.object({ type: z.literal('setDcl'), on: z.boolean() }),
+  /** Hoppie logon code for the master plugin (plugin 0.28); passed on, never stored or logged */
+  z.object({ type: z.literal('setHoppieLogon'), code: z.string().regex(/^[A-Za-z0-9]{4,32}$/) }),
   /** one flight plan field from the flight plan dialog (plugin 0.24), format per FLIGHT_PLAN_FIELDS */
   z.object({
     type: z.literal('setFlightPlan'),
