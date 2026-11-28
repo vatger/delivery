@@ -77,6 +77,10 @@ export type FlightPlanField = keyof typeof FLIGHT_PLAN_FIELDS;
 /** The plugin version this backend speaks to; keep equal to VERSION in plugin/DeliveryPlugin.cpp (checked by a test). */
 export const PLUGIN_VERSION = '0.28';
 
+/** Local paths reach every UI client; the Windows user folder would show the controller's (often real) name (#64). */
+export const hideUserDir = (s: string) => s.replace(/[a-z]:[\\/]users[\\/][^\\/]+/gi, '%USERPROFILE%');
+const localPath = z.string().transform(hideUserDir);
+
 export const pluginMessageSchema = z.discriminatedUnion('type', [
   z.object({
     type: z.literal('hello'),
@@ -119,15 +123,15 @@ export const pluginMessageSchema = z.discriminatedUnion('type', [
    * The STAND lines for this airport from GRP's GRpluginStands.txt (plugin 0.14), sent after hello; content "" and
    * error set when the file was not found.
    */
-  z.object({ type: z.literal('stands'), path: z.string(), content: z.string(), error: z.string().default('') }),
+  z.object({ type: z.literal('stands'), path: localPath, content: z.string(), error: localPath.default('') }),
   /** The "DCL:" lines of the TopSkyCPDLC.txt next to the loaded TopSky.dll (plugin 0.23), sent after hello. */
-  z.object({ type: z.literal('dcl'), path: z.string(), content: z.string(), error: z.string().default('') }),
+  z.object({ type: z.literal('dcl'), path: localPath, content: z.string(), error: localPath.default('') }),
   /** The CDMconfig.xml next to the loaded CDM.dll (plugin 0.25): its <StartupFrequencies> for silent start-up requests. */
   z.object({
     type: z.literal('cdmConfig'),
-    path: z.string(),
+    path: localPath,
     content: z.string(),
-    error: z.string().default(''),
+    error: localPath.default(''),
     /** the CDM plugin's own version, e.g. "2.32b" (plugin 0.27); "" when not loaded or not recognised */
     version: z.string().max(20).default(''),
   }),
@@ -137,20 +141,20 @@ export const pluginMessageSchema = z.discriminatedUnion('type', [
    */
   z.object({
     type: z.literal('icao'),
-    path: z.string(),
+    path: localPath,
     airlines: z.string().max(5_000_000),
     airports: z.string().max(5_000_000),
-    error: z.string().default(''),
+    error: localPath.default(''),
   }),
   z.object({
     type: z.literal('vsid'),
-    path: z.string(),
+    path: localPath,
     files: z.array(z.object({ name: z.string(), content: z.string() })),
     aircraft: z.string().default(''),
     /** vSID's RNAV_List.json, "" if not found */
     rnavList: z.string().default(''),
     /** why no folder was found, "" when path is set */
-    error: z.string().default(''),
+    error: localPath.default(''),
     /** the vSID plugin in ES (plugin 0.27): loaded, its version ("" = not recognised), loaded before Delivery */
     loaded: z.boolean().default(false),
     version: z.string().max(20).default(''),

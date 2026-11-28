@@ -478,7 +478,7 @@ export class AirportStateService {
     const r = airportFromVsidFiles(icao, msg.files);
     s.vsidProblem = r.airport ? undefined : `vSID config not used: ${r.errors.slice(0, 3).join('; ')}`;
     if (s.vsidProblem) this.log.warn(`${icao} ${s.vsidProblem}`);
-    this.rules.config.setLive(icao, r.airport && { airport: r.airport, raw: r.raw, source: `${msg.path}\\${r.file}` });
+    this.rules.config.setLive(icao, r.airport && { airport: r.airport, raw: r.raw, source: r.file! }); // file name only: the full path shows the controller's Windows user (#64)
   }
 
   /** Stand from the aircraft position and the apron its stand belongs to. */

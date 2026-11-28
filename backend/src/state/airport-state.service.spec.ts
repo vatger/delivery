@@ -1103,7 +1103,7 @@ describe('AirportStateService vSID config from the plugin', () => {
     ]);
     const v = state.view('EDDF');
     expect(v.airportInfo.transAlt).toBe(6000);
-    expect(v.config).toEqual({ source: 'vsid', detail: 'F:/vSID/vSID Airportconfig\\eddf.json', problem: null });
+    expect(v.config).toEqual({ source: 'vsid', detail: 'eddf.json', problem: null });
     state.pluginDisconnected('EDDF', link);
     expect(state.view('EDDF').airportInfo.transAlt).toBe(5000);
     expect(state.view('EDDF').config.source).toBe('server');
