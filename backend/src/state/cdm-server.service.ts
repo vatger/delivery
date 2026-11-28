@@ -1,6 +1,6 @@
 import { Injectable, Logger, OnModuleDestroy, OnModuleInit } from '@nestjs/common';
 import { Subject } from 'rxjs';
-import { CdmTimes } from './flight';
+import { CdmTimes, compareVersions } from './flight';
 
 // The CDM plugin (rpuig2001) keeps TOBT/TSAT/TTOT/CTOT in memory and syncs them with its "VIFF system" server;
 // only a few fields end up in the strip annotation, and an observer sees none of them. So the times come
@@ -16,6 +16,15 @@ const REFRESH_MS = 4_000;
 const MAX_REFRESHES = 4;
 /** after a CDM function (TOBT, REA, ASRT …) the server is asked that often for this long: CDM posts it there, nobody tells us when */
 const BOOST_MS = 20_000;
+/** the master list is fetched again on demand (plugin connect) at most this often */
+const MASTERS_REFRESH_MS = 5_000;
+/**
+ * Test setups only: a fixed master list instead of GET {url}/airport, "EDDF:EDDF_DEL,EDDM:EDDM_DEL" (the real server
+ * never lists the fake plugin's callsign). Refused in production like DEV_LOGIN.
+ */
+const FIXED_MASTERS = process.env.CDM_MASTERS?.trim() || undefined;
+if (FIXED_MASTERS && process.env.NODE_ENV === 'production')
+  throw new Error('CDM_MASTERS is for test setups only and refused with NODE_ENV=production');
 
 interface ServerFlight {
   callsign?: string;
@@ -67,6 +76,46 @@ export function parseDepAirport(json: unknown): Map<string, CdmTimes> {
   return out;
 }
 
+/**
+ * CDM plugin versions whose tag functions Delivery knows, checked against src/models/Constant.hpp of rpuig2001/CDM for
+ * every release (no ID was ever reused for another function): all of plugin CDM_FUNCTIONS since 2.29.1, startupClear
+ * since 2.32. A newer minor version is unknown until checked the same way: then raise CDM_NEWEST.
+ */
+const CDM_OLDEST = '2.29.1';
+const CDM_NEWEST = '2.32';
+const CDM_SINCE: Record<string, string> = { startupClear: '2.32' };
+
+/**
+ * Why a CDM plugin function may not run with this CDM plugin version, undefined if it may. version as the plugin reads
+ * it from CDM.dll ("" = CDM not loaded or the version not recognised); fn: a CDM_FUNCTIONS name, none = any function.
+ */
+export function cdmVersionProblem(version: string, fn?: string): string | undefined {
+  const cmp = (b: string) => compareVersions(version, b);
+  if (cmp(CDM_OLDEST) === undefined) return 'CDM plugin not loaded or its version not recognised';
+  if (cmp(CDM_OLDEST)! < 0) return `CDM plugin ${version} is too old, Delivery needs ${CDM_OLDEST} or newer`;
+  if (cmp(CDM_NEWEST)! > 0) return `CDM plugin ${version} is not known to Delivery yet (known up to ${CDM_NEWEST}.x)`;
+  const since = fn && CDM_SINCE[fn];
+  if (since && cmp(since)! < 0) return `${fn} needs CDM plugin ${since} or newer, ${version} is loaded`;
+  return undefined;
+}
+
+/**
+ * CDM master stations per airport from GET {url}/airport: every listed position is master in the CDM plugin (an ES
+ * login such as "EDDF_DEL", or another client such as "FlightStrips"). Entries that are not two plain strings are dropped.
+ */
+export function parseMasters(json: unknown): Map<string, string[]> {
+  const out = new Map<string, string[]>();
+  if (!Array.isArray(json)) return out;
+  for (const e of json as { icao?: unknown; position?: unknown }[]) {
+    if (typeof e?.icao !== 'string' || typeof e.position !== 'string') continue;
+    const icao = e.icao.trim().toUpperCase();
+    const position = e.position.trim().toUpperCase();
+    if (!/^[A-Z0-9]{4}$/.test(icao) || !position || position.length > 40) continue;
+    out.set(icao, [...new Set([...(out.get(icao) ?? []), position])]);
+  }
+  return out;
+}
+
 /** Polls the CDM server for every airport a plugin serves and keeps the latest times per callsign. */
 @Injectable()
 export class CdmServerService implements OnModuleInit, OnModuleDestroy {
@@ -81,12 +130,23 @@ export class CdmServerService implements OnModuleInit, OnModuleDestroy {
   private readonly refreshes = new Map<string, Map<string, number>>();
   /** per airport: until when every refreshSoon fetches (see BOOST_MS) */
   private readonly boosts = new Map<string, number>();
-  /** emits the ICAO code when new times arrived */
+  /** CDM master stations by airport and when they were fetched; unset until the first answer */
+  private masters?: { at: number; byIcao: Map<string, string[]> };
+  private lastMastersFetch = 0;
+  /** emits the ICAO code when new times (or CDM masters) arrived */
   readonly changes = new Subject<string>();
 
   onModuleInit() {
+    if (FIXED_MASTERS) {
+      const list = FIXED_MASTERS.split(',').map((x) => ({ icao: x.split(':')[0], position: x.split(':')[1] }));
+      this.setMasters(parseMasters(list));
+      this.log.warn(`CDM_MASTERS=${FIXED_MASTERS}: fixed CDM masters instead of the server – test setups only`);
+    }
     if (process.env.CDM_SERVER_URL === 'off') return;
-    this.timer = setInterval(() => this.airports.forEach((a) => this.fetch(a)), POLL_MS);
+    this.timer = setInterval(() => {
+      this.airports.forEach((a) => this.fetch(a));
+      if (this.airports.size) void this.fetchMasters();
+    }, POLL_MS);
   }
 
   onModuleDestroy() {
@@ -98,6 +158,24 @@ export class CdmServerService implements OnModuleInit, OnModuleDestroy {
     if (this.airports.has(icao)) return;
     this.airports.add(icao);
     if (this.timer) this.fetch(icao);
+  }
+
+  /** The stations that are CDM master of the airport (upper case, [] = none); undefined while unknown or too old. */
+  masterOf(icao: string): string[] | undefined {
+    if (!this.masters || (!FIXED_MASTERS && Date.now() - this.masters.at > MAX_AGE_MS)) return undefined;
+    return this.masters.byIcao.get(icao) ?? [];
+  }
+
+  /** Fetches the master list now (a plugin connected or changed its callsign), throttled; the poll keeps it fresh otherwise. */
+  refreshMasters() {
+    if (!this.timer || Date.now() - this.lastMastersFetch < MASTERS_REFRESH_MS) return;
+    void this.fetchMasters();
+  }
+
+  /** for tests and CDM_MASTERS */
+  setMasters(byIcao: Map<string, string[]>) {
+    this.masters = { at: Date.now(), byIcao };
+    for (const icao of this.airports) this.changes.next(icao);
   }
 
   get(icao: string, callsign: string): CdmTimes | undefined {
@@ -133,6 +211,19 @@ export class CdmServerService implements OnModuleInit, OnModuleDestroy {
   set(icao: string, flights: Map<string, CdmTimes>) {
     this.data.set(icao, { at: Date.now(), flights });
     this.changes.next(icao);
+  }
+
+  private async fetchMasters() {
+    if (FIXED_MASTERS) return;
+    this.lastMastersFetch = Date.now();
+    try {
+      const res = await fetch(`${this.url}/airport`, { signal: AbortSignal.timeout(10_000) });
+      if (!res.ok) throw new Error(`HTTP ${res.status}`);
+      this.setMasters(parseMasters(await res.json()));
+    } catch (e) {
+      // the list ages out (masterOf undefined) and CDM functions stop; the depAirport poll already logs an outage
+      this.log.debug(`CDM master list not loaded: ${(e as Error).message}`);
+    }
   }
 
   private async fetch(icao: string) {

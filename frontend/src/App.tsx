@@ -695,6 +695,7 @@ export default function App({ user, onUserChanged }: { user: User; onUserChanged
       />
       <CdmMenu
         row={cdmMenu}
+        problem={state?.cdmMaster.problem}
         onClose={() => setCdmMenu(undefined)}
         onRun={(action, label, time) => {
           const cs = cdmMenu!.flight.callsign;

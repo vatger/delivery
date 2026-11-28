@@ -36,7 +36,7 @@ export const COMMANDS: { cmd: string; text: string }[] = [
 
 export const STEPS = [
   'Put DeliveryPlugin.dll into a folder Delivery next to the vSID and GRP folders of your sector package (Plugins\\Delivery). Then vSID configs and GRP stands are found on their own.',
-  'Load it in EuroScope (OTHER SET → Plug-ins) before opening the ground radar ASR, and allow it under “Allowed to draw on types” for “Ground Radar display” – needed for clearance flag, CCAMS/TopSky and CDM functions.',
+  'Load it in EuroScope (OTHER SET → Plug-ins) before opening the ground radar ASR and before vSID (so vSID requests reach the REQ column), and allow it under “Allowed to draw on types” for “Ground Radar display” – needed for clearance flag, CCAMS/TopSky and CDM functions.',
   'In the web UI click the key icon and create a token. Type the two shown commands (.delivery server and .delivery token) into EuroScope, then save the EuroScope settings, so server and token stay.',
   'The top bar shows EuroScope connected. READ-ONLY means you are an observer, or another controller works the airport.',
 ];

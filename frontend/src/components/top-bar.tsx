@@ -57,6 +57,23 @@ export function TopBar({ state, connected, rows, user, dclSound, onDclSound, onS
             UPDATE PLUGIN {state.plugin.version} → {state.plugin.required}
           </span>
         )}
+        {state?.pluginConnected && (
+          <span
+            title={
+              state.cdmMaster.problem
+                ? `${state.cdmMaster.problem}. CDM functions run only in the CDM master's EuroScope.`
+                : `CDM master: CDM functions run in the EuroScope of ${state.cdmMaster.via}`
+            }
+            className={cn('font-mono', state.cdmMaster.problem ? 'font-medium text-amber-300' : 'text-muted-foreground')}
+          >
+            CDM {state.cdmMaster.via ?? (state.cdmMaster.stations?.length ? state.cdmMaster.stations.join(' ') : '—')}
+          </span>
+        )}
+        {state?.pluginConnected && state.vsid.problem && (
+          <span title={state.vsid.problem} className="font-mono font-medium text-amber-300">
+            vSID {state.vsid.version ?? '?'} ⚠
+          </span>
+        )}
         {state?.pluginConnected && state.readOnly && (
           <span
             title={`${state.readOnly}. Nothing is written to EuroScope.`}

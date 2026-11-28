@@ -75,7 +75,7 @@ export const FLIGHT_PLAN_FIELDS = {
 export type FlightPlanField = keyof typeof FLIGHT_PLAN_FIELDS;
 
 /** The plugin version this backend speaks to; keep equal to VERSION in plugin/DeliveryPlugin.cpp (checked by a test). */
-export const PLUGIN_VERSION = '0.26';
+export const PLUGIN_VERSION = '0.27';
 
 export const pluginMessageSchema = z.discriminatedUnion('type', [
   z.object({
@@ -123,7 +123,14 @@ export const pluginMessageSchema = z.discriminatedUnion('type', [
   /** The "DCL:" lines of the TopSkyCPDLC.txt next to the loaded TopSky.dll (plugin 0.23), sent after hello. */
   z.object({ type: z.literal('dcl'), path: z.string(), content: z.string(), error: z.string().default('') }),
   /** The CDMconfig.xml next to the loaded CDM.dll (plugin 0.25): its <StartupFrequencies> for silent start-up requests. */
-  z.object({ type: z.literal('cdmConfig'), path: z.string(), content: z.string(), error: z.string().default('') }),
+  z.object({
+    type: z.literal('cdmConfig'),
+    path: z.string(),
+    content: z.string(),
+    error: z.string().default(''),
+    /** the CDM plugin's own version, e.g. "2.32b" (plugin 0.27); "" when not loaded or not recognised */
+    version: z.string().max(20).default(''),
+  }),
   /**
    * ES's ICAO_Airlines.txt and ICAO_Airports.txt from the package folder ICAO (plugin 0.26), sent after hello: names for
    * the callsign (radiotelephony) and the destination. Missing files are "" with error set.
@@ -144,6 +151,10 @@ export const pluginMessageSchema = z.discriminatedUnion('type', [
     rnavList: z.string().default(''),
     /** why no folder was found, "" when path is set */
     error: z.string().default(''),
+    /** the vSID plugin in ES (plugin 0.27): loaded, its version ("" = not recognised), loaded before Delivery */
+    loaded: z.boolean().default(false),
+    version: z.string().max(20).default(''),
+    loadedFirst: z.boolean().default(false),
   }),
 ]);
 

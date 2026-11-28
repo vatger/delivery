@@ -1,6 +1,8 @@
 // Stands in for EuroScope + DeliveryPlugin: replays the EDDF scenario of 2026-10-24 and executes commands on it.
 // node scripts/fake-plugin.js [port]   TOKEN=<plugin token> (default dev-1000001, accepted with DEV_LOGIN=1), CALLSIGN=EDDF_DEL, VERSION=<plugin version> (default: the one in DeliveryPlugin.cpp)
 // VSID_DIR=<vSID airport config folder> [VSID_AIRCRAFT=<ICAO_Aircraft.json>] sends them like plugin 0.13
+// CDM_VERSION=<CDM plugin version> (default 2.32b, "" = CDM not recognised), VSID_VERSION=<vSID version> (default 0.16.0),
+// VSID_FIRST=1 reports vSID as loaded before the plugin
 // GRP_STANDS=<GRpluginStands.txt> sends the EDDF stands like plugin 0.14 and parks every flight on one of them
 const WebSocket = require('ws');
 const fs = require('node:fs');
@@ -221,6 +223,10 @@ function vsidMessage(dir, aircraft) {
     aircraft: aircraft ? asPluginText(aircraft) : '',
     rnavList: rnavList && fs.existsSync(rnavList) ? asPluginText(rnavList) : '',
     error: '',
+    // like plugin 0.27: the vSID plugin in ES (VSID_VERSION, VSID_FIRST=1 for a wrong load order)
+    loaded: true,
+    version: process.env.VSID_VERSION ?? '0.16.0',
+    loadedFirst: process.env.VSID_FIRST === '1',
   };
 }
 
@@ -275,10 +281,12 @@ function connect() {
     if (standLines.length)
       ws.send(JSON.stringify({ type: 'stands', path: process.env.GRP_STANDS, content: standLines.join('\n'), error: '' }));
     ws.send(JSON.stringify({ type: 'sids', airport: 'EDDF', sids }));
-    // like plugin 0.25: CDMconfig.xml of the CDM plugin, for silent start-up requests
+    // like plugin 0.27: CDMconfig.xml of the CDM plugin, for silent start-up requests, and the CDM plugin's version (CDM_VERSION)
     const cdmXml =
       '<CDM><StartupFrequencies><Airport icao="EDDF"><Frequency value="121.855" /><Frequency value="121.955" /></Airport></StartupFrequencies></CDM>';
-    ws.send(JSON.stringify({ type: 'cdmConfig', path: 'CDMconfig.xml', content: cdmXml, error: '' }));
+    ws.send(
+      JSON.stringify({ type: 'cdmConfig', path: 'CDMconfig.xml', content: cdmXml, error: '', version: process.env.CDM_VERSION ?? '2.32b' }),
+    );
     // like plugin 0.26: ES's ICAO_Airlines.txt / ICAO_Airports.txt (Windows-1252, one char per byte)
     ws.send(
       JSON.stringify({

@@ -19,7 +19,7 @@ import {
 } from '../gateway/protocol';
 import { RulesService } from '../rules/rules.service';
 import { Suggestion } from '../rules/types';
-import { CdmServerService, startupFrequencies } from './cdm-server.service';
+import { CdmServerService, cdmVersionProblem, startupFrequencies } from './cdm-server.service';
 import { CommandResult, DclDesk, DclHost, DclView } from './dcl-desk';
 import {
   AircraftData,
@@ -35,6 +35,9 @@ import {
   requestsEndedBy,
   startupDefault,
   toEngineFlight,
+  vsidProblem,
+  vsidRequestProblem,
+  withoutVsidReq,
 } from './flight';
 
 export type { CommandResult } from './dcl-desk';
@@ -91,6 +94,13 @@ export interface StateMessage {
   stands: { count: number; problem: string | null; aprons: boolean };
   /** every frequency of the apron config (rules and fallbacks): staffed in ES (online) and effectively on (override or online) */
   aprons: { name: string; frequency: string; color?: string; online: boolean; on: boolean }[];
+  /**
+   * CDM functions run only in the plugin of the CDM master (vIFF GET /airport): its stations (null while unknown),
+   * the connected controller CDM commands go to, and why they cannot run right now (null when they can)
+   */
+  cdmMaster: { stations: string[] | null; via: string | null; problem: string | null };
+  /** the owner's vSID plugin: version (null = none or not recognised) and why the request sync may fail (null = fine) */
+  vsid: { version: string | null; problem: string | null };
   /** start-up frequencies of the CDM plugin (CDMconfig.xml) for silent requests, the controller's own, why there are none */
   startupFrequencies: { list: string[]; own: string; problem: string | null };
   /** Hoppie DCL station run by the plugin; null before plugin 0.10 */
@@ -109,7 +119,10 @@ export interface PluginOwner {
   callsign?: string;
 }
 
-/** Plugin of a co-controller: they may act in the UI, their writes go through the master. Standby for the master. */
+/**
+ * Plugin of a co-controller: they may act in the UI, their writes go through the master. Standby for the master.
+ * Exception: CDM functions run in the plugin of the CDM master, which may be a co-controller (cdmTarget).
+ */
 interface Secondary {
   link: PluginLink;
   owner?: PluginOwner;
@@ -156,6 +169,8 @@ interface AirportState {
   aircraft?: AircraftData;
   /** why the owner's vSID config is not used (not found, invalid), shown in the UI */
   vsidProblem?: string;
+  /** the owner's vSID plugin in ES: loaded, version, loaded before Delivery (from its vsid message) */
+  vsidPlugin?: { loaded: boolean; version: string; loadedFirst: boolean };
   /** GRP stands of the airport, from the owner's plugin */
   stands: Stand[];
   /** airline and airport names from the owner's ES package */
@@ -167,6 +182,8 @@ interface AirportState {
   /** <StartupFrequencies> of the airport from the owner's CDMconfig.xml, or why there are none */
   startupFrequencies: string[];
   startupFrequenciesProblem?: string;
+  /** the master's CDM plugin version from its cdmConfig ("" = not loaded or not recognised) */
+  cdmVersion: string;
   /** silent start-up requests approved here: when, by callsign */
   startupCleared: Map<string, number>;
 }
@@ -286,6 +303,7 @@ export class AirportStateService {
         stands: [],
         startupFrequencies: [],
         startupFrequenciesProblem: 'no CDMconfig.xml from the plugin yet',
+        cdmVersion: '',
         startupCleared: new Map(),
       };
       this.airports.set(icao, s);
@@ -402,6 +420,9 @@ export class AirportStateService {
    */
   pluginConnected(icao: string, link: PluginLink, owner?: PluginOwner, takeOver = false): string | undefined {
     const s = this.state(icao);
+    // a new login may have just become CDM master
+    this.cdm.track(icao);
+    this.cdm.refreshMasters();
     const old = s.secondaries.find((x) => x.link === link || (owner && x.owner?.cid === owner.cid));
     if (old) {
       s.secondaries.splice(s.secondaries.indexOf(old), 1);
@@ -424,7 +445,9 @@ export class AirportStateService {
       s.aircraft = undefined;
       s.pluginVersion = undefined;
       s.vsidProblem = undefined;
+      s.vsidPlugin = undefined;
       s.dcl.forgetTopsky();
+      s.cdmVersion = '';
       this.rules.config.setLive(icao);
     }
     if (s.plugin !== link || s.owner?.cid !== owner?.cid) this.linkLog(icao, owner, takeOver ? 'takes over as master' : 'master connected');
@@ -441,6 +464,8 @@ export class AirportStateService {
   /** The owner's vSID folder: its config for this airport applies while the plugin stays connected. */
   private useVsid(icao: string, msg: Extract<PluginMessage, { type: 'vsid' }>) {
     const s = this.state(icao);
+    s.vsidPlugin = { loaded: msg.loaded, version: msg.version, loadedFirst: msg.loadedFirst };
+    if (msg.loaded && vsidProblem(s.vsidPlugin)) this.log.warn(`${icao} ${vsidProblem(s.vsidPlugin)}`);
     s.aircraft = {
       mtow: msg.aircraft ? mtowTable(msg.aircraft) : undefined,
       rnavTypes: msg.rnavList ? rnavTypes(msg.rnavList) : undefined,
@@ -490,6 +515,7 @@ export class AirportStateService {
     // the owner's vSID config leaves with their plugin
     s.aircraft = undefined;
     s.vsidProblem = undefined;
+    s.vsidPlugin = undefined;
     s.dcl.forgetTopsky();
     this.rules.config.setLive(icao);
     // a co-controller takes over, one that may write first
@@ -504,10 +530,16 @@ export class AirportStateService {
   /** A message of a connected plugin; without link (tests) it counts as the master's. */
   handlePluginMessage(icao: string, msg: PluginMessage, link?: PluginLink) {
     const s0 = this.state(icao);
+    // any link: CDM commands also go to a co-controller that is CDM master; ids are random, so a result is its own
+    if (msg.type === 'result') {
+      this.pending.get(msg.id)?.({ ok: msg.ok, error: msg.error });
+      this.pending.delete(msg.id);
+      return;
+    }
     if (link && link !== s0.plugin) {
       // co-controller: only what decides whether they may write is used, the rest waits for a takeover
       const sec = s0.secondaries.find((x) => x.link === link);
-      if (!sec || msg.type === 'hoppie' || msg.type === 'result') return;
+      if (!sec || msg.type === 'hoppie') return;
       sec.cached.set(msg.type, msg);
       const before = this.linkBlocked(sec);
       if (msg.type === 'hello') sec.pluginVersion = msg.version;
@@ -592,6 +624,7 @@ export class AirportStateService {
       }
       case 'cdmConfig': {
         const s = this.state(icao);
+        s.cdmVersion = msg.version;
         s.startupFrequencies = startupFrequencies(decodePluginFile(msg.content), icao);
         s.startupFrequenciesProblem = s.startupFrequencies.length
           ? undefined
@@ -604,12 +637,53 @@ export class AirportStateService {
       case 'hoppie':
         this.state(icao).dcl.poll(msg.raw);
         break;
-      case 'result':
-        this.pending.get(msg.id)?.({ ok: msg.ok, error: msg.error });
-        this.pending.delete(msg.id);
-        return;
     }
     this.changes.next(icao);
+  }
+
+  /**
+   * The plugin that may run CDM functions: the one whose ES login is CDM master of the airport (vIFF GET /airport, the
+   * same callsign CDM registers, relief logins included). On a CDM slave the CDM plugin works from the master's data;
+   * its functions must not be triggered there. The master's own CDM plugin still checks master and AtcMe itself.
+   */
+  private cdmTarget(icao: string): { link: PluginLink; owner: PluginOwner; cdmVersion: string } | { error: string } {
+    const s = this.state(icao);
+    const stations = this.cdm.masterOf(icao);
+    if (!stations) return { error: 'CDM master unknown (CDM server not reachable)' };
+    if (!stations.length) return { error: `no CDM master for ${icao}` };
+    const links = [
+      ...(s.plugin ? [{ link: s.plugin, owner: s.owner, blocked: this.writeBlocked(s), cdmVersion: s.cdmVersion }] : []),
+      ...s.secondaries.map((x) => {
+        const config = x.cached.get('cdmConfig');
+        const cdmVersion = config?.type === 'cdmConfig' ? config.version : '';
+        return { link: x.link, owner: x.owner, blocked: this.linkBlocked(x), cdmVersion };
+      }),
+    ];
+    const hit = links.find((l) => l.owner?.callsign && stations.includes(l.owner.callsign.toUpperCase()));
+    if (!hit?.owner) return { error: `CDM master ${stations.join(', ')} is not connected to Delivery` };
+    if (hit.blocked) return { error: `CDM master ${hit.owner.callsign}: ${hit.blocked}` };
+    const version = cdmVersionProblem(hit.cdmVersion);
+    if (version) return { error: `CDM master ${hit.owner.callsign}: ${version}` };
+    return { link: hit.link, owner: hit.owner, cdmVersion: hit.cdmVersion };
+  }
+
+  private cdmMasterView(icao: string): StateMessage['cdmMaster'] {
+    const t = this.cdmTarget(icao);
+    return {
+      stations: this.cdm.masterOf(icao) ?? null,
+      via: 'owner' in t ? (t.owner.callsign ?? null) : null,
+      problem: 'error' in t ? t.error : null,
+    };
+  }
+
+  /** A CDM plugin function (CDM_FUNCTIONS), run in the CDM master's plugin only. */
+  private sendCdm(icao: string, callsign: string, value: string): Promise<CommandResult> {
+    const t = this.cdmTarget(icao);
+    if ('error' in t) return Promise.resolve({ ok: false, error: t.error });
+    const fn = value.split(':')[0];
+    const version = cdmVersionProblem(t.cdmVersion, fn);
+    if (version) return Promise.resolve({ ok: false, error: version });
+    return this.send(icao, 'cdm', callsign, value, undefined, t.link);
   }
 
   /** Full state for one viewer; with viewerCid, readOnly also says whether this viewer may act. */
@@ -642,6 +716,8 @@ export class AirportStateService {
       atis: this.feed?.atis(icao) ?? [],
       stands: { count: s.stands.length, problem: s.standsProblem ?? null, aprons: !!this.aprons?.get(icao) },
       aprons: this.apronList(icao),
+      cdmMaster: this.cdmMasterView(icao),
+      vsid: { version: s.vsidPlugin?.version || null, problem: s.vsidPlugin ? (vsidProblem(s.vsidPlugin) ?? null) : null },
       startupFrequencies: { list: s.startupFrequencies, own: s.frequency, problem: s.startupFrequenciesProblem ?? null },
       flights: s.flights.map((f) => {
         const flight = toEngineFlight(f, s.aircraft);
@@ -736,10 +812,14 @@ export class AirportStateService {
         if (!re.test(msg.value)) return { ok: false, error: `${msg.field}: ${hint}` };
         return this.send(icao, 'setFlightPlan', msg.callsign, `${msg.field}:${msg.value}`);
       }
-      case 'vsidRequest':
+      case 'vsidRequest': {
         // vSID queues runway requests per runway and drops them without one
         if (msg.request.startsWith('RWY ') && !flight.rwy) return { ok: false, error: `${msg.request} needs a departure runway` };
+        const vsidVersion = this.state(icao).vsidPlugin?.version;
+        const tooOld = vsidVersion ? vsidRequestProblem(vsidVersion, msg.request) : undefined;
+        if (tooOld) return { ok: false, error: tooOld };
         return this.broadcastRequest(icao, flight, msg.request);
+      }
       case 'assignSquawk': {
         const vfr = flight.planType?.toUpperCase() === 'V';
         const s = this.state(icao);
@@ -757,7 +837,7 @@ export class AirportStateService {
         // only the TOBT can be removed with an empty time
         if (timed && (msg.time === undefined || (msg.time === '' && msg.action !== 'setTobt')))
           return { ok: false, error: `${msg.action} needs a time (HHMM)` };
-        const r = await this.send(icao, 'cdm', msg.callsign, timed ? `${msg.action}:${msg.time}` : msg.action);
+        const r = await this.sendCdm(icao, msg.callsign, timed ? `${msg.action}:${msg.time}` : msg.action);
         // CDM gives no answer; it shows on the CDM server, so look there more often for a while
         if (r.ok) this.cdm.boost(icao);
         return r;
@@ -779,7 +859,7 @@ export class AirportStateService {
     // picked in the start-up dialog, else the stand's staffed apron, else our own, else the list's first
     const freq = frequency ?? [this.apronOf(icao, flight).apron?.frequency, s.frequency].find((f) => f && list.includes(f)) ?? list[0];
     if (!freq) return { ok: false, error: `silent start-up request: ${s.startupFrequenciesProblem ?? 'no start-up frequencies'}` };
-    const r = await this.send(icao, 'cdm', flight.callsign, `startupClear:${freq}`);
+    const r = await this.sendCdm(icao, flight.callsign, `startupClear:${freq}`);
     if (r.ok) s.startupCleared.set(flight.callsign, Date.now());
     return r;
   }
@@ -790,9 +870,7 @@ export class AirportStateService {
     const since = same ? flight.vsidReq!.since : Math.floor(Date.now() / 1000);
     const r = await this.send(icao, 'setScratchpad', flight.callsign, `.vsid_req_${request}/${since}`);
     if (!r.ok) return r;
-    // a snapshot can catch a broadcast (ours or vSID's) still in the scratchpad: putting it back re-sends the request (loop)
-    const old = (flight.scratchpad ?? '').replace(/\.vsid_req_[^/]*\/\d*/gi, '').trim();
-    return this.send(icao, 'setScratchpad', flight.callsign, old);
+    return this.send(icao, 'setScratchpad', flight.callsign, withoutVsidReq(flight.scratchpad ?? ''));
   }
 
   /** A clearance request ends with the clearance, a start-up request with the start-up, however they were given (app, DCL, ES). */
@@ -832,10 +910,11 @@ export class AirportStateService {
     callsign: string,
     value: string,
     msgType?: PluginCommand['msgType'],
+    to?: PluginLink,
   ): Promise<CommandResult> {
     const actor = actorContext.getStore();
     const before = this.state(icao).flights.find((f) => f.callsign === callsign)?.squawk ?? '';
-    const r = await this.sendToPlugin(icao, action, callsign, value, msgType);
+    const r = await this.sendToPlugin(icao, action, callsign, value, msgType, to);
     if (action === 'assignSquawk' && r.ok) {
       // the command only says "ifr"/"vfr": log the code once the snapshot shows it
       this.state(icao).squawkAudit.set(callsign, { before, by: actor?.cid ?? 'system', ...(actor?.name && { name: actor.name }) });
@@ -851,10 +930,12 @@ export class AirportStateService {
     callsign: string,
     value: string,
     msgType?: PluginCommand['msgType'],
+    /** another link than the master's (CDM master); the caller checked that it may write */
+    to?: PluginLink,
   ): Promise<CommandResult> {
     const s = this.state(icao);
-    const { plugin } = s;
-    const readOnly = this.writeBlocked(s);
+    const plugin = to ?? s.plugin;
+    const readOnly = to ? undefined : this.writeBlocked(s);
     if (!plugin) return Promise.resolve({ ok: false, error: 'plugin not connected' });
     // Second guard next to the plugin's own: nothing reaches ES while it reports read-only.
     if (readOnly) return Promise.resolve({ ok: false, error: readOnly });

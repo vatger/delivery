@@ -1,6 +1,7 @@
 import { PluginFlight } from '../gateway/protocol';
 import {
   buildRoute,
+  compareVersions,
   equipment,
   minutesUntil,
   parseCdm,
@@ -9,6 +10,9 @@ import {
   rnavCapable,
   startupDefault,
   toEngineFlight,
+  vsidProblem,
+  vsidRequestProblem,
+  withoutVsidReq,
 } from './flight';
 
 describe('requestLabels', () => {
@@ -114,6 +118,14 @@ describe('parseCdm', () => {
     expect(parseCdm('140230//140000/////1500/1430/')).toMatchObject({ asrt: '1402', tobt: '1400', ctot: '1500' });
   });
 
+  it('takes 4- and 6-digit times side by side and drops anything shorter or longer (CDM slave data)', () => {
+    // as a CDM slave shows them: TSAT from the server (HHMM), TTOT from the master (HHMMSS), a broken TSAC
+    expect(parseCdm('/21/2100/2105/211800//////A')).toMatchObject({ tobt: '2100', tsat: '2105', ttot: '2118' });
+    expect(parseCdm('/21/2100/2105/211800//////A')?.tsac).toBeUndefined();
+    expect(parseCdm('//2100/21050//')).toMatchObject({ tobt: '2100' });
+    expect(parseCdm('//2100/21050//')?.tsat).toBeUndefined();
+  });
+
   it('ignores empty or foreign annotations', () => {
     expect(parseCdm(undefined)).toBeUndefined();
     expect(parseCdm('')).toBeUndefined();
@@ -197,5 +209,42 @@ describe('buildRoute', () => {
   it('rejects unresolved SID names and bad runways', () => {
     expect(() => buildRoute(route, 'CINDY?S', '18', 'EDDF')).toThrow();
     expect(() => buildRoute(route, 'CINDY8S', 'XX', 'EDDF')).toThrow();
+  });
+});
+
+describe('withoutVsidReq', () => {
+  it('drops a vSID request broadcast (vSID or the CDM plugin, any case) and keeps the rest', () => {
+    expect(withoutVsidReq('.VSID_REQ_STARTUP/1795809174')).toBe('');
+    expect(withoutVsidReq('.vsid_req_No Req/1795809360')).toBe('');
+    expect(withoutVsidReq('.vsid_req_RWY Departure/17958')).toBe('');
+    expect(withoutVsidReq('WAIT FOR TUG')).toBe('WAIT FOR TUG');
+    expect(withoutVsidReq('TUG .VSID_REQ_TAXI/1795809174')).toBe('TUG');
+    expect(withoutVsidReq('')).toBe('');
+    expect(withoutVsidReq('TUG .vsid_req_No Req')).toBe('TUG'); // like the plugin: no time, up to the end
+  });
+});
+
+describe('plugin versions', () => {
+  it('compares versions as read from CDM.dll / vSID.dll, a shorter b covering its patch releases', () => {
+    expect(compareVersions('2.32.1b', '2.32')).toBe(0);
+    expect(compareVersions('2.31', '2.32')).toBe(-1);
+    expect(compareVersions('0.16.0', '0.15.0.1')).toBe(1);
+    expect(compareVersions('', '0.16')).toBeUndefined();
+  });
+
+  it('says why the request sync with vSID may fail, nothing without vSID', () => {
+    expect(vsidProblem({ loaded: false, version: '', loadedFirst: false })).toBeUndefined();
+    expect(vsidProblem({ loaded: true, version: '0.16.0', loadedFirst: false })).toBeUndefined();
+    expect(vsidProblem({ loaded: true, version: '0.15.0.1', loadedFirst: false })).toBeUndefined();
+    expect(vsidProblem({ loaded: true, version: '0.16.0', loadedFirst: true })).toMatch(/loaded before Delivery/);
+    expect(vsidProblem({ loaded: true, version: '', loadedFirst: false })).toMatch(/not recognised/);
+    expect(vsidProblem({ loaded: true, version: '0.17.0', loadedFirst: false })).toMatch(/not known to Delivery yet/);
+  });
+
+  it('refuses RWY Departure for a vSID before 0.16', () => {
+    expect(vsidRequestProblem('0.15.0.1', 'RWY Departure')).toBe('RWY Departure needs vSID 0.16 or newer, 0.15.0.1 is loaded');
+    expect(vsidRequestProblem('0.16.0', 'RWY Departure')).toBeUndefined();
+    expect(vsidRequestProblem('0.15.0.1', 'Startup')).toBeUndefined();
+    expect(vsidRequestProblem('', 'RWY Departure')).toBeUndefined();
   });
 });

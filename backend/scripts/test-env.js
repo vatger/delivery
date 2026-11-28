@@ -1,7 +1,8 @@
 // Isolated test environment: builds backend/dist-test, starts it with a fresh data folder and the fake plugin.
 // node scripts/test-env.js [port]   default 8090; frontend: launch.json "frontend-test" (8090) or "frontend-cdm" (8091)
 // --no-build skips the build. Env for the fake plugin (READONLY=1, ONLINE=…, GRP_STANDS=…, VERSION=…) is passed on,
-// CDM_SERVER_URL=off if the vIFF server is unreachable. Ctrl+C (or killing this process) stops both.
+// CDM_SERVER_URL=off if the vIFF server is unreachable, CDM_MASTERS=EDDF:<login> for another CDM master (default the
+// fake plugin's EDDF_DEL). Ctrl+C (or killing this process) stops both.
 const { spawn, spawnSync } = require('node:child_process');
 const fs = require('node:fs');
 const os = require('node:os');
@@ -42,6 +43,8 @@ const children = [
     DEV_LOGIN: '1',
     VATSIM_FEED_CHECK: 'off',
     DATA_DIR: data,
+    // the fake plugin's login as CDM master; CDM_MASTERS= (empty) asks the real vIFF server instead
+    CDM_MASTERS: process.env.CDM_MASTERS ?? 'EDDF:EDDF_DEL',
   }),
   // reconnects every 2 s, so it may start before the backend listens
   run('plugin', 'scripts/fake-plugin.js', [String(port)], { VSID_DIR: process.env.VSID_DIR ?? path.join(backend, 'fixtures') }),

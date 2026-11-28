@@ -24,7 +24,7 @@ using namespace EuroScopePlugIn;
 
 // Backend URL, changed with ".delivery server <url>" (saved in the ES settings).
 static const char* DEFAULT_SERVER = "ws://localhost:8080";
-static const char* VERSION = "0.26";
+static const char* VERSION = "0.27";
 // Departures beyond this are no longer sent to the backend (see GoneReason).
 static const int MAX_GROUND_SPEED_KT = 50;
 static const double MAX_DISTANCE_NM = 5.0;
@@ -40,6 +40,7 @@ static const int TOPSKY_ASSIGN_SQUAWK = 667;
 // strip annotation and vIFF server sync stay in charge. It acts on the ASEL flight and only for "AtcMe" positions.
 static const char* CDM_PLUGIN = "CDM Plugin";
 // The set* functions are the receivers of the CDM plugin's edit popups and take the time (HHMM) as ItemString.
+// Keep CDM_INTERFACE.md (the note for the CDM developer) and CDM_OLDEST/CDM_NEWEST in the backend in step with this list.
 static const std::map<std::string, int> CDM_FUNCTIONS = {
     { "readyTobt", 114 }, { "asrtRea", 155 }, { "setRea", 139 }, { "removeRea", 138 }, { "setTobt", 116 },
     { "toggleAsrt", 107 }, // same as "Toggle Ready Start-up" (106) in the CDM plugin
@@ -66,6 +67,20 @@ static const std::map<std::string, std::string> GROUND_STATE_CODES = {
     { "TXIN", "TXIN" }, { "PARK", "PARK" },
 };
 static bool IsGrpOnlyState(const std::string& s) { return s == "ONFREQ" || s == "DE-ICE" || s == "LINEUP"; }
+// The scratchpad without a vSID request broadcast (".vsid_req_<type>/<n>", any case). vSID and the CDM plugin's vSID
+// mode leave theirs in the scratchpad for a moment; restoring it after our own broadcast would send it again.
+static std::string WithoutVsidReq(std::string sp) {
+    std::string low = sp;
+    for (char& ch : low) ch = (char)tolower((unsigned char)ch);
+    for (size_t p; (p = low.find(".vsid_req_")) != std::string::npos;) {
+        size_t end = low.find('/', p);
+        end = end == std::string::npos ? low.size() : end + 1;
+        while (end < low.size() && isdigit((unsigned char)low[end])) end++;
+        sp.erase(p, end - p); low.erase(p, end - p);
+    }
+    size_t a = sp.find_first_not_of(' '), b = sp.find_last_not_of(' ');
+    return a == std::string::npos ? "" : sp.substr(a, b - a + 1);
+}
 // GRP sets a matching ES state along with its own (e.g. DE-ICE -> TAXI); that echo must not end the GRP state.
 static const DWORD GRP_ECHO_MS = 3000;
 
@@ -124,6 +139,38 @@ static std::string DirOf(HMODULE m) {
     GetModuleFileNameA(m, p, MAX_PATH);
     std::string s(p);
     return s.substr(0, s.find_last_of("\\/"));
+}
+// CDM.dll and vSID.dll have no version resource. Their CPlugIn arguments (name, version, author, licence) lie next to
+// each other in the DLL, in an order that differs between builds, so the version is the neighbour of the author that
+// looks like one. CDM keeps them as zero-padded C strings: "GPL v3\0\0Roger Puig\0\02.32b\0" (2.30.3, 2.32b). vSID
+// keeps them as 32-bit std::string objects of 24 bytes (16-byte buffer, size, capacity): "0.15.0.1" one slot before
+// "Gameagle" (0.15.0.1), "0.16.0" one slot after it (0.16.0). "" when not found.
+static bool LooksLikeVersion(const std::string& v) {
+    return !v.empty() && v.size() <= 15 && isdigit((unsigned char)v[0]) && v.find('.') != std::string::npos
+        && v.find_first_not_of("0123456789.abcdefghijklmnopqrstuvwxyz") == std::string::npos;
+}
+static std::string PluginVersionNextTo(HMODULE m, const char* author) {
+    char p[MAX_PATH] = { 0 };
+    GetModuleFileNameA(m, p, MAX_PATH);
+    std::string dll = ReadFile(p);
+    const std::string key = std::string(1, '\0') + author + std::string(1, '\0');
+    // up to 16 bytes from q, to the first zero
+    auto at = [&](size_t q) { return q < dll.size() ? dll.substr(q, (std::min)(dll.find('\0', q), q + 16) - q) : std::string(); };
+    for (size_t k = dll.find(key); k != std::string::npos; k = dll.find(key, k + 1)) {
+        size_t a = k + 1, len = key.size() - 2;
+        std::vector<std::string> cands;
+        size_t s = dll.find_first_not_of('\0', a + len); // next C string
+        if (s != std::string::npos && s <= a + len + 8) cands.push_back(at(s));
+        size_t e = dll.find_last_not_of('\0', k); // previous C string
+        if (e != std::string::npos && e + 8 >= k) {
+            size_t b = dll.find_last_of('\0', e);
+            cands.push_back(dll.substr(b + 1, e - b));
+        }
+        if (a >= 24) cands.push_back(at(a - 24)); // std::string slots
+        cands.push_back(at(a + 24));
+        for (const std::string& v : cands) if (LooksLikeVersion(v)) return v;
+    }
+    return "";
 }
 static std::string FullPath(const std::string& p) {
     char out[MAX_PATH] = { 0 };
@@ -245,6 +292,8 @@ class CDeliveryPlugin : public CPlugIn {
     // ES notifies plugins in load order, and vSID restores the scratchpad inside its own notification: loaded
     // before us, it has wiped its request broadcast by the time we read it
     bool vsidLoadedFirst = GetModuleHandleA("vSID.dll") != nullptr;
+    bool vsidPresent = vsidLoadedFirst; // vSID loaded right now, checked every second (OnTimer)
+    bool cdmPresent = GetModuleHandleA("CDM.dll") != nullptr;
 
     // Hoppie worker: all fields below hmu are shared between ES' thread and the worker.
     struct HoppieSend { std::string id, to, type, packet; };
@@ -362,8 +411,13 @@ class CDeliveryPlugin : public CPlugIn {
         // RNAV_List.json sits next to ICAO_Aircraft.json in the vSID plugin folder
         std::string rnavFile = aircraft.substr(0, aircraft.find_last_of("\\/") + 1) + "RNAV_List.json";
         std::string rnav = n > 0 && !aircraft.empty() && IsFile(rnavFile) ? ReadFile(rnavFile) : "";
+        // the loaded vSID itself: its version (request types) and whether it was loaded first (its broadcasts never reach us)
+        HMODULE v = GetModuleHandleA("vSID.dll");
+        std::string version = v ? PluginVersionNextTo(v, "Gameagle") : "";
         Send(std::string("{\"type\":\"vsid\",\"path\":") + JStr(dir) + ",\"files\":[" + files + "],\"aircraft\":" + JStr(acft) + ",\"rnavList\":" + JStr(rnav)
-            + ",\"error\":" + JStr(error) + "}");
+            + ",\"error\":" + JStr(error) + ",\"loaded\":" + (v ? "true" : "false") + ",\"version\":" + JStr(version)
+            + ",\"loadedFirst\":" + (vsidLoadedFirst ? "true" : "false") + "}");
+        if (v) Log("vSID plugin " + (version.empty() ? std::string("version unknown") : version) + (vsidLoadedFirst ? ", loaded before this plugin" : ""));
         Log(n > 0 ? "sent " + std::to_string(n) + " vSID configs from " + dir + (acft.empty() ? " (no ICAO_Aircraft.json, mtow rules never match)" : "")
                   : "vSID configs: " + error + " - the server config applies");
     }
@@ -435,14 +489,19 @@ class CDeliveryPlugin : public CPlugIn {
     }
 
     // The CDMconfig.xml next to the loaded CDM.dll; the backend takes the airport's <StartupFrequencies> from it.
+    // Also the CDM plugin's version: the backend runs only the CDM functions that version has.
     void SendCdmConfig() {
-        std::string file, content, error;
+        std::string file, content, error, version;
         HMODULE c = GetModuleHandleA("CDM.dll");
         if (!c) error = "the CDM plugin is not loaded";
-        else if (!IsFile(file = DirOf(c) + "\\CDMconfig.xml")) { error = "no " + file; file.clear(); }
-        else content = ReadFile(file);
-        Send(std::string("{\"type\":\"cdmConfig\",\"path\":") + JStr(file) + ",\"content\":" + JStr(content) + ",\"error\":" + JStr(error) + "}");
-        Log(error.empty() ? "sent " + file : "CDM config: " + error);
+        else {
+            version = PluginVersionNextTo(c, "Roger Puig");
+            if (!IsFile(file = DirOf(c) + "\\CDMconfig.xml")) { error = "no " + file; file.clear(); }
+            else content = ReadFile(file);
+        }
+        Send(std::string("{\"type\":\"cdmConfig\",\"path\":") + JStr(file) + ",\"content\":" + JStr(content) + ",\"error\":" + JStr(error)
+            + ",\"version\":" + JStr(version) + "}");
+        Log((error.empty() ? "sent " + file : "CDM config: " + error) + (c ? ", CDM plugin " + (version.empty() ? std::string("version unknown") : version) : ""));
     }
 
     // ES's ICAO_Airlines.txt and ICAO_Airports.txt: the package's ICAO folder (Plugins\<this plugin>\..\..\ICAO), else
@@ -611,7 +670,7 @@ class CDeliveryPlugin : public CPlugIn {
             if (!GROUND_STATE_CODES.count(value)) error = "unknown ground state " + value;
             else {
                 CFlightPlanControllerAssignedData a = fp.GetControllerAssignedData();
-                std::string old = a.GetScratchPadString();
+                std::string old = WithoutVsidReq(a.GetScratchPadString());
                 if (!a.SetScratchPadString(value.c_str()) || !a.SetScratchPadString(old.c_str())) error = "SetScratchPadString failed";
                 else NoteGroundState(cs, value);
             }
@@ -1022,6 +1081,17 @@ public:
             Disconnect();
         }
         CheckAirport();
+        // vSID unloaded or loaded since: once unloaded, a vSID loaded again comes after us; the backend hears it
+        if (bool present = GetModuleHandleA("vSID.dll") != nullptr; present != vsidPresent) {
+            vsidPresent = present;
+            if (!present) vsidLoadedFirst = false;
+            if (alive) SendVsid();
+        }
+        // likewise CDM: its version decides which CDM functions the backend runs
+        if (bool present = GetModuleHandleA("CDM.dll") != nullptr; present != cdmPresent) {
+            cdmPresent = present;
+            if (alive) SendCdmConfig();
+        }
         if (!hWs && !authFailed && counter % 10 == 0 && !airport.empty()) Connect();
         if (alive && MyCallsign() != helloCallsign) SendHello();
         std::vector<std::string> hoppieFrames;
