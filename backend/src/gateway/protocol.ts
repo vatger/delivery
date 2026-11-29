@@ -75,7 +75,7 @@ export const FLIGHT_PLAN_FIELDS = {
 export type FlightPlanField = keyof typeof FLIGHT_PLAN_FIELDS;
 
 /** The plugin version this backend speaks to; keep equal to VERSION in plugin/DeliveryPlugin.cpp (checked by a test). */
-export const PLUGIN_VERSION = '0.28';
+export const PLUGIN_VERSION = '0.29';
 
 /** Local paths reach every UI client; the Windows user folder would show the controller's (often real) name (#64). */
 export const hideUserDir = (s: string) => s.replace(/[a-z]:[\\/]users[\\/][^\\/]+/gi, '%USERPROFILE%');
@@ -146,6 +146,8 @@ export const pluginMessageSchema = z.discriminatedUnion('type', [
     airports: z.string().max(5_000_000),
     error: localPath.default(''),
   }),
+  /** VFPC's Sid.json (plugin 0.29): Plugins\VFPC next to Delivery, else next to a loaded VFPC.dll; path "" with error if none */
+  z.object({ type: z.literal('vfpc'), path: localPath, content: z.string().max(5_000_000), error: localPath.default('') }),
   z.object({
     type: z.literal('vsid'),
     path: localPath,

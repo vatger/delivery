@@ -88,6 +88,11 @@ export function TopBar({
             vSID {state.vsid.version ?? '?'} ⚠
           </span>
         )}
+        {state?.pluginConnected && state.vfpc.problem && (
+          <span title={`No VFPC check: ${state.vfpc.problem}`} className="font-mono font-medium text-amber-300">
+            VFPC ⚠
+          </span>
+        )}
         {state?.pluginConnected && state.readOnly && (
           <span
             title={`${state.readOnly}. Nothing is written to EuroScope.`}

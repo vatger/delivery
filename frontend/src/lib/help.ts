@@ -16,7 +16,7 @@ export const COMMANDS: { cmd: string; text: string }[] = [
   },
   {
     cmd: '.delivery vsid [<folder> | auto]',
-    text: 'Sends the vSID airport configs again; with a folder uses that one (vsid/vSID Airportconfig).',
+    text: 'Sends the vSID airport configs and the VFPC Sid.json again; with a folder uses that vSID folder (vsid/vSID Airportconfig).',
   },
   { cmd: '.delivery grp [<file> | auto]', text: 'Sends the GRP stands again (GRpluginStands.txt), for the apron frequency.' },
   {
@@ -43,7 +43,7 @@ export const STEPS = [
 ];
 
 export const OPTIONAL =
-  'Optional in EuroScope: CCAMS or TopSky (squawks), CDM plugin (TOBT/TSAT, CDM menu M), Ground Radar plugin (ground states, stands), vSID folder (SID rules), Hoppie logon (DCL), TopSkyCPDLC.txt (PDC text when the admin area has none).';
+  'Optional in EuroScope: CCAMS or TopSky (squawks), CDM plugin (TOBT/TSAT, CDM menu M), Ground Radar plugin (ground states, stands), vSID folder (SID rules), VFPC Sid.json (flight plan check), Hoppie logon (DCL), TopSkyCPDLC.txt (PDC text when the admin area has none).';
 
 export const LEGEND: { status: Status; text: string }[] = [
   { status: 'nosid', text: 'No rule matches – pick a SID by hand' },

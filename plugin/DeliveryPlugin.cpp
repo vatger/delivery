@@ -1,6 +1,6 @@
 // Delivery plugin: reports departures of its airport (see DetectAirport) to the backend over WebSocket and executes its commands in ES.
 // Protocol: one JSON object per text frame, see backend/src/gateway/protocol.ts.
-//   plugin -> server: hello, sids (sector file SIDs, once per connection), vsid, stands, dcl, cdmConfig, icao, snapshot (every 5 s and after commands), result
+//   plugin -> server: hello, sids (sector file SIDs, once per connection), vsid, stands, dcl, cdmConfig, vfpc, icao, snapshot (every 5 s and after commands), result
 //   server -> plugin: {"type":"cmd","id":..,"action":"setRoute|setSquawk|setClearedAlt|setCleared|assignSquawk|setGroundState|setScratchpad|hoppieSend|cdm|dclAllowed|dcl|hoppieLogon|setFlightPlan","callsign":..,"value":..}
 //   plugin -> server: hoppie (raw answer of a Hoppie poll); the DCL logic itself lives in the backend.
 #include <windows.h>
@@ -24,7 +24,7 @@ using namespace EuroScopePlugIn;
 
 // Backend URL, changed with ".delivery server <url>" (saved in the ES settings).
 static const char* DEFAULT_SERVER = "ws://localhost:8080";
-static const char* VERSION = "0.28";
+static const char* VERSION = "0.29";
 // Departures beyond this are no longer sent to the backend (see GoneReason).
 static const int MAX_GROUND_SPEED_KT = 50;
 static const double MAX_DISTANCE_NM = 5.0;
@@ -357,6 +357,7 @@ class CDeliveryPlugin : public CPlugIn {
         SendStands();
         SendDclTexts();
         SendCdmConfig();
+        SendVfpc();
         SendIcaoNames();
         return true;
     }
@@ -488,6 +489,17 @@ class CDeliveryPlugin : public CPlugIn {
         Log(n > 0 ? "sent " + std::to_string(n) + " DCL texts from " + file : "DCL texts: " + error);
     }
 
+    // VFPC's Sid.json: Plugins\VFPC next to this plugin's folder, else next to a loaded VFPC.dll. The backend checks
+    // the flight plans against it.
+    void SendVfpc() {
+        std::string file = FullPath(DirOf((HMODULE)&__ImageBase) + "\\..\\VFPC\\Sid.json"), content, error;
+        if (HMODULE v = GetModuleHandleA("VFPC.dll"); !IsFile(file) && v) file = DirOf(v) + "\\Sid.json";
+        if (IsFile(file)) content = ReadFile(file);
+        else { error = "no " + file; file.clear(); }
+        Send(std::string("{\"type\":\"vfpc\",\"path\":") + JStr(file) + ",\"content\":" + JStr(content) + ",\"error\":" + JStr(error) + "}");
+        Log(error.empty() ? "sent " + file : "VFPC: " + error);
+    }
+
     // The CDMconfig.xml next to the loaded CDM.dll; the backend takes the airport's <StartupFrequencies> from it.
     // Also the CDM plugin's version: the backend runs only the CDM functions that version has.
     void SendCdmConfig() {
@@ -561,6 +573,7 @@ class CDeliveryPlugin : public CPlugIn {
         SendStands();
         SendDclTexts();
         SendCdmConfig();
+        SendVfpc();
         SendIcaoNames();
         sidsSent = false;
     }
@@ -1015,8 +1028,8 @@ public:
                 vsidFolder = _stricmp(arg.c_str(), "auto") == 0 ? "" : arg;
                 SaveDataToSettings("VsidFolder", "Delivery: vSID airport config folder", vsidFolder.c_str());
             }
-            if (alive) SendVsid();
-            else Log("not connected; the vSID configs are sent when the backend connection is up");
+            if (alive) { SendVsid(); SendVfpc(); }
+            else Log("not connected; the vSID configs and VFPC Sid.json are sent when the backend connection is up");
             return true;
         }
         if (_strnicmp(s.c_str(), ".delivery airport", 17) == 0 && (s.size() == 17 || s[17] == ' ')) {

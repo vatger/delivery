@@ -19,6 +19,7 @@ import {
 } from '../gateway/protocol';
 import { RulesService } from '../rules/rules.service';
 import { Suggestion } from '../rules/types';
+import { checkVfpc, parseVfpc, type VfpcConfig, type VfpcResult } from '../rules/vfpc';
 import { CdmServerService, cdmVersionProblem, startupFrequencies } from './cdm-server.service';
 import { CommandResult, DclDesk, DclHost, DclView } from './dcl-desk';
 import {
@@ -67,6 +68,8 @@ export interface FlightView extends Omit<PluginFlight, 'cdm'> {
   dcl?: DclView;
   /** open vSID request: queue label ("C2"), type and unix seconds it was made */
   request?: { label: string; type: string; since: number };
+  /** VFPC check of the SID ES has; missing for VFR, without Sid.json or when the airport is not in it */
+  vfpc?: VfpcResult;
 }
 
 export interface StateMessage {
@@ -101,6 +104,8 @@ export interface StateMessage {
   cdmMaster: { stations: string[] | null; via: string | null; problem: string | null };
   /** the owner's vSID plugin: version (null = none or not recognised) and why the request sync may fail (null = fine) */
   vsid: { version: string | null; problem: string | null };
+  /** why the owner's VFPC Sid.json cannot be used (null when fine or there is none) */
+  vfpc: { problem: string | null };
   /** start-up frequencies of the CDM plugin (CDMconfig.xml) for silent requests, the controller's own, why there are none */
   startupFrequencies: { list: string[]; own: string; problem: string | null };
   /** Hoppie DCL station run by the plugin; null before plugin 0.10 */
@@ -184,6 +189,9 @@ interface AirportState {
   startupFrequenciesProblem?: string;
   /** the master's CDM plugin version from its cdmConfig ("" = not loaded or not recognised) */
   cdmVersion: string;
+  /** the owner's VFPC Sid.json, or why it is invalid */
+  vfpc?: VfpcConfig;
+  vfpcProblem?: string;
   /** silent start-up requests approved here: when, by callsign */
   startupCleared: Map<string, number>;
 }
@@ -446,6 +454,7 @@ export class AirportStateService {
       s.pluginVersion = undefined;
       s.vsidProblem = undefined;
       s.vsidPlugin = undefined;
+      s.vfpc = s.vfpcProblem = undefined;
       s.dcl.forgetTopsky();
       s.cdmVersion = '';
       this.rules.config.setLive(icao);
@@ -516,6 +525,7 @@ export class AirportStateService {
     s.aircraft = undefined;
     s.vsidProblem = undefined;
     s.vsidPlugin = undefined;
+    s.vfpc = s.vfpcProblem = undefined;
     s.dcl.forgetTopsky();
     this.rules.config.setLive(icao);
     // a co-controller takes over, one that may write first
@@ -634,6 +644,15 @@ export class AirportStateService {
       case 'vsid':
         this.useVsid(icao, msg);
         break;
+      case 'vfpc': {
+        const s = this.state(icao);
+        const r = msg.path ? parseVfpc(decodePluginFile(msg.content)) : {};
+        s.vfpc = r.config;
+        s.vfpcProblem = r.error;
+        if (!msg.path) this.log.log(`${icao} no VFPC Sid.json: ${msg.error}`);
+        if (r.error) this.log.warn(`${icao} ${r.error}`);
+        break;
+      }
       case 'hoppie':
         this.state(icao).dcl.poll(msg.raw);
         break;
@@ -719,6 +738,7 @@ export class AirportStateService {
       cdmMaster: this.cdmMasterView(icao),
       vsid: { version: s.vsidPlugin?.version || null, problem: s.vsidPlugin ? (vsidProblem(s.vsidPlugin) ?? null) : null },
       startupFrequencies: { list: s.startupFrequencies, own: s.frequency, problem: s.startupFrequenciesProblem ?? null },
+      vfpc: { problem: s.vfpcProblem ?? null },
       flights: s.flights.map((f) => {
         const flight = toEngineFlight(f, s.aircraft);
         const strip = parseCdm(f.cdm);
@@ -739,6 +759,7 @@ export class AirportStateService {
           ...this.apronOf(icao, f),
           destName: s.icao?.airports.get(f.dest),
           airline: airlineOf(s.icao, f.callsign),
+          vfpc: checkVfpc(s.vfpc, f.origin, f, f.sid),
         };
       }),
       allSids: this.rules.allSids(icao),

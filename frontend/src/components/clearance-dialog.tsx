@@ -82,6 +82,9 @@ export function ClearanceDialog({ row, transAlt, atis, onClose, onConfirm, onRej
       warnings.push(`Differs from the suggestion ${row.best.sid}/${row.best.rwy}.`);
     const candidate = f?.suggestion.candidates.find((c) => c.sid === plan.sid && c.rwy === plan.rwy);
     if (candidate && !candidate.equipOk) warnings.push('SID does not fit the aircraft equipment.');
+    // VFPC checked the SID ES has; a SID this clearance replaces is checked anew once written
+    if (f?.vfpc?.fails.length && f.sid.toUpperCase() === plan.sid)
+      warnings.push(`VFPC ${f.vfpc.fails.join(' ')}: ${f.vfpc.reasons.join('; ')}.`);
   }
 
   return (
