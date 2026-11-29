@@ -100,11 +100,6 @@ clearance flag, squawk via CCAMS/TopSky and CDM functions only via `StartTagFunc
 - Initial climb: variant > letter > SID > `maxInitialClimb`.
 - Deliberate differences from vSID are commented in `engine.ts`; keep them unless the user decides otherwise.
 
-## Notes for Claude
-
-- `PLAN.md` (local, German) is the running status log: read its last sections when resuming bigger work, and append a
-  dated entry after finishing a feature (what changed, plugin version, what still needs testing in real ES).
-
 ## Workflow
 
 - **Backlog = GitHub Issues** of `vatger/delivery` (template `.github/ISSUE_TEMPLATE/observation.yml`: type, where,
