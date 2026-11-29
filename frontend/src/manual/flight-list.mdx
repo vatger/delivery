@@ -42,6 +42,7 @@ Hover a column header for a short description.
 - **TOBT / TSAT / ASRT / CTOT / CDM** – CDM times and network status. TOBT falls back to the filed EOBT.
 - **Type, WTC, ADES** – aircraft type, wake turbulence category, destination.
 - **RWY, SID, CFL, SQK** – what goes into the clearance. Amber means a suggestion not yet in EuroScope.
+  An empty SQK asks CCAMS/TopSky for a new code; a spinner shows until it arrives.
 - **GND** – ground state from EuroScope / the Ground Radar plugin.
 - **Apron** – apron frequency the flight goes to, from its GRP stand.
 - **DCL** – datalink state, see below.
@@ -57,8 +58,10 @@ panel also shows every matching SID variant for the selected flight; clicking on
 
 <Shot src={topBar} alt="Top bar: airport, UTC, connection state, runways, departures per runway, then the switches." />
 
-Airport and UTC, the connection to backend and EuroScope, where the SID config comes from (`CFG vSID`), the DCL
-station, departure and arrival runways and departures per runway (start-up given until line-up), then:
+Airport and UTC, the connection to backend and EuroScope, where the SID config comes from (`CFG vSID`), the CDM
+master (`CDM EDDF_DEL`, see CDM below), an amber `vSID ⚠` when vSID was loaded before Delivery or its version is
+unknown, the DCL station (click it to switch DCL and set the Hoppie logon code, see DCL below), departure and arrival
+runways and departures per runway (start-up given until line-up), then:
 
 - **LVP** – low visibility procedures; changes which SIDs apply.
 - **no CCAMS/TopSky** – only shown when neither is loaded: then new flights get no squawk.
@@ -123,7 +126,7 @@ UNABLE in red, STANDBY …). `T/O` means the pilot did not answer in time.
 
 With the CDM plugin loaded the list shows its times. <Kbd>M</Kbd> opens the CDM menu with every CDM function;
 <Kbd>T</Kbd>, <Kbd>B</Kbd>, <Kbd>E</Kbd> and <Kbd>N</Kbd> are shortcuts for the common ones (see above). A
-spinner means the CDM plugin has not answered yet.
+spinner means the CDM plugin has not answered yet. Without a CDM master the menu says so on top.
 
 CDM functions run only in the EuroScope of the CDM master, as listed by the vIFF server: never on a CDM slave,
 whose CDM plugin works from the master's data. The master can be any controller connected to Delivery for the
