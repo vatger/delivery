@@ -60,7 +60,7 @@ panel also shows every matching SID variant for the selected flight; clicking on
 
 Airport and UTC, the connection to backend and EuroScope, where the SID config comes from (`CFG vSID`), the CDM
 master (`CDM EDDF_DEL`, see CDM below), an amber `vSID ⚠` when vSID was loaded before Delivery or its version is
-unknown, the DCL station (click it to switch DCL and set the Hoppie logon code, see DCL below), departure and arrival
+unknown, an amber `VFPC ⚠` when the VFPC Sid.json cannot be read, the DCL station (click it to switch DCL and set the Hoppie logon code, see DCL below), departure and arrival
 runways and departures per runway (start-up given until line-up), then:
 
 - **LVP** – low visibility procedures; changes which SIDs apply.
@@ -97,6 +97,15 @@ active areas and LVP, and writes the best SID, runway and initial climb into Eur
 on its own; new flights also get a squawk from CCAMS or TopSky on their own. When no rule matches the flight is marked **no SID**. <Kbd>S</Kbd> opens the SID picker for
 the current runway (<Kbd>Tab</Kbd> changes the runway), <Kbd>R</Kbd> picks a runway first. A SID picked by hand
 stays.
+
+The SID EuroScope has is also checked against the VFPC `Sid.json` (from `Plugins\VFPC` next to the Delivery folder,
+else next to a loaded VFPC plugin), as the VFPC tag item does: a red mark next to the SID shows what fails – `SID`
+(no entry fits route or destination), `ENG` (engine type), `E/O` (even/odd level), `MIN`/`MAX` (level),
+`FLR` (forbidden level, amber), `NAV` (equipment). Hover it, or see the detail panel, for the reason; the clearance
+dialog repeats it as a warning. It only informs: the clearance still goes out. Delivery reads the file as it is meant:
+`forbidden_fls` may be a single level, airways and waypoints must appear as whole words in the route, every letter of
+`engine` counts, and an entry whose engine type does not fit passes on to the next one. VFR flights and airports
+missing from the file are not checked. After editing the file, `.delivery vsid` sends it again.
 
 <Shot src={sidPicker} alt="SID picker for a flight without a matching rule: SIDs of its waypoint first, then every other SID from the runway." />
 

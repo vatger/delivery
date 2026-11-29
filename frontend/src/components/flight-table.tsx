@@ -454,8 +454,9 @@ function FlightRow({
           <NoSidReason row={row} />
         ) : (
           <span className="flex min-w-0 items-center gap-1.5">
-            <span className={cn('truncate', sidChanges && 'text-amber-300')}>{shown?.sid ?? '–'}</span>
+            <span className={cn('shrink-0', sidChanges && 'text-amber-300')}>{shown?.sid ?? '–'}</span>
             {row.manual && <span className="rounded bg-sky-400/15 px-1 font-sans text-[10px] uppercase text-sky-300">manual</span>}
+            <VfpcBadge vfpc={f.vfpc} />
           </span>
         ),
         { disabled: status === 'vfr', title: 'SID (S)' },
@@ -782,6 +783,23 @@ function Hint({ className, title, children }: { className?: string; title?: stri
   return (
     <span title={title} className={cn('rounded px-1.5 py-0.5 font-medium whitespace-nowrap', className)}>
       {children}
+    </span>
+  );
+}
+
+/** Failed VFPC check of the ES SID; amber when only a forbidden level fails, like the VFPC tag item. */
+function VfpcBadge({ vfpc }: { vfpc: Row['flight']['vfpc'] }) {
+  if (!vfpc?.fails.length) return null;
+  const onlyLevel = vfpc.fails.every((c) => c === 'FLR');
+  return (
+    <span
+      title={`VFPC: ${vfpc.reasons.join('; ')}`}
+      className={cn(
+        'min-w-0 truncate rounded px-1 font-sans text-[10px] uppercase',
+        onlyLevel ? 'bg-amber-400/15 text-amber-300' : 'bg-red-500/20 text-red-300',
+      )}
+    >
+      {vfpc.fails.join(' ')}
     </span>
   );
 }

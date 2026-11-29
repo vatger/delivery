@@ -306,6 +306,9 @@ function connect() {
     ws.send(
       JSON.stringify({ type: 'cdmConfig', path: 'CDMconfig.xml', content: cdmXml, error: '', version: process.env.CDM_VERSION ?? '2.32b' }),
     );
+    // like plugin 0.29: VFPC's Sid.json (VFPC=<file>, default the test fixture)
+    const vfpcFile = process.env.VFPC ?? path.join(__dirname, '../fixtures/vfpc-sid.json');
+    ws.send(JSON.stringify({ type: 'vfpc', path: vfpcFile, content: fs.readFileSync(vfpcFile, 'latin1'), error: '' }));
     // like plugin 0.26: ES's ICAO_Airlines.txt / ICAO_Airports.txt (Windows-1252, one char per byte)
     ws.send(
       JSON.stringify({

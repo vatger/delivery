@@ -42,6 +42,11 @@ export function DetailPanel({ row, transAlt, onPick }: { row?: Row; transAlt: nu
           {f.dcl && ` · DCL ${f.dcl.answer ?? f.dcl.status}`}
           {row.current && ` · ES: ${row.current.sid}/${row.current.rwy}`}
         </p>
+        {f.vfpc && (
+          <p className={cn('text-xs', f.vfpc.fails.length ? 'text-red-300' : 'text-emerald-300')}>
+            VFPC {f.vfpc.fails.length ? `${f.vfpc.fails.join(' ')}: ${f.vfpc.reasons.join('; ')}` : `OK (${f.vfpc.sid})`}
+          </p>
+        )}
       </div>
 
       <div className="space-y-1.5">

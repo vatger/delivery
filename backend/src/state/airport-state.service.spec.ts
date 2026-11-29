@@ -424,6 +424,19 @@ describe('AirportStateService', () => {
     expect(state.view('EDDF').flights).toEqual([]);
   });
 
+  it('checks the ES SID against the owner VFPC Sid.json until the plugin leaves', () => {
+    const plugin = connect();
+    state.handlePluginMessage('EDDF', { type: 'snapshot', airport: 'EDDF', runways: { dep: ['18'], arr: [] }, flights: [DLH8EE] });
+    expect(state.view('EDDF').flights[0].vfpc).toBeUndefined();
+    const sidJson = '[{"icao":"EDDF","sids":{"CINDY":[{"direction":"ANY","max_fl":220,"airways":["T104"]}]}}]';
+    state.handlePluginMessage('EDDF', { type: 'vfpc', path: 'Sid.json', content: sidJson, error: '' });
+    expect(state.view('EDDF').flights[0].vfpc).toEqual({ sid: 'CINDY', fails: ['MAX'], reasons: ['FL230 above maximum FL220'] });
+    state.handlePluginMessage('EDDF', { type: 'vfpc', path: 'Sid.json', content: '[', error: '' });
+    expect(state.view('EDDF').vfpc.problem).toMatch(/not valid JSON/);
+    state.pluginDisconnected('EDDF', plugin.link);
+    expect(state.view('EDDF').vfpc.problem).toBeNull();
+  });
+
   it('shows CDM server times, with locally set annotation values taking precedence', () => {
     connect();
     cdm.set(

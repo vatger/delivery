@@ -52,6 +52,8 @@ export interface FlightView {
   endurance?: string;
   /** open vSID request: queue label ("C2"), type and unix seconds it was made */
   request?: { label: string; type: string; since: number };
+  /** VFPC check of the SID ES has (fails empty = OK); missing for VFR, without Sid.json or airport not in it */
+  vfpc?: { sid: string; fails: ('SID' | 'ENG' | 'E/O' | 'MIN' | 'MAX' | 'FLR' | 'NAV')[]; reasons: string[] };
   /** default for "start-up approved" with the clearance; missing once past start-up */
   startup?: { approved: boolean; reason: string };
   /** GRP stand from the aircraft position */
@@ -146,6 +148,8 @@ export interface StateMessage {
   cdmMaster: { stations: string[] | null; via: string | null; problem: string | null };
   /** the owner's vSID plugin: version (null = none or not recognised) and why the request sync may fail (null = fine) */
   vsid: { version: string | null; problem: string | null };
+  /** why the owner's VFPC Sid.json cannot be used (null when fine or there is none) */
+  vfpc: { problem: string | null };
   /** start-up frequencies of the CDM plugin (CDMconfig.xml) for silent requests, the controller's own, why there are none */
   startupFrequencies: { list: string[]; own: string; problem: string | null };
   /** ATIS stations from the VATSIM feed, DEP / combined first; kind null = combined ATIS */
