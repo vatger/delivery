@@ -1,7 +1,7 @@
 /** Single source for the help dialog and the footer hints. */
 export const SHORTCUTS: { keys: string[]; label: string; footer?: string }[] = [
   { keys: ['↑', '↓'], label: 'Select flight (also J / K)', footer: 'Flight' },
-  { keys: ['←', '→'], label: 'Select field: REQ, TOBT, RWY, SID, CFL, SQK, GND, RMK', footer: 'Field' },
+  { keys: ['←', '→'], label: 'Select field: REQ, TOBT, RWY, SID, CFL, SQK, GND, RMK, note', footer: 'Field' },
   { keys: ['W'], label: 'vSID request (clearance, start-up, pushback, taxi, runway departure, none)' },
   {
     keys: ['⏎', 'F2'],
@@ -16,6 +16,7 @@ export const SHORTCUTS: { keys: string[]; label: string; footer?: string }[] = [
   { keys: ['Q'], label: 'Squawk – type a code, or ⏎ on empty for a new one', footer: 'Squawk' },
   { keys: ['G'], label: 'Ground state (any state, also back to none)' },
   { keys: ['P'], label: 'RMK – scratchpad, TopSky OP-TEXT2 (empty removes it)' },
+  { keys: ['I'], label: 'Internal note – only in Delivery, all Delivery controllers see it, not in ES (empty removes it)' },
   { keys: ['C'], label: 'Clearance / revoke', footer: 'Clearance' },
   {
     keys: ['Shift+C', 'Shift+S'],
@@ -31,7 +32,7 @@ export const SHORTCUTS: { keys: string[]; label: string; footer?: string }[] = [
   { keys: ['V'], label: 'In the clearance, on a DCL request: send the pilot back to voice (R/T)' },
   { keys: ['M'], label: 'CDM menu: all CDM plugin functions (TSAC, de-icing, CTOT, CTOC …)', footer: 'CDM' },
   { keys: ['T'], label: 'CDM: TOBT now (Ready TOBT)', footer: 'TOBT now' },
-  { keys: ['B'], label: 'CDM: edit TOBT (HHMM, empty removes it), also ⏎ on the TOBT field' },
+  { keys: ['B'], label: 'CDM: edit TOBT (HHMM, empty removes it), also ⏎ on the TOBT field and in the clearance' },
   { keys: ['E'], label: 'CDM: ASRT + REA on / off' },
   { keys: ['N'], label: 'CDM: set REA (Shift+N: remove REA)' },
   { keys: ['X'], label: 'Show / hide flights with start-up given', footer: 'Start-up given' },

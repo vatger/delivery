@@ -18,6 +18,8 @@ interface Props {
   user: User;
   dclSound: boolean;
   onDclSound(v: boolean): void;
+  showCtot: boolean;
+  onShowCtot(v: boolean): void;
   onSettings(patch: Omit<Extract<UiRequest, { type: 'settings' }>, 'type'>): void;
   onHelp(): void;
   onToken(): void;
@@ -32,6 +34,8 @@ export function TopBar({
   user,
   dclSound,
   onDclSound,
+  showCtot,
+  onShowCtot,
   onSettings,
   onHelp,
   onToken,
@@ -139,7 +143,7 @@ export function TopBar({
         role="group"
         className="flex items-center gap-2"
         aria-label="Departures per runway"
-        title="Start-up given until line-up, per runway"
+        title="Flights from start-up up to and including line-up, per runway (also without clearance flag)"
       >
         {Object.entries(runwayCounts(rows, s?.depRwys)).map(([rwy, n]) => (
           <span
@@ -180,6 +184,16 @@ export function TopBar({
           title={`Request sound ${dclSound ? 'on' : 'off'}: chime on a new DCL request or silent start-up request from the VDGS (this browser only)`}
         >
           {dclSound ? <Volume2 className="size-4" /> : <VolumeX className="size-4 text-muted-foreground" />}
+        </Button>
+        <Button
+          variant="ghost"
+          size="sm"
+          onClick={() => onShowCtot(!showCtot)}
+          aria-pressed={showCtot}
+          className={cn('font-mono text-xs', !showCtot && 'text-muted-foreground line-through')}
+          title={`CTOT column ${showCtot ? 'shown' : 'hidden: a flight with a CTOT gets a hint in Notes'} (this browser only)`}
+        >
+          CTOT
         </Button>
         {state && <SidToggles toggles={state.toggles} onSettings={onSettings} disabled={!!state.readOnly} />}
         {state && <ApronToggles aprons={state.aprons} onSettings={onSettings} disabled={!!state.readOnly} />}
@@ -439,6 +453,7 @@ function DclSwitch({
   const [editing, setEditing] = useState(false);
   const [note, setNote] = useState<{ text: string; error?: boolean }>();
   const online = datalink.enabled && datalink.status === 'online';
+  const busy = !datalink.enabled && datalink.busy;
   const run = (req: Parameters<Props['onDatalink']>[0], done: string) =>
     onDatalink(req).then((r) => {
       setNote(r.ok ? { text: done } : { text: r.error ?? 'failed', error: true });
@@ -461,10 +476,14 @@ function DclSwitch({
       <Popover.Trigger asChild>
         <button
           type="button"
-          title={`Hoppie DCL station ${datalink.station}: ${datalink.status}`}
+          title={
+            busy
+              ? `Hoppie DCL station ${datalink.station} is online elsewhere (TopSky or another controller)`
+              : `Hoppie DCL station ${datalink.station}: ${datalink.status}`
+          }
           className={cn(
             'flex items-center gap-1.5 rounded px-1 hover:bg-accent',
-            datalink.enabled && !online ? 'font-medium text-amber-300' : 'text-muted-foreground',
+            (datalink.enabled && !online) || busy ? 'font-medium text-amber-300' : 'text-muted-foreground',
           )}
         >
           <span
@@ -472,6 +491,7 @@ function DclSwitch({
           />
           DCL {datalink.enabled ? datalink.station : 'off'}
           {datalink.enabled && !online && ` – ${datalink.status}`}
+          {busy && ` – ${datalink.station} in use`}
         </button>
       </Popover.Trigger>
       <Popover.Portal>
@@ -486,6 +506,11 @@ function DclSwitch({
             onChange={(on) => run({ type: 'setDcl', on }, on ? 'DCL on' : 'DCL off')}
             disabled={disabled || !datalink.logon}
           />
+          {busy && (
+            <p className="text-xs text-amber-300">
+              {datalink.station} is already online at Hoppie (TopSky or another controller). Switching on fails until it logs off.
+            </p>
+          )}
           <p className="text-xs text-muted-foreground">
             PDC text from {source === 'server' ? 'the admin area' : 'TopSkyCPDLC.txt'}. Do not switch on while TopSky’s DCL runs on the same
             station: Hoppie hands each message to only one of them.

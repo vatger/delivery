@@ -19,6 +19,8 @@ interface Props {
   onRejectDcl(row: Row): void;
   /** started-up flight: take back only the start-up, the clearance stays */
   onRevokeStartup(row: Row): void;
+  /** sets (or with "" removes) the CDM TOBT; returns an error message to keep the field open */
+  onTobt(row: Row, value: string): string | undefined;
 }
 
 /**
@@ -26,8 +28,9 @@ interface Props {
  * Enter confirms (held-down Enter from the list is ignored), U toggles start-up, Esc goes back.
  * With an open DCL request, Enter sends the clearance by datalink and V sends the pilot back to voice.
  * On a started-up flight Enter takes back only the start-up and C revokes the clearance (and the start-up).
+ * B edits the TOBT in place (Enter sets it, Esc leaves the field).
  */
-export function ClearanceDialog({ row, transAlt, atis, onClose, onConfirm, onRejectDcl, onRevokeStartup }: Props) {
+export function ClearanceDialog({ row, transAlt, atis, onClose, onConfirm, onRejectDcl, onRevokeStartup, onTobt }: Props) {
   const content = useRef<HTMLDivElement>(null);
   const f = row?.flight;
   const revoke = row?.status === 'cleared';
@@ -36,7 +39,14 @@ export function ClearanceDialog({ row, transAlt, atis, onClose, onConfirm, onRej
   // offered while the flight has not started up yet; the backend decides the default
   const startupOffered = !revoke && !!f?.startup;
   const [startup, setStartup] = useState(false);
-  useEffect(() => setStartup(!!row?.flight.startup?.approved), [row]);
+  // the row follows every update while the dialog is open: the default only counts when it opens
+  // biome-ignore lint/correctness/useExhaustiveDependencies: once per flight the dialog opens for
+  useEffect(() => setStartup(!!row?.flight.startup?.approved), [row?.flight.callsign]);
+  /** TOBT being edited (B), undefined = not editing */
+  const [tobtEdit, setTobtEdit] = useState<string>();
+  const [tobtError, setTobtError] = useState<string>();
+  // biome-ignore lint/correctness/useExhaustiveDependencies: closed again for every flight the dialog opens for
+  useEffect(() => setTobtEdit(undefined), [row?.flight.callsign]);
   const dcl = !revoke && f?.dcl?.status === 'RCD' ? f.dcl : undefined;
   // free text for <rmk> of the PDC text; same rules as the backend (printable ASCII, 100 characters)
   const [remarks, setRemarks] = useState('');
@@ -97,9 +107,21 @@ export function ClearanceDialog({ row, transAlt, atis, onClose, onConfirm, onRej
           e.preventDefault();
           content.current?.focus();
         }}
+        onEscapeKeyDown={(e) => {
+          if (tobtEdit === undefined) return;
+          e.preventDefault();
+          setTobtEdit(undefined);
+          content.current?.focus();
+        }}
         onKeyDown={(e) => {
           // typing remarks: only Enter (send) is a shortcut there
           if (e.target instanceof HTMLInputElement && e.key !== 'Enter') return;
+          if (e.key.toLowerCase() === 'b' && !revoke && row) {
+            e.preventDefault();
+            setTobtError(undefined);
+            setTobtEdit(f?.cdm?.tobt ?? '');
+            return;
+          }
           if (e.key === 'Enter') {
             e.preventDefault();
             e.stopPropagation();
@@ -139,23 +161,60 @@ export function ClearanceDialog({ row, transAlt, atis, onClose, onConfirm, onRej
 
         {f && plan ? (
           <dl className={cn('grid grid-cols-3 gap-x-6 gap-y-3 rounded-lg border bg-muted/30 p-4', revoke && 'opacity-70')}>
-            <Field label="ADES" value={f.dest} />
+            <Field label="ADES" value={f.dest} sub={f.destName} />
             <Field label="SID" value={plan.sid} />
             <Field label="Runway" value={plan.rwy} />
             <Field label="Initial climb" value={plan.initial > 0 ? formatAltitude(plan.initial, transAlt) : '–'} />
             <Field label="Squawk" value={f.squawk || '––––'} warn={!f.squawk} />
-            <Field label="TOBT" value={f.cdm?.tobt || '–'} />
+            {tobtEdit !== undefined && row ? (
+              <div>
+                <dt className="text-xs text-muted-foreground">TOBT (HHMM, empty removes)</dt>
+                <input
+                  autoFocus
+                  aria-label="TOBT"
+                  aria-invalid={!!tobtError}
+                  title={tobtError}
+                  className="mt-0.5 w-24 rounded-md border bg-transparent px-2 py-0.5 font-mono text-lg font-semibold focus:outline-none focus:ring-2 focus:ring-ring aria-invalid:border-red-400"
+                  value={tobtEdit}
+                  onFocus={(e) => e.currentTarget.select()}
+                  onChange={(e) => {
+                    setTobtEdit(e.target.value);
+                    setTobtError(undefined);
+                  }}
+                  onKeyDown={(e) => {
+                    if (e.key !== 'Enter') return;
+                    e.preventDefault();
+                    e.stopPropagation();
+                    if (e.repeat) return;
+                    const error = onTobt(row, tobtEdit);
+                    setTobtError(error);
+                    if (!error) {
+                      setTobtEdit(undefined);
+                      content.current?.focus();
+                    }
+                  }}
+                />
+                {tobtError && <p className="text-xs text-red-300">{tobtError}</p>}
+              </div>
+            ) : (
+              <Field
+                label="TOBT"
+                value={f.cdm?.tobt || 'not set'}
+                warn={!f.cdm?.tobt}
+                sub={!revoke ? (f.cdm?.tobt ? 'B: change' : `EOBT ${f.eobt || '–'} · B: set`) : undefined}
+              />
+            )}
             {f.cdm?.tsat ? <Field label="TSAT" value={f.cdm.tsat} /> : <Field label="EOBT" value={f.eobt || '–'} />}
+            {f.cdm?.ctot && <Field label="CTOT" value={f.cdm.ctot} title={f.cdm.regulation} sub={f.cdm.regulation} />}
+            <Field
+              label="Stand"
+              value={f.stand ?? '–'}
+              title={f.stand ? undefined : 'No stand known (no position, or not on a GRP stand)'}
+            />
             <Field
               label={f.apron ? `Next: ${f.apron.name}` : 'Next frequency'}
-              value={f.apron?.frequency ?? (f.stand ? `stand ${f.stand}` : '–')}
-              title={
-                f.apron
-                  ? `Stand ${f.stand}`
-                  : f.stand
-                    ? 'No apron staffed for this stand (see Aprons), or none configured'
-                    : 'No stand known (no position, or not on a GRP stand)'
-              }
+              value={f.apron?.frequency ?? '–'}
+              title={f.apron ? undefined : 'No apron staffed for this stand (see Aprons), or none configured, or no stand known'}
             />
           </dl>
         ) : (
@@ -287,11 +346,25 @@ export function ClearanceDialog({ row, transAlt, atis, onClose, onConfirm, onRej
   );
 }
 
-export function Field({ label, value, warn, title }: { label: string; value: string; warn?: boolean; title?: string }) {
+export function Field({
+  label,
+  value,
+  warn,
+  title,
+  sub,
+}: {
+  label: string;
+  value: string;
+  warn?: boolean;
+  title?: string;
+  /** small second line under the value */
+  sub?: string;
+}) {
   return (
-    <div title={title}>
+    <div title={title} className="min-w-0">
       <dt className="text-xs text-muted-foreground">{label}</dt>
       <dd className={warn ? 'font-mono text-lg text-amber-300' : 'font-mono text-lg font-semibold'}>{value}</dd>
+      {sub && <dd className="truncate text-xs text-muted-foreground">{sub}</dd>}
     </div>
   );
 }

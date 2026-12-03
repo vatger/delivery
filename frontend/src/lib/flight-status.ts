@@ -82,15 +82,19 @@ export function awaitsStartup(r: Row): boolean {
   return r.status === 'cleared' && BEFORE_STARTUP.includes(r.flight.groundState);
 }
 
+/** Ground states from start-up until take-off. */
+const TOWARDS_RUNWAY = ['ST-UP', 'PUSH', 'TAXI', 'LINEUP'];
+
 /**
- * The top bar's flights towards the holding point per runway: the Start-up given rows except those lined up.
+ * The top bar's flights towards the runway: every IFR flight from start-up up to and including line-up, also one
+ * without the clearance flag (DCL before WILCO, start-up given elsewhere); at take-off (DEPA) it drops out.
  * Active DEP runways always show, even at 0.
  */
 export function runwayCounts(rows: Row[], depRwys: string[] = []): Record<string, number> {
   const counts: Record<string, number> = Object.fromEntries(depRwys.map((r) => [r, 0]));
   for (const r of rows) {
     const rwy = r.current?.rwy || r.flight.rwy;
-    if (rwy && r.status === 'cleared' && !awaitsStartup(r) && r.flight.groundState !== 'LINEUP') counts[rwy] = (counts[rwy] ?? 0) + 1;
+    if (rwy && r.status !== 'vfr' && TOWARDS_RUNWAY.includes(r.flight.groundState)) counts[rwy] = (counts[rwy] ?? 0) + 1;
   }
   return counts;
 }

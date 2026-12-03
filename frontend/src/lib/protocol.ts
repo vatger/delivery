@@ -8,6 +8,9 @@ export interface Candidate {
   prio: number;
   initial: number;
   climbVia: boolean;
+  /** vSID display options: the list underlines the SID / the climb */
+  sidHighlight: boolean;
+  clmbHighlight: boolean;
   equipOk: boolean;
   variantId: string;
 }
@@ -52,6 +55,8 @@ export interface FlightView {
   endurance?: string;
   /** open vSID request: queue label ("C2"), type and unix seconds it was made */
   request?: { label: string; type: string; since: number };
+  /** internal note of the Delivery controllers (not in ES): text, who wrote it, unix ms */
+  note?: { text: string; by: string; at: number };
   /** VFPC check of the SID ES has (fails empty = OK); missing for VFR, without Sid.json or airport not in it */
   vfpc?: { sid: string; fails: ('SID' | 'ENG' | 'E/O' | 'MIN' | 'MAX' | 'FLR' | 'NAV')[]; reasons: string[] };
   /** default for "start-up approved" with the clearance; missing once past start-up */
@@ -134,7 +139,8 @@ export interface StateMessage {
   config: { source: 'vsid' | 'server'; detail: string; problem: string | null };
   /** Hoppie DCL station run by the plugin; null before plugin 0.10 */
   /** logon: the plugin has a Hoppie logon code (plugin 0.28) */
-  datalink: { station: string; enabled: boolean; status: string; logon: boolean } | null;
+  /** busy: while DCL is off, the station is online at Hoppie (someone else uses it) */
+  datalink: { station: string; enabled: boolean; status: string; logon: boolean; busy: boolean } | null;
   /** where the PDC text comes from (admin area or the TopSky file); source null: DCL cannot be switched on */
   dcl: { source: 'server' | 'topsky' | null; problem: string | null };
   /** GRP stands known (from the plugin), why none, and whether an apron config exists */
@@ -233,6 +239,8 @@ export type UiRequest =
   | { type: 'assignSquawk'; callsign: string }
   | { type: 'setGroundState'; callsign: string; state: GroundStateCode }
   | { type: 'setScratchpad'; callsign: string; text: string }
+  /** internal note, only in Delivery (not written to ES); "" removes it */
+  | { type: 'setNote'; callsign: string; text: string }
   | { type: 'vsidRequest'; callsign: string; request: VsidRequest }
   | { type: 'sendDcl'; callsign: string; sid: string; rwy: string; startup: boolean; remarks?: string }
   | { type: 'rejectDcl'; callsign: string }

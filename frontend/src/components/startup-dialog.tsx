@@ -99,6 +99,11 @@ export function StartupDialog({ row, frequencies, onClose, onConfirm }: Props) {
           </dl>
         )}
 
+        {f && !f.squawk && (
+          <p className="flex items-center gap-2 text-sm text-amber-300">
+            <TriangleAlert className="size-4 shrink-0" /> No squawk assigned.
+          </p>
+        )}
         {silent && !frequency && (
           <p className="flex items-center gap-2 text-sm text-red-300">
             <TriangleAlert className="size-4 shrink-0" /> No start-up frequency: {frequencies?.problem ?? 'CDMconfig.xml has none'}. Set

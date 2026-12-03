@@ -46,7 +46,12 @@ const test = loadAirports({
       ALPHA: { A: { 1: { rwy: '25C', prio: 5 } }, B: { 1: { rwy: '25C', prio: 5 } }, C: { 1: { rwy: '25C', prio: 6 } } },
       BRAVO: { A: { 1: { rwy: '25C', prio: 99 } } },
       CHARLIE: { A: { 1: { rwy: '25C', prio: 10 } }, Z: { 1: { rwy: '25C', prio: 0, wtc: 'M' } } },
-      DELTA: { initial: 5000, climbvia: true, A: { 1: { rwy: '25C', prio: 1, mtow: 80000 }, 2: { rwy: '25C', prio: 2 } } },
+      DELTA: {
+        initial: 5000,
+        climbvia: true,
+        clmbHighlight: true,
+        A: { 1: { rwy: '25C', prio: 1, mtow: 80000 }, 2: { rwy: '25C', prio: 2 } },
+      },
       ECHO: { A: { 1: { rwy: '25C', prio: 1, actDepRwy: { allow: { any: '18' } } }, 2: { rwy: '25C', prio: 2 } } },
       NG81: { 1: { 1: { wpt: 'ZELTI', rwy: '25C', prio: 1 } } },
       FOXTR: { A: { 1: { rwy: '25C', prio: 1, route: { allow: { 1: 'FOXTR,...,KILO' }, deny: { 1: 'FOXTR,LIMA' } } } } },
@@ -101,7 +106,12 @@ describe('vSID fields', () => {
   });
 
   it('climbvia and initial inherit from the SID level', () => {
-    expect(suggest(test, fl('X', 'EDDM', 'DELTA Y1'), OPS25).best).toMatchObject({ initial: 5000, climbVia: true });
+    expect(suggest(test, fl('X', 'EDDM', 'DELTA Y1'), OPS25).best).toMatchObject({
+      initial: 5000,
+      climbVia: true,
+      clmbHighlight: true,
+      sidHighlight: false,
+    });
     expect(suggest(test, fl('X', 'EDDM', 'ALPHA Y1'), OPS25).best).toMatchObject({ initial: 7000, climbVia: false });
   });
 });

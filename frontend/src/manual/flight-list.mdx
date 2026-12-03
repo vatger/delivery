@@ -39,17 +39,23 @@ Hover a column header for a short description.
   A request ends like in vSID: the clearance request with the clearance, start-up with ST-UP, pushback with PUSH,
   taxi with TAXI and runway departure with DEPA.
 - **VDGS** – request from the vIFF VDGS: `STUP` is a silent start-up request, `CLR` start-up given with that frequency.
-- **TOBT / TSAT / ASRT / CTOT / CDM** – CDM times and network status. TOBT falls back to the filed EOBT.
+- **TOBT / TSAT / ASRT / CTOT / CDM** – CDM times and network status. A set TOBT is white, also one set by ATC; without
+  one the filed EOBT shows in grey italics, with a speech bubble that copies a private message asking the pilot for a
+  TOBT (`.msg <callsign> …`): paste it into the EuroScope command line. TSAT turns green inside the start-up window
+  (±5 min). The CTOT column can be switched off in the top bar; a flight with a CTOT then shows `CTOT 1234` in Notes.
 - **Type, WTC, ADES** – aircraft type, wake turbulence category, destination.
-- **RWY, SID, CFL, SQK** – what goes into the clearance. Amber means a suggestion not yet in EuroScope.
+- **RWY, SID, CFL, SQK** – what goes into the clearance. Amber means a suggestion not yet in EuroScope. The vSID
+  config's `sidHighlight` underlines the SID, `clmbHighlight` the climb; a dot in front of the climb means climb via SID.
   An empty SQK asks CCAMS/TopSky for a new code; a spinner shows until it arrives.
 - **GND** – ground state from EuroScope / the Ground Radar plugin.
 - **Apron** – apron frequency the flight goes to, from its GRP stand.
 - **DCL** – datalink state, see below.
 - **RMK** – the EuroScope scratchpad and the TopSky RMK (OP-TEXT2).
-- **Notes, Action** – warnings and the clearance / start-up button.
+- **Notes** – the internal note (<Kbd>I</Kbd>): only in Delivery, every Delivery controller of the airport sees it, it is
+  never written into EuroScope (empty removes it; the tooltip shows who wrote it). Then warnings.
+- **Action** – the clearance / start-up button.
 
-On smaller screens ASRT, CTOT and WTC, then CDM, Apron and DCL move to the detail panel below the list. The detail
+On smaller screens ASRT and WTC, then CDM, Apron and DCL move to the detail panel below the list. The detail
 panel also shows every matching SID variant for the selected flight; clicking one writes it into EuroScope.
 
 <Shot src={detailPanel} alt="Detail panel: route, equipment, stand and apron of the selected flight, and the matching SID variants, best first." />
@@ -61,11 +67,13 @@ panel also shows every matching SID variant for the selected flight; clicking on
 Airport and UTC, the connection to backend and EuroScope, where the SID config comes from (`CFG vSID`), the CDM
 master (`CDM EDDF_DEL`, see CDM below), an amber `vSID ⚠` when vSID was loaded before Delivery or its version is
 unknown, an amber `VFPC ⚠` when the VFPC Sid.json cannot be read, the DCL station (click it to switch DCL and set the Hoppie logon code, see DCL below), departure and arrival
-runways and departures per runway (start-up given until line-up), then:
+runways and departures per runway (every flight from start-up up to and including line-up, also without the clearance
+flag; it drops out at take-off), then:
 
 - **LVP** – low visibility procedures; changes which SIDs apply.
 - **no CCAMS/TopSky** – only shown when neither is loaded: then new flights get no squawk.
 - **Loudspeaker** – request sound on / off: chime on a new DCL request or silent start-up request (this browser only).
+- **CTOT** – CTOT column on / off (this browser only).
 - **Areas & rules** – switch vSID areas and custom rules on or off.
 - **Aprons** – which apron frequencies are staffed (from EuroScope, switch to override). A flight on an unstaffed apron
   goes to the apron's fallback frequency if one is staffed, else it gets no apron frequency.
@@ -79,8 +87,8 @@ Everything works with mouse and keyboard. Clicking a field selects and edits it.
 
 ## Clearance
 
-Select a flight and press <Kbd>C</Kbd> (or <Kbd>⏎</Kbd> outside a field). The clearance dialog shows ADES, SID,
-runway, initial climb, squawk, TOBT and the next frequency, lists what will be written into EuroScope and warns
+Select a flight and press <Kbd>C</Kbd> (or <Kbd>⏎</Kbd> outside a field). The clearance dialog shows ADES with its name, SID,
+runway, initial climb, squawk, TOBT (<Kbd>B</Kbd> sets or changes it right there), TSAT, CTOT, stand and the next frequency, lists what will be written into EuroScope and warns
 about a missing squawk, a SID other than the suggestion, or a SID that does not fit the equipment.
 <Kbd>U</Kbd> gives start-up together with the clearance. <Kbd>⏎</Kbd> confirms; EuroScope gets the SID, climb
 and the clearance flag.
@@ -123,7 +131,8 @@ pilot sees the frequency on the VDGS: the stand's apron frequency, else one from
 Click **DCL** in the top bar to switch the airport's Hoppie DCL station on or off (or `.delivery dcl on|off`). While the
 plugin has no Hoppie logon code, the same popup asks for it (or `.delivery hoppie <code>`); save the EuroScope settings
 afterwards so it stays. Do not switch DCL on while TopSky's DCL runs on the same station: Hoppie hands each message to
-only one of them. A pilot's request shows
+only one of them. While DCL is off, the top bar shows `EDDF in use` when the station is already online at Hoppie
+(TopSky or another controller); switching on fails until it logs off. A pilot's request shows
 `RCD` in the DCL column and plays the request sound. Open the clearance as usual: <Kbd>⏎</Kbd> sends it by
 datalink (optional remarks for the pilot go into the text), <Kbd>V</Kbd> sends the pilot back to voice
 (`R/T`). After the pilot's WILCO the clearance flag is set; the column then shows the pilot's answer (WILCO,

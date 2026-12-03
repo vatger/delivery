@@ -43,7 +43,7 @@ export const conditionsSchema = z.object({
   /** shortcut: accepted but not checked, the plugin sends no wing type (heli/fixed wing); add it if heli SIDs are needed */
   wingType: z.string().optional(),
   allowDiffNumbers: z.boolean().optional(),
-  /** vSID display options, no effect here */
+  /** vSID display options: the flight list underlines the SID / the climb */
   sidHighlight: z.boolean().optional(),
   clmbHighlight: z.boolean().optional(),
 });

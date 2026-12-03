@@ -10,6 +10,8 @@ const best: Candidate = {
   prio: 20,
   initial: 5000,
   climbVia: false,
+  sidHighlight: false,
+  clmbHighlight: false,
   equipOk: true,
   variantId: 'MARUN-F-1',
 };
@@ -98,15 +100,17 @@ describe('sorting', () => {
     const s = splitRows([waiting, started, a], now);
     expect([s.awaiting, s.open, s.cleared].map((g) => g.map((r) => r.flight.callsign))).toEqual([['W'], ['A'], ['S']]);
   });
-  it('counts per runway the Start-up given rows except lined up ones', () => {
+  it('counts per runway every flight from start-up to line-up, with or without clearance flag', () => {
     const rows = [
       flight({ callsign: 'S', cleared: true, groundState: 'ST-UP', rwy: '18' }),
       flight({ callsign: 'T', cleared: true, groundState: 'TAXI', rwy: '18' }),
       flight({ callsign: 'L', cleared: true, groundState: 'LINEUP', rwy: '18' }),
-      flight({ callsign: 'D', cleared: true, groundState: 'DE-ICE', rwy: '18' }),
       flight({ callsign: 'U', cleared: false, groundState: 'ST-UP', rwy: '18' }),
+      flight({ callsign: 'D', cleared: true, groundState: 'DE-ICE', rwy: '18' }),
+      flight({ callsign: 'A', cleared: true, groundState: 'DEPA', rwy: '18' }),
+      flight({ callsign: 'V', planType: 'V', groundState: 'TAXI', rwy: '18' }),
     ].map((f) => toRow(f));
-    expect(runwayCounts(rows, ['18', '07C'])).toEqual({ '18': 2, '07C': 0 });
+    expect(runwayCounts(rows, ['18', '07C'])).toEqual({ '18': 4, '07C': 0 });
   });
 });
 

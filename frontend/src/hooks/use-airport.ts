@@ -2,6 +2,9 @@ import { useCallback, useEffect, useRef, useState } from 'react';
 import type { CmdResult, StateMessage, UiRequest } from '@/lib/protocol';
 
 const TIMEOUT_MS = 15_000;
+/** a ping every PING_MS; without any message for STALE_MS the socket counts as dead (half-open TCP never closes) */
+const PING_MS = 10_000;
+const STALE_MS = 25_000;
 
 /**
  * Live airport state from the backend (/ui WebSocket) plus a request function that resolves with the cmdResult.
@@ -18,13 +21,16 @@ export function useAirport(airport?: string) {
   useEffect(() => {
     let closed = false;
     let retry: ReturnType<typeof setTimeout>;
+    let lastSeen = Date.now();
 
     const connect = () => {
       const proto = location.protocol === 'https:' ? 'wss' : 'ws';
       const socket = new WebSocket(`${proto}://${location.host}/ui${airport ? `?airport=${airport}` : ''}`);
       ws.current = socket;
+      lastSeen = Date.now();
       socket.onopen = () => setConnected(true);
       socket.onmessage = (e) => {
+        lastSeen = Date.now();
         const msg = JSON.parse(e.data);
         if (msg.type === 'state') {
           setState(msg);
@@ -45,10 +51,21 @@ export function useAirport(airport?: string) {
       };
     };
     connect();
+    const watchdog = setInterval(() => {
+      const socket = ws.current;
+      if (!socket || socket.readyState !== WebSocket.OPEN) return;
+      if (Date.now() - lastSeen < STALE_MS) return socket.send('{"type":"ping"}');
+      // dead connection: drop it without waiting for a close handshake that never comes, and start over
+      socket.onclose = null;
+      socket.close();
+      setConnected(false);
+      connect();
+    }, PING_MS);
 
     return () => {
       closed = true;
       clearTimeout(retry);
+      clearInterval(watchdog);
       ws.current?.close();
     };
   }, [airport]);

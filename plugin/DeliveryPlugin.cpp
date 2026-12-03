@@ -24,7 +24,7 @@ using namespace EuroScopePlugIn;
 
 // Backend URL, changed with ".delivery server <url>" (saved in the ES settings).
 static const char* DEFAULT_SERVER = "ws://localhost:8080";
-static const char* VERSION = "0.29";
+static const char* VERSION = "0.30";
 // Departures beyond this are no longer sent to the backend (see GoneReason).
 static const int MAX_GROUND_SPEED_KT = 50;
 static const double MAX_DISTANCE_NM = 5.0;
@@ -91,6 +91,21 @@ static const wchar_t* HOPPIE_HOST = L"www.hoppie.nl";
 static const wchar_t* HOPPIE_PATH = L"/acars/system/connect.html";
 static const DWORD HOPPIE_POLL_MIN_MS = 45000, HOPPIE_POLL_SPREAD_MS = 30000, HOPPIE_FAST_POLL_MS = 20000;
 static const int HOPPIE_TIMEOUT_MS = 15000;
+// while DCL is off: a ping (does not log the station on) every minute shows whether someone else uses the station
+static const DWORD HOPPIE_PING_MS = 60000;
+
+// a Hoppie ping answer ("ok {EDDF ...}") lists the asked call signs that are online
+static bool HoppieListsStation(const std::string& answer, const std::string& station) {
+    if (answer.compare(0, 2, "ok") != 0 || station.empty()) return false;
+    std::string a = answer, s = station;
+    for (auto& c : a) c = (char)toupper((unsigned char)c);
+    for (auto& c : s) c = (char)toupper((unsigned char)c);
+    for (size_t p = a.find(s, 2); p != std::string::npos; p = a.find(s, p + 1)) {
+        auto edge = [](char c) { return !isalnum((unsigned char)c) && c != '_'; };
+        if (edge(a[p - 1]) && (p + s.size() == a.size() || edge(a[p + s.size()]))) return true;
+    }
+    return false;
+}
 
 static std::string UrlEncode(const std::string& s) {
     std::string o;
@@ -303,6 +318,8 @@ class CDeliveryPlugin : public CPlugIn {
     std::vector<std::string> hoppieOutbox; // frames for the backend, sent from ES' thread
     std::string hoppieLogon, hoppieStation, hoppieStatus = "off";
     bool hoppieOn = false, hoppieMayPoll = false;
+    bool hoppieStationBusy = false; // the station is online at Hoppie while our DCL is off
+    DWORD hoppieNextPing = 0;
     // set by the backend (dclAllowed): why DCL may not run, "" when it may; blocked until the backend said so
     std::string dclBlocked = "no answer from the backend yet";
     DWORD hoppieNextPoll = 0;
@@ -853,7 +870,18 @@ class CDeliveryPlugin : public CPlugIn {
                 if ((int)(hoppieNextPoll - fast) > 0) hoppieNextPoll = fast;
                 continue;
             }
-            if (!hoppieOn || logon.empty()) { hoppieStatus = logon.empty() ? "no logon code (.delivery hoppie <code>)" : "off"; continue; }
+            if (!hoppieOn || logon.empty()) {
+                hoppieStatus = logon.empty() ? "no logon code (.delivery hoppie <code>)" : "off";
+                if (logon.empty() || (int)(GetTickCount() - hoppieNextPing) < 0) continue;
+                hoppieNextPing = GetTickCount() + HOPPIE_PING_MS;
+                l.unlock();
+                std::string answer = HoppieRequest("logon=" + UrlEncode(logon) + "&from=" + UrlEncode(station)
+                    + "&to=SERVER&type=ping&packet=" + UrlEncode(station), err);
+                l.lock();
+                if (err.empty() && !hoppieOn) hoppieStationBusy = HoppieListsStation(answer, station);
+                continue;
+            }
+            hoppieStationBusy = false;
             if (!hoppieMayPoll) { hoppieStatus = "paused (read-only or backend offline)"; continue; }
             if ((int)(GetTickCount() - hoppieNextPoll) < 0) continue;
             l.unlock();
@@ -874,6 +902,7 @@ class CDeliveryPlugin : public CPlugIn {
         if (on && !dclBlocked.empty()) return "DCL not available: " + dclBlocked;
         hoppieOn = on;
         if (on) hoppieNextPoll = GetTickCount();
+        else hoppieNextPing = GetTickCount(); // the station may be taken over by someone else right away
         return "";
     }
 
@@ -952,7 +981,8 @@ class CDeliveryPlugin : public CPlugIn {
         {
             std::lock_guard<std::mutex> l(hmu);
             datalink = "{\"station\":" + JStr(hoppieStation) + ",\"enabled\":" + (hoppieOn ? "true" : "false")
-                + ",\"status\":" + JStr(hoppieStatus) + ",\"logon\":" + (hoppieLogon.empty() ? "false" : "true") + "}";
+                + ",\"status\":" + JStr(hoppieStatus) + ",\"logon\":" + (hoppieLogon.empty() ? "false" : "true")
+                + ",\"busy\":" + (hoppieStationBusy ? "true" : "false") + "}";
         }
         CController me = ControllerMyself();
         double freq = me.IsValid() ? me.GetPrimaryFrequency() : 0;

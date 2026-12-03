@@ -3,7 +3,8 @@
 // VSID_DIR=<vSID airport config folder> [VSID_AIRCRAFT=<ICAO_Aircraft.json>] sends them like plugin 0.13
 // CDM_VERSION=<CDM plugin version> (default 2.32b, "" = CDM not recognised), VSID_VERSION=<vSID version> (default 0.16.0),
 // VSID_FIRST=1 reports vSID as loaded before the plugin
-// NO_HOPPIE=1 starts without a Hoppie logon code and with DCL off
+// NO_HOPPIE=1 starts without a Hoppie logon code and with DCL off; HOPPIE_BUSY=1 starts with DCL off and the station
+// online elsewhere (plugin 0.30), it frees up once DCL is switched on here
 // GRP_STANDS=<GRpluginStands.txt> sends the EDDF stands like plugin 0.14 and parks every flight on one of them
 const WebSocket = require('ws');
 const fs = require('node:fs');
@@ -129,11 +130,13 @@ const readOnly = process.env.READONLY === '1';
 const readOnlyReason = readOnly ? 'read-only: not connected as controller (observer)' : '';
 // NO_HOPPIE=1: no Hoppie logon code yet, DCL off (plugin 0.28 takes both from the web UI)
 const noHoppie = process.env.NO_HOPPIE === '1';
+const hoppieBusy = process.env.HOPPIE_BUSY === '1';
 const datalink = {
   station: 'EDDF',
-  enabled: !noHoppie,
-  status: noHoppie ? 'no logon code (.delivery hoppie <code>)' : 'online',
+  enabled: !noHoppie && !hoppieBusy,
+  status: noHoppie ? 'no logon code (.delivery hoppie <code>)' : hoppieBusy ? 'off' : 'online',
   logon: !noHoppie,
+  busy: hoppieBusy,
 };
 let dclBlocked = '';
 // like plugin 0.19: primary frequencies of all controllers ES sees; ONLINE=121.855,121.705 to staff aprons
@@ -175,6 +178,7 @@ function datalinkSetting(cmd) {
     cmd.value = '***';
   } else if (cmd.value === 'on' && dclBlocked) return `DCL not available: ${dclBlocked}`;
   else datalink.enabled = cmd.value === 'on';
+  if (datalink.enabled) datalink.busy = false;
   datalink.status = !datalink.logon ? 'no logon code (.delivery hoppie <code>)' : datalink.enabled ? 'online' : 'off';
 }
 
