@@ -91,20 +91,17 @@ static const wchar_t* HOPPIE_HOST = L"www.hoppie.nl";
 static const wchar_t* HOPPIE_PATH = L"/acars/system/connect.html";
 static const DWORD HOPPIE_POLL_MIN_MS = 45000, HOPPIE_POLL_SPREAD_MS = 30000, HOPPIE_FAST_POLL_MS = 20000;
 static const int HOPPIE_TIMEOUT_MS = 15000;
-// while DCL is off: a ping (does not log the station on) every minute shows whether someone else uses the station
+// While DCL is off, Hoppie's public station list shows every minute whether someone else uses the station. A ping with
+// a call sign list (tech.html) answers only "ok" in practice, so the list page is read instead; it needs no logon.
 static const DWORD HOPPIE_PING_MS = 60000;
+// the list keeps a station 1-2 min after its last poll: after our own DCL went off, look only once we dropped out
+static const DWORD HOPPIE_OWN_LISTING_MS = 180000;
+static const wchar_t* HOPPIE_ONLINE_PATH = L"/acars/system/online.html?network=VATSIM";
 
-// a Hoppie ping answer ("ok {EDDF ...}") lists the asked call signs that are online
-static bool HoppieListsStation(const std::string& answer, const std::string& station) {
-    if (answer.compare(0, 2, "ok") != 0 || station.empty()) return false;
-    std::string a = answer, s = station;
-    for (auto& c : a) c = (char)toupper((unsigned char)c);
-    for (auto& c : s) c = (char)toupper((unsigned char)c);
-    for (size_t p = a.find(s, 2); p != std::string::npos; p = a.find(s, p + 1)) {
-        auto edge = [](char c) { return !isalnum((unsigned char)c) && c != '_'; };
-        if (edge(a[p - 1]) && (p + s.size() == a.size() || edge(a[p + s.size()]))) return true;
-    }
-    return false;
+// the list links every online station as ...&callsign=EDDF">
+static bool HoppieOnlineListsStation(const std::string& page, std::string station) {
+    for (auto& c : station) c = (char)toupper((unsigned char)c);
+    return !station.empty() && page.find("callsign=" + station + "\"") != std::string::npos;
 }
 
 static std::string UrlEncode(const std::string& s) {
@@ -116,15 +113,16 @@ static std::string UrlEncode(const std::string& s) {
     return o;
 }
 
-// One POST to Hoppie; returns the answer body ("ok ...", "error {...}") or "" with err set.
-static std::string HoppieRequest(const std::string& body, std::string& err) {
+// One POST to Hoppie (GET without body); returns the answer body ("ok ...", "error {...}") or "" with err set.
+static std::string HoppieRequest(const std::string& body, std::string& err, const wchar_t* path = HOPPIE_PATH) {
     std::string out;
     HINTERNET s = WinHttpOpen(L"DeliveryPlugin", WINHTTP_ACCESS_TYPE_DEFAULT_PROXY, 0, 0, 0);
     HINTERNET c = s ? WinHttpConnect(s, HOPPIE_HOST, INTERNET_DEFAULT_HTTPS_PORT, 0) : 0;
-    HINTERNET r = c ? WinHttpOpenRequest(c, L"POST", HOPPIE_PATH, 0, 0, 0, WINHTTP_FLAG_SECURE) : 0;
+    HINTERNET r = c ? WinHttpOpenRequest(c, body.empty() ? L"GET" : L"POST", path, 0, 0, 0, WINHTTP_FLAG_SECURE) : 0;
     if (r) WinHttpSetTimeouts(r, HOPPIE_TIMEOUT_MS, HOPPIE_TIMEOUT_MS, HOPPIE_TIMEOUT_MS, HOPPIE_TIMEOUT_MS);
     const wchar_t* hdr = L"Content-Type: application/x-www-form-urlencoded\r\n";
-    if (!r || !WinHttpSendRequest(r, hdr, (DWORD)-1, (LPVOID)body.data(), (DWORD)body.size(), (DWORD)body.size(), 0)
+    if (!r || !WinHttpSendRequest(r, body.empty() ? WINHTTP_NO_ADDITIONAL_HEADERS : hdr, body.empty() ? 0 : (DWORD)-1,
+            body.empty() ? WINHTTP_NO_REQUEST_DATA : (LPVOID)body.data(), (DWORD)body.size(), (DWORD)body.size(), 0)
         || !WinHttpReceiveResponse(r, 0)) err = "Hoppie not reachable, error " + std::to_string(GetLastError());
     else {
         char buf[4096]; DWORD n = 0;
@@ -320,6 +318,7 @@ class CDeliveryPlugin : public CPlugIn {
     bool hoppieOn = false, hoppieMayPoll = false;
     bool hoppieStationBusy = false; // the station is online at Hoppie while our DCL is off
     DWORD hoppieNextPing = 0;
+    std::string hoppiePing; // why the station list could not be read, shown in the status while DCL is off
     // set by the backend (dclAllowed): why DCL may not run, "" when it may; blocked until the backend said so
     std::string dclBlocked = "no answer from the backend yet";
     DWORD hoppieNextPoll = 0;
@@ -656,7 +655,7 @@ class CDeliveryPlugin : public CPlugIn {
             std::lock_guard<std::mutex> l(hmu);
             bool changed = dclBlocked != value;
             dclBlocked = value;
-            if (!value.empty() && hoppieOn) { hoppieOn = false; Log("DCL off: " + value); }
+            if (!value.empty() && hoppieOn) { SwitchDcl(false); Log("DCL off: " + value); }
             else if (changed) Log(value.empty() ? "DCL available (.delivery dcl on)" : "DCL not available: " + value);
             return;
         }
@@ -871,14 +870,15 @@ class CDeliveryPlugin : public CPlugIn {
                 continue;
             }
             if (!hoppieOn || logon.empty()) {
-                hoppieStatus = logon.empty() ? "no logon code (.delivery hoppie <code>)" : "off";
-                if (logon.empty() || (int)(GetTickCount() - hoppieNextPing) < 0) continue;
+                hoppieStatus = logon.empty() ? "no logon code (.delivery hoppie <code>)"
+                    : hoppiePing.empty() ? "off" : "off, " + hoppiePing;
+                if ((int)(GetTickCount() - hoppieNextPing) < 0) continue;
                 hoppieNextPing = GetTickCount() + HOPPIE_PING_MS;
                 l.unlock();
-                std::string answer = HoppieRequest("logon=" + UrlEncode(logon) + "&from=" + UrlEncode(station)
-                    + "&to=SERVER&type=ping&packet=" + UrlEncode(station), err);
+                std::string page = HoppieRequest("", err, HOPPIE_ONLINE_PATH);
                 l.lock();
-                if (err.empty() && !hoppieOn) hoppieStationBusy = HoppieListsStation(answer, station);
+                hoppiePing = err.empty() ? "" : "station list: " + err;
+                if (err.empty() && !hoppieOn) hoppieStationBusy = HoppieOnlineListsStation(page, station);
                 continue;
             }
             hoppieStationBusy = false;
@@ -902,7 +902,7 @@ class CDeliveryPlugin : public CPlugIn {
         if (on && !dclBlocked.empty()) return "DCL not available: " + dclBlocked;
         hoppieOn = on;
         if (on) hoppieNextPoll = GetTickCount();
-        else hoppieNextPing = GetTickCount(); // the station may be taken over by someone else right away
+        else { hoppieStationBusy = false; hoppieNextPing = GetTickCount() + HOPPIE_OWN_LISTING_MS; }
         return "";
     }
 
