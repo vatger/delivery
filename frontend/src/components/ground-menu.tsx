@@ -3,10 +3,10 @@ import type { Row } from '@/lib/flight-status';
 import type { GroundStateCode } from '@/lib/protocol';
 
 // Texts as the Ground Radar plugin shows them; the code is broadcast to ES and GRP on every client.
+// No DE-ICE: with CDM de-icing goes through the CDM menu, a DE-ICE ground state only parks the flight before start-up.
 const STATES: { code: GroundStateCode; label: string }[] = [
   { code: 'NSTS', label: 'No state' },
   { code: 'ONFREQ', label: 'ON FREQ' },
-  { code: 'DE-ICE', label: 'DEICE' },
   { code: 'ST-UP', label: 'START UP' },
   { code: 'PUSH', label: 'PUSH' },
   { code: 'TAXI', label: 'TAXI' },

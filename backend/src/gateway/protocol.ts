@@ -75,7 +75,7 @@ export const FLIGHT_PLAN_FIELDS = {
 export type FlightPlanField = keyof typeof FLIGHT_PLAN_FIELDS;
 
 /** The plugin version this backend speaks to; keep equal to VERSION in plugin/DeliveryPlugin.cpp (checked by a test). */
-export const PLUGIN_VERSION = '0.29';
+export const PLUGIN_VERSION = '0.30';
 
 /** Local paths reach every UI client; the Windows user folder would show the controller's (often real) name (#64). */
 export const hideUserDir = (s: string) => s.replace(/[a-z]:[\\/]users[\\/][^\\/]+/gi, '%USERPROFILE%');
@@ -108,7 +108,16 @@ export const pluginMessageSchema = z.discriminatedUnion('type', [
     /** primary frequencies of all controllers ES sees (plugin 0.19), to tell which aprons are staffed */
     online: z.array(z.string()).optional(),
     /** Hoppie DCL station as run by the plugin (plugin 0.10); logon: the plugin has a Hoppie logon code (0.28) */
-    datalink: z.object({ station: z.string(), enabled: z.boolean(), status: z.string(), logon: z.boolean().default(false) }).optional(),
+    datalink: z
+      .object({
+        station: z.string(),
+        enabled: z.boolean(),
+        status: z.string(),
+        logon: z.boolean().default(false),
+        /** while DCL is off: the station is online at Hoppie, someone else uses it */
+        busy: z.boolean().default(false),
+      })
+      .optional(),
     flights: z.array(pluginFlightSchema),
   }),
   z.object({ type: z.literal('result'), id: z.string(), ok: z.boolean(), error: z.string().optional() }),
@@ -269,6 +278,15 @@ export const uiMessageSchema = z.discriminatedUnion('type', [
   }),
   /** any ground state by hand, as a Ground Radar plugin broadcast code; NSTS clears it */
   z.object({ type: z.literal('setGroundState'), callsign: z.string(), state: z.enum(GROUND_STATES) }),
+  /** internal note of the Delivery controllers: stays in Delivery, never written to ES; "" removes it */
+  z.object({
+    type: z.literal('setNote'),
+    callsign: z.string(),
+    text: z
+      .string()
+      .max(200)
+      .refine((t) => ![...t].some((c) => c.charCodeAt(0) < 32 || c.charCodeAt(0) === 127), 'no control characters'),
+  }),
   /** scratchpad / TopSky RMK; printable ASCII only, ES stores ANSI */
   z.object({
     type: z.literal('setScratchpad'),

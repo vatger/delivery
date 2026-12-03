@@ -70,7 +70,20 @@ export interface FlightView extends Omit<PluginFlight, 'cdm'> {
   request?: { label: string; type: string; since: number };
   /** VFPC check of the SID ES has; missing for VFR, without Sid.json or when the airport is not in it */
   vfpc?: VfpcResult;
+  /** internal note of the Delivery controllers (never in ES) */
+  note?: Note;
 }
+
+export interface Note {
+  text: string;
+  /** name of the controller who wrote it */
+  by: string;
+  /** unix ms */
+  at: number;
+}
+
+/** a note is kept this long after its flight left the list (reconnect, reposition), then dropped */
+const NOTE_KEEP_MS = 30 * 60_000;
 
 export interface StateMessage {
   type: 'state';
@@ -194,6 +207,10 @@ interface AirportState {
   vfpcProblem?: string;
   /** silent start-up requests approved here: when, by callsign */
   startupCleared: Map<string, number>;
+  /** internal notes by callsign; shared by every Delivery viewer of the airport, in memory only */
+  notes: Map<string, Note>;
+  /** since when (unix ms) a flight with a note is missing from the snapshots */
+  notesGone: Map<string, number>;
 }
 
 const COMMAND_TIMEOUT_MS = 10_000;
@@ -313,6 +330,8 @@ export class AirportStateService {
         startupFrequenciesProblem: 'no CDMconfig.xml from the plugin yet',
         cdmVersion: '',
         startupCleared: new Map(),
+        notes: new Map(),
+        notesGone: new Map(),
       };
       this.airports.set(icao, s);
     }
@@ -605,6 +624,14 @@ export class AirportStateService {
         }
         this.endFinishedRequests(icao, msg.flights);
         for (const cs of s.startupCleared.keys()) if (this.cdm.get(icao, cs)?.request !== 'STUP') s.startupCleared.delete(cs);
+        for (const cs of s.notes.keys()) {
+          if (present.has(cs)) s.notesGone.delete(cs);
+          else if (!s.notesGone.has(cs)) s.notesGone.set(cs, Date.now());
+          else if (Date.now() - s.notesGone.get(cs)! > NOTE_KEEP_MS) {
+            s.notes.delete(cs);
+            s.notesGone.delete(cs);
+          }
+        }
         this.autoAssignSids(icao);
         this.autoAssignSquawks(icao);
         this.cdm.refreshSoon(
@@ -760,6 +787,7 @@ export class AirportStateService {
           destName: s.icao?.airports.get(f.dest),
           airline: airlineOf(s.icao, f.callsign),
           vfpc: checkVfpc(s.vfpc, f.origin, f, f.sid),
+          note: s.notes.get(f.callsign),
         };
       }),
       allSids: this.rules.allSids(icao),
@@ -797,6 +825,16 @@ export class AirportStateService {
       return { ok: true };
     }
     if (msg.type === 'setDcl' || msg.type === 'setHoppieLogon') return this.datalinkSetting(icao, msg);
+    if (msg.type === 'setNote') {
+      const s = this.state(icao);
+      if (!s.flights.some((f) => f.callsign === msg.callsign)) return { ok: false, error: 'unknown callsign' };
+      const text = msg.text.trim();
+      const actor = actorContext.getStore();
+      if (text) s.notes.set(msg.callsign, { text, by: actor?.name || String(actor?.cid ?? ''), at: Date.now() });
+      else s.notes.delete(msg.callsign);
+      this.changes.next(icao);
+      return { ok: true };
+    }
 
     const flight = this.state(icao).flights.find((f) => f.callsign === msg.callsign);
     if (!flight) return { ok: false, error: `unknown callsign ${msg.callsign}` };

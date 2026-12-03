@@ -40,6 +40,7 @@ const ERROR_VISIBLE_MS = 6000;
 const SHOW_CLEARED_KEY = 'delivery.showCleared';
 
 const DCL_SOUND_KEY = 'delivery.dclSound';
+const SHOW_CTOT_KEY = 'delivery.showCtot';
 const SORT_KEY = 'delivery.sort';
 
 function loadSorts(): Partial<Record<Section, Sort>> {
@@ -66,12 +67,17 @@ function loadDclSound() {
   }
 }
 
-/** Ticks every 30 s so EOBT order and "overdue" colouring stay current between updates. */
+/** Ticks at every full minute so EOBT order and TSAT/TOBT colouring change exactly when the minute does. */
 function useNow() {
   const [now, setNow] = useState(() => new Date());
   useEffect(() => {
-    const t = setInterval(() => setNow(new Date()), 30_000);
-    return () => clearInterval(t);
+    let t: ReturnType<typeof setTimeout>;
+    const tick = () => {
+      setNow(new Date());
+      t = setTimeout(tick, 60_000 - (Date.now() % 60_000) + 50);
+    };
+    t = setTimeout(tick, 60_000 - (Date.now() % 60_000) + 50);
+    return () => clearTimeout(t);
   }, []);
   return now;
 }
@@ -160,6 +166,22 @@ export default function App({ user, onUserChanged }: { user: User; onUserChanged
     setDclSoundState(v);
     try {
       localStorage.setItem(DCL_SOUND_KEY, v ? '1' : '0');
+    } catch {
+      /* per-viewer convenience only */
+    }
+  }, []);
+
+  const [showCtot, setShowCtotState] = useState(() => {
+    try {
+      return localStorage.getItem(SHOW_CTOT_KEY) !== '0';
+    } catch {
+      return true;
+    }
+  });
+  const setShowCtot = useCallback((v: boolean) => {
+    setShowCtotState(v);
+    try {
+      localStorage.setItem(SHOW_CTOT_KEY, v ? '1' : '0');
     } catch {
       /* per-viewer convenience only */
     }
@@ -302,6 +324,11 @@ export default function App({ user, onUserChanged }: { user: User; onUserChanged
         const p = parseAltitude(value, transAlt);
         if ('error' in p) return p.error;
         run(cs, `CFL ${formatAltitude(p.ft, transAlt)}`, { type: 'setClearedAlt', callsign: cs, altitude: p.ft });
+      } else if (c === 'note') {
+        const v = value.trim();
+        if ([...v].some((ch) => ch.charCodeAt(0) < 32 || ch.charCodeAt(0) === 127)) return 'no control characters';
+        if (v.length > 200) return `at most 200 characters (${v.length})`; // backend limit
+        run(cs, v ? 'note' : 'note removed', { type: 'setNote', callsign: cs, text: v });
       } else if (c === 'rmk') {
         const v = value.trim();
         if (!/^[\x20-\x7E]*$/.test(v)) return 'letters, digits and punctuation only (no umlauts)';
@@ -335,7 +362,7 @@ export default function App({ user, onUserChanged }: { user: User; onUserChanged
     [editCell, blocked],
   );
 
-  /** Writes whatever is still missing (route, climb), then the clearance flag; selection moves on to the next open flight. */
+  /** Writes whatever is still missing (route, climb), then the clearance flag. */
   const confirmClearance = useCallback(
     async (row: Row, startup: boolean, dcl: boolean, remarks?: string) => {
       setClearance(undefined);
@@ -347,9 +374,12 @@ export default function App({ user, onUserChanged }: { user: User; onUserChanged
       }
       const plan = row.plan;
       if (!plan) return;
-      const idx = open.indexOf(row);
-      const next = open[idx + 1] ?? open[idx - 1];
-      if (next && selectedRef.current === cs) setSelected(next.flight.callsign);
+      // the flight stays selected in its new section, unless start-up moves it into the collapsed "Start-up given"
+      if (startup && !dcl && !showCleared) {
+        const idx = open.indexOf(row);
+        const next = open[idx + 1] ?? open[idx - 1];
+        if (next && selectedRef.current === cs) setSelected(next.flight.callsign);
+      }
       setCol(undefined);
 
       const routeOk = row.explicit && row.current?.sid === plan.sid && row.current?.rwy === plan.rwy;
@@ -365,7 +395,7 @@ export default function App({ user, onUserChanged }: { user: User; onUserChanged
       if (dcl) run(cs, 'DCL sent', { type: 'sendDcl', callsign: cs, sid: plan.sid, rwy: plan.rwy, startup, remarks });
       else run(cs, startup ? 'clearance + start-up' : 'clearance', { type: 'setCleared', callsign: cs, cleared: true, startup });
     },
-    [assign, open, run, setSelected, setCol, transAlt],
+    [assign, open, run, setSelected, setCol, transAlt, showCleared],
   );
 
   /** Datalink request answered with "revert to voice"; the flight stays open for a voice clearance. */
@@ -518,6 +548,9 @@ export default function App({ user, onUserChanged }: { user: User; onUserChanged
         case 'p':
           if (current) editCell(current, 'rmk');
           break;
+        case 'i':
+          if (current) editCell(current, 'note');
+          break;
         case 'b':
           if (current) editCell(current, 'tobt');
           break;
@@ -575,6 +608,8 @@ export default function App({ user, onUserChanged }: { user: User; onUserChanged
         user={user}
         dclSound={dclSound}
         onDclSound={setDclSound}
+        showCtot={showCtot}
+        onShowCtot={setShowCtot}
         onSettings={settings}
         onHelp={() => setHelp(true)}
         onToken={() => setTokenOpen(true)}
@@ -589,6 +624,7 @@ export default function App({ user, onUserChanged }: { user: User; onUserChanged
             open={open}
             cleared={cleared}
             showCleared={showCleared}
+            showCtot={showCtot}
             sorts={sorts}
             onSort={sortBy}
             selected={selected}
@@ -686,13 +722,15 @@ export default function App({ user, onUserChanged }: { user: User; onUserChanged
         onConfirm={confirmStartup}
       />
       <ClearanceDialog
-        row={clearance}
+        // live row: a TOBT set in the dialog shows up there
+        row={clearance && (allRows.find((r) => r.flight.callsign === clearance.flight.callsign) ?? clearance)}
         transAlt={transAlt}
         atis={depAtis(state?.atis)}
         onClose={() => setClearance(undefined)}
         onConfirm={confirmClearance}
         onRejectDcl={rejectDcl}
         onRevokeStartup={revokeStartup}
+        onTobt={(row, v) => commit(row, 'tobt', v)}
       />
       <CdmMenu
         row={cdmMenu}

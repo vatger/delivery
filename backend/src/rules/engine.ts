@@ -224,6 +224,8 @@ export function suggest(airport: Airport, flight: Flight, s: Situation): Suggest
           prio: c.prio ?? DEFAULT_PRIO,
           initial: c.initial ?? airport.maxInitialClimb,
           climbVia: c.climbvia ?? false,
+          sidHighlight: c.sidHighlight ?? false,
+          clmbHighlight: c.clmbHighlight ?? false,
           equipOk: equipOk(c, flight),
           variantId: v.id,
         },

@@ -591,6 +591,43 @@ describe('AirportStateService', () => {
     ]);
   });
 
+  it('keeps internal notes in Delivery only, with the author, and removes them with an empty text', async () => {
+    const plugin = connect();
+    const r = await actorContext.run({ cid: '1', name: 'Anna' }, () =>
+      state.handleUiMessage('EDDF', { type: 'setNote', callsign: 'DLH8EE', text: ' Grüße: tug late ' }),
+    );
+    expect(r).toEqual({ ok: true });
+    expect(plugin.sent).toEqual([]);
+    expect(state.view('EDDF').flights[0].note).toMatchObject({ text: 'Grüße: tug late', by: 'Anna' });
+    expect((await state.handleUiMessage('EDDF', { type: 'setNote', callsign: 'XXX1', text: 'x' })).ok).toBe(false);
+    await state.handleUiMessage('EDDF', { type: 'setNote', callsign: 'DLH8EE', text: '' });
+    expect(state.view('EDDF').flights[0].note).toBeUndefined();
+    expect(uiMessageSchema.safeParse({ type: 'setNote', callsign: 'DLH8EE', text: 'a\nb' }).success).toBe(false);
+  });
+
+  it('drops a note 30 minutes after its flight left the list, not while it is back in time', async () => {
+    connect();
+    await state.handleUiMessage('EDDF', { type: 'setNote', callsign: 'DLH8EE', text: 'tug' });
+    const snapshot = (flights: PluginFlight[]) =>
+      state.handlePluginMessage('EDDF', { type: 'snapshot', airport: 'EDDF', runways: { dep: ['25C', '18'], arr: [] }, flights });
+    let now = Date.now() + 3600_000; // an old note is not dropped at once
+    const clock = jest.spyOn(Date, 'now').mockImplementation(() => now);
+    try {
+      snapshot([]);
+      now += 29 * 60_000;
+      snapshot([]);
+      snapshot([DLH8EE]); // back: the clock starts over
+      expect(state.view('EDDF').flights[0].note?.text).toBe('tug');
+      snapshot([]);
+      now += 31 * 60_000;
+      snapshot([]);
+      snapshot([DLH8EE]);
+      expect(state.view('EDDF').flights[0].note).toBeUndefined();
+    } finally {
+      clock.mockRestore();
+    }
+  });
+
   it('sets a vSID request through its scratchpad broadcast and restores the RMK', async () => {
     const plugin = fakePlugin(state);
     state.pluginConnected('EDDF', plugin.link);

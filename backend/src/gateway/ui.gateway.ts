@@ -105,6 +105,11 @@ export class UiGateway implements OnGatewayConnection {
         parsed = undefined;
       }
       // The UI may tag requests with an id to match the cmdResult; it is echoed untouched.
+      // keep-alive of the UI's connection watchdog: answered, not logged
+      if ((raw as { type?: unknown } | undefined)?.type === 'ping') {
+        ws.send('{"type":"pong"}');
+        return;
+      }
       const rawId = (raw as { id?: unknown } | undefined)?.id;
       const id = typeof rawId === 'string' ? rawId : undefined;
       if (!parsed?.success) {
