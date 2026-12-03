@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { explicitSid, minutesUntil, parseAltitude, runwayCounts, sortRows, splitRows, toRow } from './flight-status';
+import { explicitSid, minutesUntil, parseAltitude, runwayCounts, sortRows, splitRows, textOnly, toRow } from './flight-status';
 import type { Candidate, FlightView } from './protocol';
 
 const best: Candidate = {
@@ -111,6 +111,18 @@ describe('sorting', () => {
       flight({ callsign: 'V', planType: 'V', groundState: 'TAXI', rwy: '18' }),
     ].map((f) => toRow(f));
     expect(runwayCounts(rows, ['18', '07C'])).toEqual({ '18': 4, '07C': 0 });
+  });
+});
+
+describe('textOnly', () => {
+  it('takes T in any case, the remarks only while ES knows no type', () => {
+    expect(textOnly({ commType: 'T' })).toBe(true);
+    expect(textOnly({ commType: 't' })).toBe(true);
+    expect(textOnly({ commType: ' ', remarks: 'PBN/A1 /t/' })).toBe(true);
+    expect(textOnly({ commType: '?', remarks: '/T/ RMK/TCAS' })).toBe(true);
+    expect(textOnly({ commType: 'V', remarks: '/T/' })).toBe(false);
+    expect(textOnly({ commType: '?', remarks: '/V/' })).toBe(false);
+    expect(textOnly({})).toBe(false);
   });
 });
 

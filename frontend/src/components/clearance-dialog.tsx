@@ -4,7 +4,7 @@ import { Button } from '@/components/ui/button';
 import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle } from '@/components/ui/dialog';
 import { Kbd } from '@/components/ui/kbd';
 import { Switch } from '@/components/ui/switch';
-import { formatAltitude, type Row } from '@/lib/flight-status';
+import { formatAltitude, type Row, textOnly } from '@/lib/flight-status';
 import { cn } from '@/lib/utils';
 
 interface Props {
@@ -66,7 +66,7 @@ export function ClearanceDialog({ row, transAlt, atis, onClose, onConfirm, onRej
   const canConfirm = !!row && (revoke || !!plan) && !remarksError;
   // text-only pilots get the clearance pasted into the ES chat
   const textClearance =
-    !revoke && f?.commType === 'T' && plan
+    !revoke && f && textOnly(f) && plan
       ? `${[
           `${f.callsign} cleared to ${f.dest} via ${plan.sid} departure`,
           `runway ${plan.rwy}`,

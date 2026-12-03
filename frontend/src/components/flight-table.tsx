@@ -16,6 +16,7 @@ import {
   type SortKey,
   STATUS_COLOR,
   STATUS_LABEL,
+  textOnly,
 } from '@/lib/flight-status';
 import { cn } from '@/lib/utils';
 
@@ -654,6 +655,14 @@ function FlightRow({
             {!f.rnav && status !== 'vfr' && <Hint className="bg-amber-400/15 text-amber-200">non-RNAV</Hint>}
             {best && !best.equipOk && <Hint className="bg-red-500/15 text-red-300">equipment</Hint>}
             {status === 'vfr' && <Hint className="bg-zinc-500/20 text-zinc-300">VFR</Hint>}
+            {textOnly(f) && (
+              <Hint
+                className="bg-violet-500/20 text-violet-200"
+                title="Text-only pilot (/T/): the clearance dialog offers the clearance as text to copy"
+              >
+                TEXT
+              </Hint>
+            )}
             {!showCtot && f.cdm?.ctot && (
               <Hint
                 className="bg-fuchsia-500/15 text-fuchsia-300"
