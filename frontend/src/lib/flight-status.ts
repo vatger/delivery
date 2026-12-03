@@ -74,6 +74,16 @@ export function sortByEobt(rows: Row[], now: Date): Row[] {
   return [...rows].sort((a, b) => key(a) - key(b) || a.flight.callsign.localeCompare(b.flight.callsign));
 }
 
+/**
+ * Text-only pilot: ES communication type T (any case), or, while ES knows no type (?, blank), "/T/" in the remarks
+ * as filed by the pilot. A type set to V or R by the controller wins over the remarks.
+ */
+export function textOnly(f: Pick<Row['flight'], 'commType' | 'remarks'>): boolean {
+  const t = f.commType?.trim().toUpperCase() ?? '';
+  if (t === 'T') return true;
+  return (t === '' || t === '?') && /\/T\//i.test(f.remarks ?? '');
+}
+
 /** Ground states before start-up (as backend canStartUp): a cleared flight here still waits for start-up. */
 const BEFORE_STARTUP = ['', 'ONFREQ', 'DE-ICE'];
 

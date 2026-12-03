@@ -826,8 +826,8 @@ class CDeliveryPlugin : public CPlugIn {
             + ",\"groundState\":" + JStr(GroundState(fp)) + ",\"eobt\":" + JStr(d.GetEstimatedDepartureTime())
             // the CDM plugin (rpuig2001) keeps ASRT/TSAC/TOBT/TSAT/TTOT/... slash-separated in annotation 0
             + ",\"cdm\":" + JStr(a.GetFlightStripAnnotation(0)) + ",\"scratchpad\":" + JStr(a.GetScratchPadString())
-            // controller-set type (0 = unassigned) wins over the filed one (?/V/R/T), as in the ES tag item
-            + ",\"commType\":" + JStr(std::string(1, a.GetCommunicationType() ? a.GetCommunicationType() : d.GetCommunicationType()))
+            // controller-set type wins over the filed one (?/V/R/T), as in the ES tag item; anything but V/R/T is unassigned
+            + ",\"commType\":" + JStr(std::string(1, strchr("VRTvrt", a.GetCommunicationType()) && a.GetCommunicationType() ? a.GetCommunicationType() : d.GetCommunicationType()))
             // for the flight plan dialog
             + ",\"alternate\":" + JStr(d.GetAlternate()) + ",\"remarks\":" + JStr(d.GetRemarks())
             + ",\"tas\":" + std::to_string(d.GetTrueAirspeed())
