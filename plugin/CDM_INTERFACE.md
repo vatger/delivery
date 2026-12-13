@@ -50,7 +50,7 @@ or one that cannot be read: no CDM functions.
 
 - Flight strip annotation 0, read only: `ASRT/TSAC/TOBT/TSAT/TTOT/deIce/ecfmpId/manualCtot/CTOC/setBy/…`. Times of 4 or
   6 digits are accepted, anything else is ignored. Delivery never writes any annotation.
-- `GET https://api.viffsys.com/ifps/depAirport?airport=<ICAO>` (times, network status, `cdmData.request`) and
+- `GET https://api.viffsys.com/ifps/depAirport?airport=<ICAO>` (times, network status, `cdmData.request`, `cdmData.reqDeIce`) and
   `GET https://api.viffsys.com/airport` (masters), without API key.
 - `CDMconfig.xml` next to `CDM.dll`: `<StartupFrequencies>`.
 

@@ -34,7 +34,15 @@ interface ServerFlight {
   /** CDM network status, e.g. "REA", "COMPLY", "FLS-CDM", "AIRB"; "" when none */
   cdmSts?: string;
   atfcmData?: { mostPenalisingRegulation?: string };
-  cdmData?: { tobt?: string; tsat?: string; ttot?: string; ctot?: string; asrt?: string; confirmed?: boolean; request?: string };
+  cdmData?: {
+    tobt?: string;
+    tsat?: string;
+    ttot?: string;
+    ctot?: string;
+    asrt?: string;
+    request?: string;
+    reqDeIce?: boolean;
+  };
 }
 
 /** The <StartupFrequencies> of one airport in the CDM plugin's CDMconfig.xml, e.g. ["121.855", "121.955"]. */
@@ -65,7 +73,7 @@ export function parseDepAirport(json: unknown): Map<string, CdmTimes> {
       ctot: hhmm(c.ctot) ?? hhmm(f.ctot),
       regulation: f.atfcmData?.mostPenalisingRegulation || undefined,
       status: f.cdmSts?.trim() || undefined,
-      tobtConfirmed: typeof c.confirmed === 'boolean' && hhmm(c.tobt) ? c.confirmed : undefined,
+      deIceRequested: c.reqDeIce === true || undefined,
       // like the CDM plugin: a request counts only until take-off
       request: (!f.atot?.trim() && typeof c.request === 'string' && c.request.trim().toUpperCase()) || undefined,
     };
@@ -184,7 +192,7 @@ export class CdmServerService implements OnModuleInit, OnModuleDestroy {
     return d.flights.get(callsign.toUpperCase());
   }
 
-  /** The strip has a TOBT the server does not show yet (e.g. just set): its status and confirmation are behind. */
+  /** The strip has a TOBT the server does not show yet (e.g. just set): its status is behind. */
   stale(icao: string, callsign: string, stripTobt: string | undefined): boolean {
     const tobt = this.get(icao, callsign)?.tobt;
     return !!tobt && !!stripTobt && tobt !== stripTobt;

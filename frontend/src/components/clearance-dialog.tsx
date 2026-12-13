@@ -4,11 +4,14 @@ import { Button } from '@/components/ui/button';
 import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle } from '@/components/ui/dialog';
 import { Kbd } from '@/components/ui/kbd';
 import { Switch } from '@/components/ui/switch';
-import { formatAltitude, type Row, textOnly } from '@/lib/flight-status';
+import { formatAltitude, noSquawk, type Row, sidOptions, textOnly, tobtSource } from '@/lib/flight-status';
+import type { SidOption } from '@/lib/protocol';
 import { cn } from '@/lib/utils';
 
 interface Props {
   row?: Row;
+  /** for climb via SID of a SID picked by hand */
+  allSids: SidOption[];
   transAlt: number;
   /** current DEP ATIS letter from the VATSIM feed; the DCL goes out with it */
   atis?: string;
@@ -30,7 +33,7 @@ interface Props {
  * On a started-up flight Enter takes back only the start-up and C revokes the clearance (and the start-up).
  * B edits the TOBT in place (Enter sets it, Esc leaves the field).
  */
-export function ClearanceDialog({ row, transAlt, atis, onClose, onConfirm, onRejectDcl, onRevokeStartup, onTobt }: Props) {
+export function ClearanceDialog({ row, allSids, transAlt, atis, onClose, onConfirm, onRejectDcl, onRevokeStartup, onTobt }: Props) {
   const content = useRef<HTMLDivElement>(null);
   const f = row?.flight;
   const revoke = row?.status === 'cleared';
@@ -71,7 +74,7 @@ export function ClearanceDialog({ row, transAlt, atis, onClose, onConfirm, onRej
           `${f.callsign} cleared to ${f.dest} via ${plan.sid} departure`,
           `runway ${plan.rwy}`,
           plan.initial > 0 && `climb ${formatAltitude(plan.initial, transAlt)}`,
-          f.squawk && `squawk ${f.squawk}`,
+          !noSquawk(f.squawk) && `squawk ${f.squawk}`,
           atis && `information ${atis} is current`,
         ]
           .filter(Boolean)
@@ -87,7 +90,7 @@ export function ClearanceDialog({ row, transAlt, atis, onClose, onConfirm, onRej
     if (dcl) changes.push('DCL to the pilot; after WILCO the clearance flag');
     else changes.push('clearance flag');
     if (startupOffered && startup) changes.push('ground state START UP');
-    if (f && !f.squawk) warnings.push('No squawk assigned.');
+    if (f && noSquawk(f.squawk)) warnings.push(`No squawk assigned${f.squawk && ` (${f.squawk})`}.`);
     if (row.best && (row.best.sid !== plan.sid || row.best.rwy !== plan.rwy))
       warnings.push(`Differs from the suggestion ${row.best.sid}/${row.best.rwy}.`);
     const candidate = f?.suggestion.candidates.find((c) => c.sid === plan.sid && c.rwy === plan.rwy);
@@ -164,8 +167,12 @@ export function ClearanceDialog({ row, transAlt, atis, onClose, onConfirm, onRej
             <Field label="ADES" value={f.dest} sub={f.destName} />
             <Field label="SID" value={plan.sid} />
             <Field label="Runway" value={plan.rwy} />
-            <Field label="Initial climb" value={plan.initial > 0 ? formatAltitude(plan.initial, transAlt) : '–'} />
-            <Field label="Squawk" value={f.squawk || '––––'} warn={!f.squawk} />
+            <Field
+              label="Initial climb"
+              value={plan.initial > 0 ? formatAltitude(plan.initial, transAlt) : '–'}
+              sub={sidOptions(f, allSids, plan)?.climbVia ? 'climb via SID' : undefined}
+            />
+            <Field label="Squawk" value={f.squawk || '––––'} warn={noSquawk(f.squawk)} />
             {tobtEdit !== undefined && row ? (
               <div>
                 <dt className="text-xs text-muted-foreground">TOBT (HHMM, empty removes)</dt>
@@ -201,7 +208,7 @@ export function ClearanceDialog({ row, transAlt, atis, onClose, onConfirm, onRej
                 label="TOBT"
                 value={f.cdm?.tobt || 'not set'}
                 warn={!f.cdm?.tobt}
-                sub={!revoke ? (f.cdm?.tobt ? 'B: change' : `EOBT ${f.eobt || '–'} · B: set`) : undefined}
+                sub={!revoke ? (f.cdm?.tobt ? `${tobtSource(f.cdm)} · B: change` : `EOBT ${f.eobt || '–'} · B: set`) : undefined}
               />
             )}
             {f.cdm?.tsat ? <Field label="TSAT" value={f.cdm.tsat} /> : <Field label="EOBT" value={f.eobt || '–'} />}

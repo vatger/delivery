@@ -329,6 +329,7 @@ describe('result fields', () => {
     expect(list.find((x) => x.sid === 'MARUN9F')?.rwys).toEqual(['25C', '25L']);
     expect(list.find((x) => x.sid === 'FKS?B')?.rwys).toEqual(['18']);
     expect(list.find((x) => x.sid === 'MARUN9F')?.initial).toBe(5000);
+    expect(list.find((x) => x.sid === 'MARUN9F')).toMatchObject({ climbVia: true, sidHighlight: false, clmbHighlight: false });
     expect(list.length).toBe(new Set(eddf.variants.map((v) => v.base + v.designator)).size);
   });
 });

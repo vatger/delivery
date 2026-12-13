@@ -58,6 +58,11 @@ export interface Candidate {
   variantId: string;
 }
 
+/** A SID of the airport for the manual pick, with every runway it has in the config. */
+export interface SidOption extends Pick<Candidate, 'sid' | 'initial' | 'climbVia' | 'sidHighlight' | 'clmbHighlight'> {
+  rwys: string[];
+}
+
 export interface Rejection {
   variantId: string;
   reasons: string[];

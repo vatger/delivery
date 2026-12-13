@@ -18,7 +18,7 @@ import {
   UiMessage,
 } from '../gateway/protocol';
 import { RulesService } from '../rules/rules.service';
-import { Suggestion } from '../rules/types';
+import { SidOption, Suggestion } from '../rules/types';
 import { checkVfpc, parseVfpc, type VfpcConfig, type VfpcResult } from '../rules/vfpc';
 import { CdmServerService, cdmVersionProblem, startupFrequencies } from './cdm-server.service';
 import { CommandResult, DclDesk, DclHost, DclView } from './dcl-desk';
@@ -128,7 +128,7 @@ export interface StateMessage {
   /** ATIS stations of the airport from the VATSIM feed, DEP / combined first */
   atis: AtisInfo[];
   flights: FlightView[];
-  allSids: { sid: string; rwys: string[]; initial: number }[];
+  allSids: SidOption[];
 }
 
 /** Controller behind the connected plugin: CID from the plugin token, callsign as reported by ES. */

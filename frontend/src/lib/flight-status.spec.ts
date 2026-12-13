@@ -1,5 +1,17 @@
 import { describe, expect, it } from 'vitest';
-import { explicitSid, minutesUntil, parseAltitude, runwayCounts, sortRows, splitRows, textOnly, toRow } from './flight-status';
+import {
+  deIceLabel,
+  explicitSid,
+  minutesUntil,
+  noSquawk,
+  parseAltitude,
+  runwayCounts,
+  sidOptions,
+  sortRows,
+  splitRows,
+  textOnly,
+  toRow,
+} from './flight-status';
 import type { Candidate, FlightView } from './protocol';
 
 const best: Candidate = {
@@ -52,6 +64,38 @@ describe('explicitSid', () => {
   });
 });
 
+describe('sidOptions', () => {
+  const all = ['MARUN9F', 'OBOKA4M'].map((sid) => ({
+    sid,
+    rwys: ['25C'],
+    initial: 5000,
+    climbVia: true,
+    sidHighlight: false,
+    clmbHighlight: false,
+  }));
+  it('takes the matching variant, else the config entry of a SID picked by hand', () => {
+    expect(sidOptions(flight(), all, { sid: 'MARUN9F', rwy: '25C' })?.climbVia).toBe(false);
+    expect(sidOptions(flight(), all, { sid: 'OBOKA4M', rwy: '25C' })?.climbVia).toBe(true);
+    expect(sidOptions(flight(), all, { sid: 'XXX1A', rwy: '25C' })).toBeUndefined();
+    expect(sidOptions(flight(), all)).toBeUndefined();
+  });
+});
+
+describe('noSquawk', () => {
+  it('counts default codes as not assigned', () => {
+    expect(['', '0000', '2000', '1234'].every(noSquawk)).toBe(true);
+    expect(noSquawk('2551')).toBe(false);
+  });
+});
+
+describe('deIceLabel', () => {
+  it('shows the selection before the request', () => {
+    expect(deIceLabel({ deIceRequested: true })).toBe('REQ');
+    expect(deIceLabel({ deIceRequested: true, deIce: 'STND' })).toBe('STND');
+    expect(deIceLabel({})).toBeUndefined();
+  });
+});
+
 describe('toRow status', () => {
   it('vfr, cleared, nosid, todo, ready', () => {
     expect(toRow(flight({ planType: 'V' })).status).toBe('vfr');
@@ -97,8 +141,9 @@ describe('sorting', () => {
   it('splits cleared flights by start-up', () => {
     const waiting = toRow(flight({ callsign: 'W', cleared: true, groundState: 'ONFREQ' }));
     const started = toRow(flight({ callsign: 'S', cleared: true, groundState: 'ST-UP' }));
-    const s = splitRows([waiting, started, a], now);
-    expect([s.awaiting, s.open, s.cleared].map((g) => g.map((r) => r.flight.callsign))).toEqual([['W'], ['A'], ['S']]);
+    const onBlock = toRow(flight({ callsign: 'X', cleared: true, groundState: 'PARK' }));
+    const s = splitRows([waiting, started, a, onBlock], now);
+    expect([s.awaiting, s.open, s.cleared].map((g) => g.map((r) => r.flight.callsign))).toEqual([['W', 'X'], ['A'], ['S']]);
   });
   it('counts per runway every flight from start-up to line-up, with or without clearance flag', () => {
     const rows = [

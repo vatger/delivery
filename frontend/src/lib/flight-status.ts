@@ -1,4 +1,4 @@
-import type { Candidate, FlightView } from './protocol';
+import type { Candidate, FlightView, SidOption } from './protocol';
 
 /**
  * Where a departure stands in the delivery workflow. Drives row colour, list section and what Enter does.
@@ -53,6 +53,27 @@ export function toRow(flight: FlightView): Row {
   return { flight, status, best, current, explicit: !!fromRoute, manual: !!fromRoute && !matches, plan };
 }
 
+/** vSID display options (climb via SID, highlights) of a SID: the matching variant's, else (picked by hand) the config's. */
+export function sidOptions(f: FlightView, allSids: SidOption[], plan?: { sid: string; rwy: string }) {
+  if (!plan) return undefined;
+  return f.suggestion.candidates.find((c) => c.sid === plan.sid && c.rwy === plan.rwy) ?? allSids.find((s) => s.sid === plan.sid);
+}
+
+/** No usable code, as the backend's needsSquawk: empty, or a default code that counts as not assigned. */
+export function noSquawk(squawk: string): boolean {
+  return ['', '0000', '2000', '1234'].includes(squawk.trim());
+}
+
+/** Who set the TOBT, for tooltips and the clearance dialog. */
+export function tobtSource(cdm: FlightView['cdm']): string {
+  return cdm?.tobtSetBy === 'P' ? 'by pilot' : cdm?.tobtSetBy === 'A' ? 'by ATC' : 'from EOBT';
+}
+
+/** De-icing as the CDM plugin's DE-ICE tag item: what is selected, else REQ for an open request of the pilot. */
+export function deIceLabel(cdm: FlightView['cdm']): string | undefined {
+  return cdm?.deIce ?? (cdm?.deIceRequested ? 'REQ' : undefined);
+}
+
 /** Minutes from now until EOBT, with the day wrap handled (EOBTs are a few hours around now at most). */
 export function minutesUntil(eobt: string | undefined, now: Date): number | undefined {
   const m = /^(\d{2})(\d{2})$/.exec(eobt?.trim() ?? '');
@@ -85,7 +106,7 @@ export function textOnly(f: Pick<Row['flight'], 'commType' | 'remarks'>): boolea
 }
 
 /** Ground states before start-up (as backend canStartUp): a cleared flight here still waits for start-up. */
-const BEFORE_STARTUP = ['', 'ONFREQ', 'DE-ICE'];
+const BEFORE_STARTUP = ['', 'ONFREQ', 'DE-ICE', 'PARK'];
 
 /** Cleared, start-up can still be given. */
 export function awaitsStartup(r: Row): boolean {

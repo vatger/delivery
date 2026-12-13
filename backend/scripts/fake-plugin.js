@@ -91,6 +91,7 @@ const flights = [
   f('DLH8EE', 'EDDM', 'A320', 'M', 2, 'J', 'CINDY Z74 HAREM T104 ROKIL ROKI1B', 'CINDY8S', '18', 50.05, 8.5741, {
     squawk: '1000',
     transponder: '1000',
+    groundState: 'PARK', // on block after a previous flight: still waits for start-up
     clearedAlt: 4000,
     cleared: true,
   }),
@@ -112,16 +113,18 @@ flights.forEach((fp, i) => {
 });
 
 // CDM plugin annotation 0 (ASRT/TSAC/TOBT/TSAT/TTOT/deIce/ecfmpId/manualCtot/CTOC/setBy) for all IFR flights but one:
-// TOBT = EOBT, TSAT a few minutes later; one flight ready (ASRT), one with a CTOT.
+// TOBT = EOBT, TSAT a few minutes later; one flight ready (ASRT), one with a CTOT, one with de-icing on stand,
+// one TSAT long expired; TOBT set by the pilot, ATC or nobody in turn.
 const hhmm = (t) => `${String(t.getUTCHours()).padStart(2, '0')}${String(t.getUTCMinutes()).padStart(2, '0')}`;
 flights.forEach((fp, i) => {
   if (fp.planType === 'V' || fp.callsign === 'NOR123') return;
-  const tobt = new Date(now.getTime() + (order[i] * 3 - 6) * 60_000);
+  const tobt = new Date(now.getTime() + (fp.callsign === 'DLH216' ? -20 : order[i] * 3 - 6) * 60_000);
+  const deIce = fp.callsign === 'DLH760' ? 'STND' : '';
   const tsat = new Date(tobt.getTime() + (i % 4) * 60_000);
   const ttot = new Date(tsat.getTime() + 15 * 60_000);
   const asrt = fp.callsign === 'BOX412' ? hhmm(now) : '';
   const ctot = fp.callsign === 'DLH492' ? hhmm(new Date(ttot.getTime() + 20 * 60_000)) : '';
-  fp.cdm = `${asrt}//${hhmm(tobt)}/${hhmm(tsat)}/${hhmm(ttot)}///${ctot}//`;
+  fp.cdm = `${asrt}//${hhmm(tobt)}/${hhmm(tsat)}/${hhmm(ttot)}/${deIce}//${ctot}//${['P', 'A', ''][i % 3]}`;
 });
 
 const runways = { dep: ['25C', '18'], arr: ['25R', '25L'] };
