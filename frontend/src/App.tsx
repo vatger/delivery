@@ -630,6 +630,7 @@ export default function App({ user, onUserChanged }: { user: User; onUserChanged
             selected={selected}
             col={col}
             editing={editing}
+            allSids={state?.allSids ?? []}
             transAlt={transAlt}
             now={now}
             rowState={rowState}
@@ -724,6 +725,7 @@ export default function App({ user, onUserChanged }: { user: User; onUserChanged
       <ClearanceDialog
         // live row: a TOBT set in the dialog shows up there
         row={clearance && (allRows.find((r) => r.flight.callsign === clearance.flight.callsign) ?? clearance)}
+        allSids={state?.allSids ?? []}
         transAlt={transAlt}
         atis={depAtis(state?.atis)}
         onClose={() => setClearance(undefined)}

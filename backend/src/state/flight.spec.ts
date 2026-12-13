@@ -1,6 +1,7 @@
 import { PluginFlight } from '../gateway/protocol';
 import {
   buildRoute,
+  canStartUp,
   compareVersions,
   equipment,
   minutesUntil,
@@ -87,13 +88,24 @@ describe('requestsEndedBy', () => {
   });
 });
 
+describe('canStartUp', () => {
+  it('until start-up, also on block after a previous flight', () => {
+    expect(['', 'ONFREQ', 'DE-ICE', 'PARK'].every(canStartUp)).toBe(true);
+    expect(['ST-UP', 'PUSH', 'TAXI', 'LINEUP', 'DEPA', 'TXIN'].some(canStartUp)).toBe(false);
+  });
+});
+
 describe('startupDefault', () => {
   const now = new Date('2026-10-25T23:58:00Z');
 
   it('approves without TSAT and inside the TSAT window', () => {
     expect(startupDefault(undefined, now).approved).toBe(true);
     expect(startupDefault({ tsat: '0003' }, now).approved).toBe(true); // 5 min, across midnight
-    expect(startupDefault({ tsat: '2340' }, now).approved).toBe(true); // overdue
+    expect(startupDefault({ tsat: '2353' }, now).approved).toBe(true); // 5 min ago
+  });
+
+  it('holds start-up once the TSAT window has passed', () => {
+    expect(startupDefault({ tsat: '2352' }, now)).toEqual({ approved: false, reason: 'TSAT 2352Z expired' });
   });
 
   it('holds start-up while the TSAT is further away', () => {
@@ -112,6 +124,13 @@ describe('parseCdm', () => {
       ecfmpId: 'EU123',
       ctot: '1430',
     });
+  });
+
+  it('reads who set the TOBT, anything but P and A counts as nobody', () => {
+    expect(parseCdm('//1400///////P//')?.tobtSetBy).toBe('P');
+    expect(parseCdm('//1400///////A')?.tobtSetBy).toBe('A');
+    expect(parseCdm('//1400///////X')?.tobtSetBy).toBeUndefined();
+    expect(parseCdm('//1400/////////')?.tobtSetBy).toBeUndefined();
   });
 
   it('cuts seconds and prefers a manual CTOT', () => {

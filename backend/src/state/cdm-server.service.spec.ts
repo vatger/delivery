@@ -43,7 +43,6 @@ describe('parseDepAirport', () => {
       ttot: '1458',
       asrt: '1443',
       status: 'REA',
-      tobtConfirmed: true,
     });
   });
 
@@ -54,6 +53,13 @@ describe('parseDepAirport', () => {
   it('leaves out flights without any time and malformed entries', () => {
     expect(flights.has('DLH9922')).toBe(false);
     expect(flights.size).toBe(3);
+  });
+
+  it('reads a de-icing request, only a real true counts', () => {
+    const get = (reqDeIce: unknown) => parseDepAirport([{ callsign: 'A', cdmData: { reqDeIce } }]).get('A');
+    expect(get(true)).toEqual({ deIceRequested: true });
+    expect(get(false)).toBeUndefined();
+    expect(get('true')).toBeUndefined();
   });
 
   it('copes with a non-array answer', () => {

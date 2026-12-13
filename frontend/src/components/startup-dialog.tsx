@@ -4,7 +4,7 @@ import { Field } from '@/components/clearance-dialog';
 import { Button } from '@/components/ui/button';
 import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle } from '@/components/ui/dialog';
 import { Kbd } from '@/components/ui/kbd';
-import type { Row } from '@/lib/flight-status';
+import { noSquawk, type Row } from '@/lib/flight-status';
 import type { StateMessage } from '@/lib/protocol';
 
 interface Props {
@@ -99,9 +99,9 @@ export function StartupDialog({ row, frequencies, onClose, onConfirm }: Props) {
           </dl>
         )}
 
-        {f && !f.squawk && (
+        {f && noSquawk(f.squawk) && (
           <p className="flex items-center gap-2 text-sm text-amber-300">
-            <TriangleAlert className="size-4 shrink-0" /> No squawk assigned.
+            <TriangleAlert className="size-4 shrink-0" /> No squawk assigned{f.squawk && ` (${f.squawk})`}.
           </p>
         )}
         {silent && !frequency && (

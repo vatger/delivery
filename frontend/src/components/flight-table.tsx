@@ -6,6 +6,7 @@ import { Tooltip, TooltipContent, TooltipTrigger } from '@/components/ui/tooltip
 import type { CdmPending } from '@/lib/cdm-pending';
 import {
   awaitsStartup,
+  deIceLabel,
   formatAltitude,
   minutesUntil,
   REASON_LABEL,
@@ -16,8 +17,11 @@ import {
   type SortKey,
   STATUS_COLOR,
   STATUS_LABEL,
+  sidOptions,
   textOnly,
+  tobtSource,
 } from '@/lib/flight-status';
+import type { SidOption } from '@/lib/protocol';
 import { cn } from '@/lib/utils';
 
 /** Cells that can be focused with ←/→ and edited with Enter. */
@@ -69,6 +73,8 @@ interface Props {
   selected?: string;
   col?: Column;
   editing?: Editing;
+  /** for the display options of a SID picked by hand */
+  allSids: SidOption[];
   transAlt: number;
   now: Date;
   rowState: Record<string, RowState>;
@@ -313,6 +319,7 @@ function FlightRow({
   selected,
   col,
   editing,
+  allSids,
   transAlt,
   now,
   rowState,
@@ -338,6 +345,7 @@ function FlightRow({
   // CDM times stay coloured until start-up is given, also for cleared flights
   const timesLive = !done || awaitsStartup(row);
   const editingHere = editing?.callsign === f.callsign ? editing : undefined;
+  const deIce = deIceLabel(f.cdm);
   const [pmCopied, setPmCopied] = useState(false);
   const GRID = showCtot ? GRID_CTOT : GRID_NO_CTOT;
 
@@ -350,8 +358,7 @@ function FlightRow({
   const shown = decided ? current : (best ?? current);
   const pending = !decided && !!best;
   const sidChanges = pending && current?.sid !== best.sid;
-  // vSID display options of the variant the shown SID comes from
-  const variant = shown && f.suggestion.candidates.find((c) => c.sid === shown.sid && c.rwy === shown.rwy);
+  const variant = sidOptions(f, allSids, shown);
   const sidMark = variant?.sidHighlight && 'underline decoration-2 underline-offset-4';
   const climbMark = variant?.clmbHighlight && 'underline decoration-2 underline-offset-4';
   const climbVia = variant?.climbVia && (
@@ -418,7 +425,17 @@ function FlightRow({
         <span className="flex min-w-0 items-center">
           {cell(
             'tobt',
-            <span className={cn(!tobt ? 'text-muted-foreground italic' : tobtExpired ? 'font-semibold text-red-400' : 'text-foreground')}>
+            <span
+              className={cn(
+                !tobt
+                  ? 'text-muted-foreground italic'
+                  : tobtExpired
+                    ? 'font-semibold text-red-400'
+                    : f.cdm?.tobtSetBy
+                      ? 'text-foreground'
+                      : 'text-muted-foreground',
+              )}
+            >
               {tobt ?? (f.eobt || '–')}
               {waitTobt && <Spinner />}
             </span>,
@@ -427,7 +444,7 @@ function FlightRow({
                 ? `${cdmWait.label} – waiting for CDM`
                 : !tobt
                   ? 'EOBT (UTC) – no CDM data; Enter/B: set TOBT'
-                  : `TOBT (UTC)${tobtExpired ? ', expired' : ''} – T: TOBT now, Enter/B: edit`,
+                  : `TOBT (UTC), ${tobtSource(f.cdm)}${tobtExpired ? ', expired' : ''} – T: TOBT now, Enter/B: edit`,
             },
           )}
           {!tobt && timesLive && status !== 'vfr' && (
@@ -669,6 +686,14 @@ function FlightRow({
                 title={f.cdm.regulation ? `CTOT – regulation ${f.cdm.regulation}` : 'CTOT'}
               >
                 CTOT {f.cdm.ctot}
+              </Hint>
+            )}
+            {deIce && (
+              <Hint
+                className={deIce === 'REQ' ? 'bg-amber-400/15 text-amber-200' : 'bg-cyan-500/15 text-cyan-300'}
+                title={deIce === 'REQ' ? 'The pilot asks for de-icing (VDGS) – M: pick it in the CDM menu' : 'De-icing selected in CDM'}
+              >
+                DE-ICE {deIce}
               </Hint>
             )}
             {/* the DCL column is hidden in the compact layout: a waiting request or an UNABLE still shows here */}

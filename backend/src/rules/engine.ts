@@ -1,7 +1,7 @@
 import { Airport, SidVariant, splitList } from '../config/airport';
 import { Conditions } from '../config/airport-config.schema';
 import { pointInPolygon } from './geo';
-import { Candidate, Flight, Rejection, Situation, Suggestion } from './types';
+import { Candidate, Flight, Rejection, SidOption, Situation, Suggestion } from './types';
 
 // Port of vSID's SID selection (github.com/Gameagle/vSID, VSIDPlugin::processSid), so its airport configs give the
 // same SIDs here. In short:
@@ -244,15 +244,21 @@ export function suggest(airport: Airport, flight: Flight, s: Situation): Suggest
 
 /**
  * Every SID/runway combination of the airport, for the manual override dropdown.
- * initial is the first variant's.
+ * initial, climbVia and the highlights are the first variant's, as vSID takes them for a SID set by hand.
  */
-export function allSids(airport: Airport, knownSids?: string[]): { sid: string; rwys: string[]; initial: number }[] {
-  const byName = new Map<string, { rwys: Set<string>; initial: number }>();
+export function allSids(airport: Airport, knownSids?: string[]): SidOption[] {
+  const byName = new Map<string, Omit<SidOption, 'sid' | 'rwys'> & { rwys: Set<string> }>();
   for (const v of airport.variants) {
     const name = sidName(v, knownSids);
-    const entry = byName.get(name) ?? { rwys: new Set<string>(), initial: v.cond.initial ?? airport.maxInitialClimb };
+    const entry = byName.get(name) ?? {
+      rwys: new Set<string>(),
+      initial: v.cond.initial ?? airport.maxInitialClimb,
+      climbVia: v.cond.climbvia ?? false,
+      sidHighlight: v.cond.sidHighlight ?? false,
+      clmbHighlight: v.cond.clmbHighlight ?? false,
+    };
     splitList(v.cond.rwy).forEach((r) => entry.rwys.add(r));
     byName.set(name, entry);
   }
-  return [...byName].map(([sid, e]) => ({ sid, rwys: [...e.rwys], initial: e.initial }));
+  return [...byName].map(([sid, e]) => ({ sid, ...e, rwys: [...e.rwys] }));
 }

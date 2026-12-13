@@ -74,19 +74,22 @@ export interface CdmTimes {
   tsat?: string;
   ttot?: string;
   ctot?: string;
+  /** de-icing selected in CDM: "STND" or the name of the remote pad */
   deIce?: string;
+  /** the pilot asked for de-icing on the VDGS (CDM server) */
+  deIceRequested?: boolean;
   ecfmpId?: string;
   /** most penalising ATFCM regulation behind the CTOT, e.g. "LOWW" */
   regulation?: string;
   /** CDM network status from the CDM server ("REA", "COMPLY", "FLS-CDM", ...) */
   status?: string;
-  /** the TOBT was confirmed (pilot or ATC); only the CDM server knows, undefined without its data */
-  tobtConfirmed?: boolean;
+  /** who set the TOBT, as CDM's TOBT-SET-BY: P pilot, A ATC; undefined = nobody reported one, CDM took the EOBT */
+  tobtSetBy?: 'P' | 'A';
   /** pilot's request from the vIFF VDGS (CDM server): "STUP" = silent start-up request, "CLR-121.855" = given with that frequency; also "PUSH", "TAXI" */
   request?: string;
   /** start-up was approved here for a silent request, but the CDM server still says STUP after a while */
   requestUnconfirmed?: boolean;
-  /** the strip TOBT is newer than the server's: status and confirmation are not updated yet */
+  /** the strip TOBT is newer than the server's: the status is not updated yet */
   statusPending?: boolean;
 }
 
@@ -98,7 +101,7 @@ export function mergeCdm(server: CdmTimes | undefined, annotation: CdmTimes | un
 
 // Field order of the CDM plugin (rpuig2001/CDM, CDM_TimerAndStrip.cpp):
 // ASRT/TSAC/TOBT/TSAT/TTOT/deIce/ecfmpId/manualCtot/CTOC/setBy
-const CDM_FIELDS = ['asrt', 'tsac', 'tobt', 'tsat', 'ttot', 'deIce', 'ecfmpId', 'manualCtot', 'ctoc'] as const;
+const CDM_FIELDS = ['asrt', 'tsac', 'tobt', 'tsat', 'ttot', 'deIce', 'ecfmpId', 'manualCtot', 'ctoc', 'setBy'] as const;
 
 /** Parses flight strip annotation 0 of the CDM plugin. Undefined when the annotation is not CDM data. */
 export function parseCdm(annotation: string | undefined): CdmTimes | undefined {
@@ -116,6 +119,7 @@ export function parseCdm(annotation: string | undefined): CdmTimes | undefined {
     ctot: time(raw.manualCtot) ?? time(raw.ctoc),
     deIce: raw.deIce || undefined,
     ecfmpId: raw.ecfmpId || undefined,
+    tobtSetBy: raw.setBy === 'P' || raw.setBy === 'A' ? raw.setBy : undefined,
   };
   const defined = Object.fromEntries(Object.entries(out).filter(([, v]) => v !== undefined)) as CdmTimes;
   return Object.keys(defined).length ? defined : undefined;
@@ -128,7 +132,7 @@ export function minutesUntil(hhmm: string, now: Date): number {
   return ((diff + 720 + 1440) % 1440) - 720;
 }
 
-/** A TSAT this close (or already past) allows start-up with the clearance. */
+/** The start-up window: TSAT -5 to +5 min. */
 const STARTUP_TSAT_WINDOW_MIN = 5;
 
 /**
@@ -138,6 +142,7 @@ const STARTUP_TSAT_WINDOW_MIN = 5;
 export function startupDefault(cdm: CdmTimes | undefined, now: Date): { approved: boolean; reason: string } {
   if (!cdm?.tsat) return { approved: true, reason: 'no TSAT' };
   const inMin = minutesUntil(cdm.tsat, now);
+  if (inMin < -STARTUP_TSAT_WINDOW_MIN) return { approved: false, reason: `TSAT ${cdm.tsat}Z expired` };
   if (inMin <= STARTUP_TSAT_WINDOW_MIN) return { approved: true, reason: `TSAT ${cdm.tsat}Z` };
   return { approved: false, reason: `TSAT ${cdm.tsat}Z in ${inMin} min` };
 }
@@ -156,9 +161,9 @@ export function duplicateSquawks(flights: { callsign: string; squawk: string; cl
   return out;
 }
 
-/** Ground states from which start-up still makes sense; later ones (PUSH, TAXI, ...) are never set back. */
+/** Ground states from which start-up still makes sense (PARK: on block after a previous flight); later ones (PUSH, TAXI, ...) are never set back. */
 export function canStartUp(groundState: string): boolean {
-  return ['', 'ONFREQ', 'DE-ICE'].includes(groundState);
+  return ['', 'ONFREQ', 'DE-ICE', 'PARK'].includes(groundState);
 }
 
 // "CINDY8S", or a military SID with fixed number and no letter like "NG81"

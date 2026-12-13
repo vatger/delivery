@@ -1,4 +1,4 @@
-import { formatAltitude, REASON_LABEL, type Row, STATUS_COLOR, STATUS_LABEL } from '@/lib/flight-status';
+import { deIceLabel, formatAltitude, REASON_LABEL, type Row, STATUS_COLOR, STATUS_LABEL } from '@/lib/flight-status';
 import type { Candidate } from '@/lib/protocol';
 import { cn } from '@/lib/utils';
 
@@ -30,6 +30,7 @@ export function DetailPanel({ row, transAlt, onPick }: { row?: Row; transAlt: nu
                 .map((k) => `${k.toUpperCase()} ${f.cdm![k]}`)
                 .join(' · ')}`}
             {f.cdm?.regulation && ` (${f.cdm.regulation})`}
+            {deIceLabel(f.cdm) && ` · DE-ICE ${deIceLabel(f.cdm)}`}
             {f.cdm?.status && ` · CDM ${f.cdm.status}`}
           </span>
         </div>

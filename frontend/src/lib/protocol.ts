@@ -15,6 +15,10 @@ export interface Candidate {
   variantId: string;
 }
 
+export interface SidOption extends Pick<Candidate, 'sid' | 'initial' | 'climbVia' | 'sidHighlight' | 'clmbHighlight'> {
+  rwys: string[];
+}
+
 export interface Suggestion {
   best?: Candidate;
   candidates: Candidate[];
@@ -93,15 +97,18 @@ export interface FlightView {
     tsat?: string;
     ttot?: string;
     ctot?: string;
+    /** de-icing selected in CDM: "STND" or the name of the remote pad */
     deIce?: string;
+    /** the pilot asked for de-icing on the VDGS */
+    deIceRequested?: boolean;
     ecfmpId?: string;
     /** ATFCM regulation behind the CTOT */
     regulation?: string;
     /** CDM network status ("REA", "COMPLY", "FLS-CDM", ...) */
     status?: string;
-    /** TOBT confirmed by pilot or ATC; undefined without CDM server data */
-    tobtConfirmed?: boolean;
-    /** the TOBT just changed and the CDM server has not caught up: status and confirmation are old */
+    /** who set the TOBT: P pilot, A ATC; undefined = nobody reported one, CDM took the EOBT */
+    tobtSetBy?: 'P' | 'A';
+    /** the TOBT just changed and the CDM server has not caught up: the status is old */
     statusPending?: boolean;
     /** pilot's request from the vIFF VDGS: "STUP" = silent start-up request, "CLR-121.855" = given; also "PUSH", "TAXI" */
     request?: string;
@@ -161,7 +168,7 @@ export interface StateMessage {
   /** ATIS stations from the VATSIM feed, DEP / combined first; kind null = combined ATIS */
   atis: Atis[];
   flights: FlightView[];
-  allSids: { sid: string; rwys: string[]; initial: number }[];
+  allSids: SidOption[];
 }
 
 export interface Atis {
