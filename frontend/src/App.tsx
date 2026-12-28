@@ -498,7 +498,7 @@ export default function App({ user, onUserChanged }: { user: User; onUserChanged
           setCol(col ? COLUMNS[Math.min(COLUMNS.length - 1, COLUMNS.indexOf(col) + 1)] : COLUMNS[0]);
           break;
         case 'ArrowLeft':
-          setCol(col && COLUMNS.indexOf(col) > 0 ? COLUMNS[COLUMNS.indexOf(col) - 1] : undefined);
+          setCol(col ? COLUMNS[COLUMNS.indexOf(col) - 1] : COLUMNS.at(-1)); // left of the first field: no field
           break;
         case 'Home':
           move(0);
