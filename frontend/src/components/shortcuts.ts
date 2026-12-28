@@ -1,7 +1,7 @@
 /** Single source for the help dialog and the footer hints. */
 export const SHORTCUTS: { keys: string[]; label: string; footer?: string }[] = [
   { keys: ['↑', '↓'], label: 'Select flight (also J / K)', footer: 'Flight' },
-  { keys: ['←', '→'], label: 'Select field: REQ, TOBT, RWY, SID, CFL, SQK, GND, RMK, note', footer: 'Field' },
+  { keys: ['←', '→'], label: 'Select field: REQ, TOBT, RWY, SID, CFL, SQK, GND, RMK, note (← starts at the last)', footer: 'Field' },
   { keys: ['W'], label: 'vSID request (clearance, start-up, pushback, taxi, runway departure, none)' },
   {
     keys: ['⏎', 'F2'],
