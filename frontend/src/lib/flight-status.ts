@@ -166,19 +166,24 @@ function clearanceRequestsFirst(rows: Row[]): Row[] {
   return [...rows.filter(asked).sort((a, b) => a.flight.request!.since - b.flight.request!.since), ...rows.filter((r) => !asked(r))];
 }
 
-/** awaiting: cleared, no start-up yet (top); open: not cleared; cleared: cleared with start-up or later (bottom). */
+/** VFR has no clearance or start-up in the app: the flag or a ground state from ST-UP on finishes it. */
+function vfrDone(r: Row): boolean {
+  return r.status === 'vfr' && (r.flight.cleared || !BEFORE_STARTUP.includes(r.flight.groundState));
+}
+
+/** awaiting: cleared, no start-up yet (top); open: not cleared; cleared: start-up given or later, finished VFR (bottom). */
 export function splitRows(
   rows: Row[],
   now: Date,
   sorts: Partial<Record<Section, Sort>> = {},
 ): { awaiting: Row[]; open: Row[]; cleared: Row[] } {
-  const cleared = rows.filter((r) => r.status === 'cleared');
+  const cleared = rows.filter((r) => r.status === 'cleared' || vfrDone(r));
   const waits = awaitsStartup;
   return {
     awaiting: sortRows(cleared.filter(waits), now, sorts.awaiting),
     open: clearanceRequestsFirst(
       sortRows(
-        rows.filter((r) => r.status !== 'cleared'),
+        rows.filter((r) => !cleared.includes(r)),
         now,
         sorts.open,
       ),
