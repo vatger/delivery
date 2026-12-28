@@ -145,6 +145,18 @@ describe('sorting', () => {
     const s = splitRows([waiting, started, a, onBlock], now);
     expect([s.awaiting, s.open, s.cleared].map((g) => g.map((r) => r.flight.callsign))).toEqual([['W', 'X'], ['A'], ['S']]);
   });
+  it('moves VFR flights out of the open section by clearance flag or from start-up on', () => {
+    const vfr = (callsign: string, extra: Partial<FlightView>) => toRow(flight({ callsign, planType: 'V', ...extra }));
+    const rows = [
+      vfr('F', { cleared: true }),
+      vfr('S', { groundState: 'ST-UP' }),
+      vfr('T', { groundState: 'TAXI' }),
+      vfr('N', {}),
+      vfr('P', { groundState: 'PARK' }),
+    ];
+    const s = splitRows(rows, now);
+    expect([s.awaiting, s.open, s.cleared].map((g) => g.map((r) => r.flight.callsign))).toEqual([[], ['N', 'P'], ['F', 'S', 'T']]);
+  });
   it('counts per runway every flight from start-up to line-up, with or without clearance flag', () => {
     const rows = [
       flight({ callsign: 'S', cleared: true, groundState: 'ST-UP', rwy: '18' }),
