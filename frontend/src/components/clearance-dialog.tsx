@@ -1,5 +1,5 @@
 import { Check, Copy, TriangleAlert } from 'lucide-react';
-import { useEffect, useRef, useState } from 'react';
+import { type ReactNode, useEffect, useRef, useState } from 'react';
 import { Button } from '@/components/ui/button';
 import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle } from '@/components/ui/dialog';
 import { Kbd } from '@/components/ui/kbd';
@@ -169,8 +169,13 @@ export function ClearanceDialog({ row, allSids, transAlt, atis, onClose, onConfi
             <Field label="Runway" value={plan.rwy} />
             <Field
               label="Initial climb"
-              value={plan.initial > 0 ? formatAltitude(plan.initial, transAlt) : '–'}
-              sub={sidOptions(f, allSids, plan)?.climbVia ? 'climb via SID' : undefined}
+              title={sidOptions(f, allSids, plan)?.climbVia ? 'Climb via SID' : undefined}
+              value={
+                <>
+                  {sidOptions(f, allSids, plan)?.climbVia && <span className="mr-1 text-sky-300">●</span>}
+                  {plan.initial > 0 ? formatAltitude(plan.initial, transAlt) : '–'}
+                </>
+              }
             />
             <Field label="Squawk" value={f.squawk || '––––'} warn={noSquawk(f.squawk)} />
             {tobtEdit !== undefined && row ? (
@@ -361,7 +366,7 @@ export function Field({
   sub,
 }: {
   label: string;
-  value: string;
+  value: ReactNode;
   warn?: boolean;
   title?: string;
   /** small second line under the value */
