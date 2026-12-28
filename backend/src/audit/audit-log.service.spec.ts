@@ -24,12 +24,15 @@ describe('AuditLogService', () => {
   });
 
   it('skips broken lines and refuses bad day names', () => {
+    // the constructor prunes against the real clock: pin it, or 2026-11-23 ages out
+    jest.useFakeTimers({ now: new Date('2026-11-24T00:00:00Z'), doNotFake: ['setTimeout', 'setInterval', 'setImmediate'] });
     const d = dir();
     writeFileSync(join(d, '2026-11-23.jsonl'), '{"t":"x","by":"system","kind":"cmd","action":"a"}\n{"t":');
     const audit = new AuditLogService(d);
     expect(audit.read('2026-11-23')).toHaveLength(1);
     expect(audit.read('../tokens')).toEqual([]);
     expect(audit.file('../../etc/passwd')).toBeUndefined();
+    jest.useRealTimers();
   });
 
   it('deletes days older than the retention at start and at a day change', () => {
