@@ -1,10 +1,11 @@
 import { Check, Copy, TriangleAlert } from 'lucide-react';
 import { type ReactNode, useEffect, useRef, useState } from 'react';
+import { tsatColor } from '@/components/flight-table';
 import { Button } from '@/components/ui/button';
 import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle } from '@/components/ui/dialog';
 import { Kbd } from '@/components/ui/kbd';
 import { Switch } from '@/components/ui/switch';
-import { formatAltitude, noSquawk, type Row, sidOptions, textOnly, tobtSource } from '@/lib/flight-status';
+import { awaitsStartup, formatAltitude, minutesUntil, noSquawk, type Row, sidOptions, textOnly, tobtSource } from '@/lib/flight-status';
 import type { SidOption } from '@/lib/protocol';
 import { cn } from '@/lib/utils';
 
@@ -15,6 +16,7 @@ interface Props {
   transAlt: number;
   /** current DEP ATIS letter from the VATSIM feed; the DCL goes out with it */
   atis?: string;
+  now: Date;
   onClose(): void;
   /** startup: also approve start-up (ground state ST-UP); dcl: answer the pilot's datalink request, remarks fill <rmk> */
   onConfirm(row: Row, startup: boolean, dcl: boolean, remarks?: string): void;
@@ -33,7 +35,7 @@ interface Props {
  * On a started-up flight Enter takes back only the start-up and C revokes the clearance (and the start-up).
  * B edits the TOBT in place (Enter sets it, Esc leaves the field).
  */
-export function ClearanceDialog({ row, allSids, transAlt, atis, onClose, onConfirm, onRejectDcl, onRevokeStartup, onTobt }: Props) {
+export function ClearanceDialog({ row, allSids, transAlt, atis, now, onClose, onConfirm, onRejectDcl, onRevokeStartup, onTobt }: Props) {
   const content = useRef<HTMLDivElement>(null);
   const f = row?.flight;
   const revoke = row?.status === 'cleared';
@@ -50,6 +52,9 @@ export function ClearanceDialog({ row, allSids, transAlt, atis, onClose, onConfi
   const [tobtError, setTobtError] = useState<string>();
   // biome-ignore lint/correctness/useExhaustiveDependencies: closed again for every flight the dialog opens for
   useEffect(() => setTobtEdit(undefined), [row?.flight.callsign]);
+  // green as in the list, until start-up is given
+  const tsatIn = minutesUntil(f?.cdm?.tsat, now);
+  const tsatOpen = !!row && (!revoke || awaitsStartup(row)) && tsatIn !== undefined && Math.abs(tsatIn) <= 5;
   const dcl = !revoke && f?.dcl?.status === 'RCD' ? f.dcl : undefined;
   // free text for <rmk> of the PDC text; same rules as the backend (printable ASCII, 100 characters)
   const [remarks, setRemarks] = useState('');
@@ -216,7 +221,11 @@ export function ClearanceDialog({ row, allSids, transAlt, atis, onClose, onConfi
                 sub={!revoke ? (f.cdm?.tobt ? `${tobtSource(f.cdm)} · B: change` : `EOBT ${f.eobt || '–'} · B: set`) : undefined}
               />
             )}
-            {f.cdm?.tsat ? <Field label="TSAT" value={f.cdm.tsat} /> : <Field label="EOBT" value={f.eobt || '–'} />}
+            {f.cdm?.tsat ? (
+              <Field label="TSAT" value={<span className={cn(tsatOpen && tsatColor(tsatIn))}>{f.cdm.tsat}</span>} />
+            ) : (
+              <Field label="EOBT" value={f.eobt || '–'} />
+            )}
             {f.cdm?.ctot && <Field label="CTOT" value={f.cdm.ctot} title={f.cdm.regulation} sub={f.cdm.regulation} />}
             <Field
               label="Stand"

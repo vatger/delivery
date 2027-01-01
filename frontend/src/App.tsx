@@ -728,6 +728,7 @@ export default function App({ user, onUserChanged }: { user: User; onUserChanged
         allSids={state?.allSids ?? []}
         transAlt={transAlt}
         atis={depAtis(state?.atis)}
+        now={now}
         onClose={() => setClearance(undefined)}
         onConfirm={confirmClearance}
         onRejectDcl={rejectDcl}
