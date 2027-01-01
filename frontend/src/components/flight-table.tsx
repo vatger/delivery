@@ -254,7 +254,7 @@ function SortButtons({ sort, onSort }: { sort?: Sort; onSort(key: SortKey): void
  * TSAT relative to now: inside the start-up window (−5…+5 min) a green box that pulses in its last two minutes,
  * overdue red, far ahead muted.
  */
-function tsatColor(minutes: number | undefined): string {
+export function tsatColor(minutes: number | undefined): string {
   if (minutes === undefined) return 'text-muted-foreground';
   if (minutes < -5) return 'text-red-400';
   if (minutes <= 5)
@@ -447,7 +447,8 @@ function FlightRow({
                   : `TOBT (UTC), ${tobtSource(f.cdm)}${tobtExpired ? ', expired' : ''} – T: TOBT now, Enter/B: edit`,
             },
           )}
-          {!tobt && timesLive && status !== 'vfr' && (
+          {/* nobody reported a TOBT: also when CDM took the EOBT */}
+          {!f.cdm?.tobtSetBy && timesLive && status !== 'vfr' && (
             <button
               type="button"
               tabIndex={-1}
