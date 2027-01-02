@@ -65,6 +65,14 @@ export function CommandList() {
   );
 }
 
+export function TutorialLink() {
+  return (
+    <a href="/tutorial" target="_blank" rel="noreferrer" className="text-sm text-muted-foreground underline hover:text-foreground">
+      Interactive tutorial
+    </a>
+  );
+}
+
 export function DocsLink({ page }: { page: string }) {
   return (
     <a href={`/docs/${page}`} target="_blank" rel="noreferrer" className="text-sm text-muted-foreground underline hover:text-foreground">

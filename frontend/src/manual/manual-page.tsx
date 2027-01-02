@@ -54,6 +54,9 @@ export function ManualPage() {
             {title}
           </a>
         ))}
+        <a href="/tutorial" className="rounded-md px-2 py-1 text-muted-foreground hover:text-foreground">
+          Tutorial
+        </a>
       </nav>
       <main className="max-w-4xl flex-1 px-10 py-8 text-sm">
         <Content components={components} />

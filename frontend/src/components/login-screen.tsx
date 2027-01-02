@@ -10,9 +10,14 @@ export function LoginScreen({ provider }: { provider: string }) {
       <Button asChild size="lg">
         <a href="/auth/login">Login with {provider}</a>
       </Button>
-      <a href="/docs/setup" className="text-sm text-muted-foreground underline hover:text-foreground">
-        How to set up
-      </a>
+      <div className="flex gap-4 text-sm text-muted-foreground">
+        <a href="/docs/setup" className="underline hover:text-foreground">
+          How to set up
+        </a>
+        <a href="/tutorial" className="underline hover:text-foreground">
+          Try the tutorial
+        </a>
+      </div>
     </div>
   );
 }

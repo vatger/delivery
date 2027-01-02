@@ -1,4 +1,4 @@
-import { DocsLink, ShortcutList, StatusLegend } from '@/components/help-content';
+import { DocsLink, ShortcutList, StatusLegend, TutorialLink } from '@/components/help-content';
 import { Dialog, DialogContent, DialogDescription, DialogHeader, DialogTitle } from '@/components/ui/dialog';
 
 export function HelpDialog({ open, onClose }: { open: boolean; onClose(): void }) {
@@ -19,7 +19,10 @@ export function HelpDialog({ open, onClose }: { open: boolean; onClose(): void }
             </div>
           </div>
         </div>
-        <DocsLink page="flight-list" />
+        <div className="flex gap-4">
+          <DocsLink page="flight-list" />
+          <TutorialLink />
+        </div>
       </DialogContent>
     </Dialog>
   );

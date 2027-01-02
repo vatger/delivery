@@ -5,12 +5,14 @@ import { LoginScreen } from '@/components/login-screen';
 import { TooltipProvider } from '@/components/ui/tooltip';
 import { useMe } from '@/lib/auth';
 import { ManualPage } from '@/manual/manual-page';
+import { TutorialPage } from '@/tutorial/tutorial-page';
 import App from './App';
 import '@fontsource-variable/roboto-mono';
 import './index.css';
 
 function Root() {
   if (location.pathname.startsWith('/docs')) return <ManualPage />;
+  if (location.pathname.startsWith('/tutorial')) return <TutorialPage />;
   return <Authed />;
 }
 
