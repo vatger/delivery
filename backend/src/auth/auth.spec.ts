@@ -157,7 +157,13 @@ describe('VATSIM feed check', () => {
     expect(feed.blockReason('111', undefined, 'EDDF')).toMatch(/no callsign/);
   });
 
-  it('lets a station work its own airport, approach and centre those of their country', () => {
+  it('gives write access to the delivery stations of the airport only', () => {
+    for (const cs of ['EDDF_DEL', 'EDDF__DEL', 'EDDF_N_DEL']) expect(feed.deliveryOnly(cs, 'EDDF')).toBeUndefined();
+    for (const cs of ['EDDF_GND', 'EDDF_TWR', 'EDDF_N_APP', 'EDGG_CTR', 'EDDM_DEL', undefined])
+      expect(feed.deliveryOnly(cs, 'EDDF')).toMatch(/^read-only: only EDDF delivery may write/);
+  });
+
+  it('counts a station to its own airport, approach and centre to those of their country', () => {
     expect(feed.blockReason('111', 'EDDF_DEL', 'EDDM')).toBe('read-only: EDDF_DEL does not cover EDDM');
     const covers = (cs: string, icao: string) => stationCovers(cs, icao);
     expect(['EDDF__DEL', 'EDGG_CTR', 'EDGG_K_CTR', 'EDDF_N_APP'].every((cs) => covers(cs, 'EDDF'))).toBe(true);

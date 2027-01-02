@@ -280,12 +280,17 @@ export class AirportStateService {
     });
   }
 
-  /** Why nothing may be written to ES right now: wrong plugin version, the plugin's own reason, or the owner failing the VATSIM feed check. */
+  /** Why nothing may be written to ES right now: wrong plugin version, the plugin's own reason, the owner failing the VATSIM feed check or not being delivery. */
   private writeBlocked(icao: string, s: AirportState): string | undefined {
     return this.linkBlocked(icao, { ...s, pluginVersion: s.plugin ? s.pluginVersion : undefined });
   }
 
   private linkBlocked(icao: string, l: { pluginVersion?: string; readOnly?: string; owner?: PluginOwner }): string | undefined {
+    return this.linkProblem(icao, l) ?? (l.owner && this.feed?.deliveryOnly(l.owner.callsign, icao));
+  }
+
+  /** Why this plugin cannot run commands at all, whoever gives them. */
+  private linkProblem(icao: string, l: { pluginVersion?: string; readOnly?: string; owner?: PluginOwner }): string | undefined {
     // the gateway takes nothing from a plugin before its hello, so an unset version only occurs in tests
     if (l.pluginVersion !== undefined && l.pluginVersion !== PLUGIN_VERSION)
       return `plugin ${l.pluginVersion} does not match this server, install plugin ${PLUGIN_VERSION}`;
@@ -736,7 +741,8 @@ export class AirportStateService {
       ...s.secondaries.map((x) => {
         const config = x.cached.get('cdmConfig');
         const cdmVersion = config?.type === 'cdmConfig' ? config.version : '';
-        return { link: x.link, owner: x.owner, blocked: this.linkBlocked(icao, x), cdmVersion };
+        // not linkBlocked: delivery's CDM commands also go through a CDM master that is not delivery itself
+        return { link: x.link, owner: x.owner, blocked: this.linkProblem(icao, x), cdmVersion };
       }),
     ];
     const hit = links.find((l) => l.owner?.callsign && stations.includes(l.owner.callsign.toUpperCase()));
@@ -1041,10 +1047,12 @@ export class AirportStateService {
 
   /** Tells the plugin whether it may run the DCL station; sent even while read-only, the plugin then polls nothing anyway. */
   private sendDclAllowed(icao: string) {
-    const plugin = this.state(icao).plugin;
+    const { plugin, owner } = this.state(icao);
     if (!plugin) return;
     const { template, problem } = this.state(icao).dcl.source();
-    plugin.send({ type: 'cmd', id: randomUUID(), action: 'dclAllowed', callsign: '', value: template ? '' : problem! });
+    // the plugin does not know this reason: it would poll, and so consume, messages nobody can answer
+    const noAccess = owner && this.feed?.deliveryOnly(owner.callsign, icao);
+    plugin.send({ type: 'cmd', id: randomUUID(), action: 'dclAllowed', callsign: '', value: noAccess ?? (template ? '' : problem!) });
   }
 
   /** A plugin connection change, logged under the controller whose plugin it is. */

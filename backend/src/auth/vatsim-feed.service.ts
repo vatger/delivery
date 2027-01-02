@@ -58,8 +58,9 @@ export function depAtis(list: AtisInfo[]): string | undefined {
 }
 
 /**
- * Whether a station may work the airport: its own stations (EDDF_DEL, EDDF_N_GND), and approach or centre of the same
- * country (EDGG_CTR), which cover airports top-down. ET (German military) counts as ED.
+ * Whether a station belongs to the airport: its own stations (EDDF_DEL, EDDF_N_GND), and approach or centre of the same
+ * country (EDGG_CTR), which cover airports top-down. ET (German military) counts as ED. Only delivery may write
+ * (deliveryOnly); the others can still be the CDM master whose plugin runs the CDM functions.
  * shortcut: the country is the two-letter ICAO prefix, no list of who covers what; add one if a centre outside must work an airport
  */
 export function stationCovers(callsign: string, icao: string): boolean {
@@ -107,7 +108,13 @@ export class VatsimFeedService implements OnModuleInit, OnModuleDestroy {
     }
   }
 
-  /** Why cid may not write at icao as callsign, or undefined when the feed confirms it (or the check is off). */
+  /** Why this station has no write access at icao, undefined for the airport's delivery (EDDF_DEL, EDDF_N_DEL) or with the check off. */
+  deliveryOnly(callsign: string | undefined, icao: string): string | undefined {
+    if (!this.enabled || (callsign && stationCovers(callsign, icao) && /_DEL$/i.test(callsign))) return undefined;
+    return `read-only: only ${icao} delivery may write, not ${callsign ?? 'a station without callsign'}`;
+  }
+
+  /** Why cid does not count as callsign at icao, or undefined when the feed confirms it (or the check is off). */
   blockReason(cid: string, callsign: string | undefined, icao: string, now = Date.now()): string | undefined {
     if (!this.enabled) return undefined;
     if (callsign && !stationCovers(callsign, icao)) return `read-only: ${callsign} does not cover ${icao}`;
