@@ -4,7 +4,7 @@ export function LoginScreen({ provider }: { provider: string }) {
   return (
     <div className="flex h-screen flex-col items-center justify-center gap-6">
       <div className="text-center">
-        <h1 className="font-mono text-2xl font-semibold tracking-wider">Delivery</h1>
+        <h1 className="font-mono text-2xl font-semibold tracking-wider">vDEL</h1>
         <p className="mt-2 text-sm text-muted-foreground">Log in with your {provider} account to see the flight list.</p>
       </div>
       <Button asChild size="lg">

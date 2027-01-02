@@ -48,7 +48,7 @@ export function TopBar({
     <header className="flex flex-wrap items-center gap-x-6 gap-y-2 border-b px-4 py-2.5">
       <div data-tour="airport" className="flex items-baseline gap-2">
         <h1 className="font-mono text-lg font-semibold tracking-wider">{state?.airport ?? '····'}</h1>
-        <span className="text-sm text-muted-foreground">Delivery</span>
+        <span className="text-sm text-muted-foreground">vDEL</span>
         <UtcClock />
         <AtisCodes atis={state?.atis} />
       </div>

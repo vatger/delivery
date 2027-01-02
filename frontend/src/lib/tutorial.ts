@@ -36,7 +36,7 @@ export const PARTS: Part[] = [
     title: 'Tour',
     steps: [
       {
-        title: 'Welcome to Delivery',
+        title: 'Welcome to vDEL',
         text: 'This is the real interface with simulated flights at EDDF. Nothing here reaches EuroScope or a pilot, so try whatever you like. First a look around, then four typical jobs.',
       },
       {
@@ -71,7 +71,7 @@ export const PARTS: Part[] = [
       },
       {
         title: 'One flight',
-        text: 'Delivery fills in SID, initial climb (CFL) and squawk. Amber values are what the clearance would still change in EuroScope. Click a field to edit it. The button on the right is always the next thing to do.',
+        text: 'vDEL fills in SID, initial climb (CFL) and squawk. Amber values are what the clearance would still change in EuroScope. Click a field to edit it. The button on the right is always the next thing to do.',
         target: row('LOT3CG'),
       },
       {

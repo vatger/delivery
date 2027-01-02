@@ -164,10 +164,7 @@ export function FlightTable(props: Props) {
         <span role="columnheader" title="Remarks: ES scratchpad, TopSky RMK (OP-TEXT2)">
           RMK
         </span>
-        <span
-          role="columnheader"
-          title="Internal note (I) – only in Delivery, every Delivery controller sees it, not sent to ES; then hints"
-        >
+        <span role="columnheader" title="Internal note (I) – only in vDEL, every Delivery controller sees it, not sent to ES; then hints">
           Notes
         </span>
         <span role="columnheader" className="text-right">
@@ -655,8 +652,8 @@ function FlightRow({
             <span className="truncate text-amber-100">{f.note ? f.note.text : <span className="text-muted-foreground">note</span>}</span>,
             {
               title: f.note
-                ? `Note by ${f.note.by} at ${new Date(f.note.at).toISOString().slice(11, 16)}Z: ${f.note.text} (I) – only in Delivery`
-                : 'Internal note (I) – only in Delivery, not sent to ES',
+                ? `Note by ${f.note.by} at ${new Date(f.note.at).toISOString().slice(11, 16)}Z: ${f.note.text} (I) – only in vDEL`
+                : 'Internal note (I) – only in vDEL, not sent to ES',
             },
           )
         )}

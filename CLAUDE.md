@@ -1,4 +1,4 @@
-# Delivery
+# vDEL
 
 Browser departure list for VATSIM clearance delivery (EDDF first, airport-agnostic). The backend suggests SID,
 initial climb and squawk per flight plan from vSID-style rules; one click writes them into EuroScope (ES).
@@ -20,7 +20,7 @@ EuroScope + plugin/ (C++ DLL)  <-WS /plugin->  backend/ (NestJS)  <-WS /ui->  fr
   `src/db/generated` is not committed; `npm test`/`build` regenerate it). `backend/src/state/` – per-airport state, auto SID/squawk, DCL, CDM feed.
   `backend/src/auth/` – VATGER OAuth, sessions, plugin tokens.
 - `frontend/src/components/` – UI; `shortcuts.ts` lists every key binding, `frontend/src/lib/help.ts` every
-  `.delivery` command (keep it in sync with the plugin), setup steps and the status legend.
+  `.vdel` command (keep it in sync with the plugin), setup steps and the status legend.
 - `frontend/src/manual/` – the public docs at `/docs` (MDX, no login). They import the lists above through
   `components/help-content.tsx`; update the pages when a feature changes.
 
@@ -84,7 +84,7 @@ say so instead of claiming it works.
 
 Win32 DLL, MSVC 2019 Build Tools with their bundled CMake. `.\plugin\build.ps1` compile-checks into
 `%TEMP%\delivery-plugin-check` (safe while ES has the DLL loaded); `.\plugin\build.ps1 -Real` builds
-`plugin/build/Release/DeliveryPlugin.dll` and is only allowed once the user says the plugin is unloaded. The SDK header
+`plugin/build/Release/vDEL.dll` and is only allowed once the user says the plugin is unloaded. The SDK header
 and lib live in the local-only `docs/`, so CI cannot build the plugin. ES API limits worth knowing: SID only via `SetRoute` (`SID/RWY` in front of the route); the
 clearance flag, squawk via CCAMS/TopSky and CDM functions only via `StartTagFunction`, which needs a radar screen
 (the plugin must be allowed to draw on the Ground Radar display and loaded before the ASR opens).

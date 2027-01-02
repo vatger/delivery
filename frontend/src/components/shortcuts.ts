@@ -16,7 +16,7 @@ export const SHORTCUTS: { keys: string[]; label: string; footer?: string }[] = [
   { keys: ['Q'], label: 'Squawk – type a code, or ⏎ on empty for a new one', footer: 'Squawk' },
   { keys: ['G'], label: 'Ground state (any state, also back to none)' },
   { keys: ['P'], label: 'RMK – scratchpad, TopSky OP-TEXT2 (empty removes it)' },
-  { keys: ['I'], label: 'Internal note – only in Delivery, all Delivery controllers see it, not in ES (empty removes it)' },
+  { keys: ['I'], label: 'Internal note – only in vDEL, all Delivery controllers see it, not in ES (empty removes it)' },
   { keys: ['C'], label: 'Clearance / revoke', footer: 'Clearance' },
   {
     keys: ['R'],

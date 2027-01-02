@@ -591,7 +591,7 @@ describe('AirportStateService', () => {
     ]);
   });
 
-  it('keeps internal notes in Delivery only, with the author, and removes them with an empty text', async () => {
+  it('keeps internal notes in vDEL only, with the author, and removes them with an empty text', async () => {
     const plugin = connect();
     const r = await actorContext.run({ cid: '1', name: 'Anna' }, () =>
       state.handleUiMessage('EDDF', { type: 'setNote', callsign: 'DLH8EE', text: ' Grüße: tug late ' }),
@@ -671,7 +671,7 @@ describe('AirportStateService', () => {
     });
     expect(plugin.sent).toEqual([]);
     vsid('0.16.0', true);
-    expect(state.view('EDDF').vsid.problem).toMatch(/loaded before Delivery/);
+    expect(state.view('EDDF').vsid.problem).toMatch(/loaded before vDEL/);
     expect((await state.handleUiMessage('EDDF', { type: 'vsidRequest', callsign: 'DLH8EE', request: 'RWY Departure' })).ok).toBe(true);
   });
 
@@ -1018,11 +1018,11 @@ describe('AirportStateService owner', () => {
     cdm.setMasters(new Map());
     expect(await tobt()).toEqual({ ok: false, error: 'no CDM master for EDDF' });
     cdm.setMasters(new Map([['EDDF', ['EDDF_TWR']]]));
-    expect(await tobt()).toEqual({ ok: false, error: 'CDM master EDDF_TWR is not connected to Delivery' });
+    expect(await tobt()).toEqual({ ok: false, error: 'CDM master EDDF_TWR is not connected to vDEL' });
     expect(state.view('EDDF').cdmMaster).toEqual({
       stations: ['EDDF_TWR'],
       via: null,
-      problem: 'CDM master EDDF_TWR is not connected to Delivery',
+      problem: 'CDM master EDDF_TWR is not connected to vDEL',
     });
 
     // the relief login of the co-controller is CDM master: the command goes to its plugin, its result counts
@@ -1031,7 +1031,7 @@ describe('AirportStateService owner', () => {
     const cdmConfig = (version: string) =>
       state.handlePluginMessage('EDDF', { type: 'cdmConfig', path: '', content: '', error: '', version }, coLink);
     cdmConfig('2.28');
-    expect(await tobt()).toEqual({ ok: false, error: 'CDM master EDDF__GND: CDM plugin 2.28 is too old, Delivery needs 2.29.1 or newer' });
+    expect(await tobt()).toEqual({ ok: false, error: 'CDM master EDDF__GND: CDM plugin 2.28 is too old, vDEL needs 2.29.1 or newer' });
     cdmConfig('2.32b');
     expect(state.view('EDDF').cdmMaster).toEqual({ stations: ['EDDF__GND'], via: 'EDDF__GND', problem: null });
     const done = tobt();

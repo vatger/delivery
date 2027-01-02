@@ -17,9 +17,9 @@ HERE = Path(__file__).parent
 IMAGES = HERE.parent / "frontend/src/manual/img"
 OUT = HERE / "delivery-course.mbz"
 
-TITLE = "Delivery: clearance delivery in the browser"
-SHORT = "DELIVERY"
-SUMMARY = """<p>Delivery is a departure list for VATSIM clearance delivery in the browser. It suggests SID, initial climb
+TITLE = "vDEL: clearance delivery in the browser"
+SHORT = "VDEL"
+SUMMARY = """<p>vDEL is a departure list for VATSIM clearance delivery in the browser. It suggests SID, initial climb
 and squawk for every flight plan and writes them into EuroScope. In this course you connect it to EuroScope, learn to
 read the flight list, and give clearances, start-up and datalink clearances with it.</p>
 <p>You should already know EuroScope and the clearance delivery procedures of your airport. This course teaches the
@@ -37,26 +37,26 @@ def shot(name, caption):
 SECTIONS = [
     (
         "1. Get started",
-        "<p>What Delivery does for you, and how to see that it is ready.</p>",
+        "<p>What vDEL does for you, and how to see that it is ready.</p>",
         [
             (
-                "How Delivery works",
+                "How vDEL works",
                 """<p>Three parts work together:</p>
 <ul>
-<li><strong>EuroScope with the Delivery plugin</strong> sends flights, runways and stands, and carries out what you
+<li><strong>EuroScope with the vDEL plugin</strong> sends flights, runways and stands, and carries out what you
 decide.</li>
-<li><strong>The Delivery server</strong> works out SID, initial climb and squawk for each flight plan, using the vSID
+<li><strong>The vDEL server</strong> works out SID, initial climb and squawk for each flight plan, using the vSID
 rules of the airport.</li>
 <li><strong>The browser</strong> shows the flight list. This is where you work.</li>
 </ul>
-<p>For every open IFR flight, Delivery writes the best SID, runway and initial climb into EuroScope on its own. New
+<p>For every open IFR flight, vDEL writes the best SID, runway and initial climb into EuroScope on its own. New
 flights also get a squawk from CCAMS or TopSky. <strong>The clearance itself is always your decision:</strong> you check
 the values and confirm.</p>
-<p>The full manual is on the Delivery site under <code>/docs</code>. You can read it without logging in.</p>""",
+<p>The full manual is on the vDEL site under <code>/docs</code>. You can read it without logging in.</p>""",
             ),
             (
                 "Before you start",
-                """<p>The plugin is normally already set up for you. Log in on the Delivery page and look at the top
+                """<p>The plugin is normally already set up for you. Log in on the vDEL page and look at the top
 bar.</p>"""
                 + shot("top-bar", "The top bar: airport, time, connections, runways, then the switches.")
                 + """<p>You are ready when:</p>
@@ -126,7 +126,7 @@ yet. A dot in front of the climb means climb via SID.</td></tr>
 </tbody>
 </table>
 <h4>Remark or note?</h4>
-<p>A remark (<kbd>P</kbd>) goes into EuroScope. A note (<kbd>I</kbd>) stays in Delivery: every Delivery controller of
+<p>A remark (<kbd>P</kbd>) goes into EuroScope. A note (<kbd>I</kbd>) stays in vDEL: every Delivery controller of
 the airport sees it, and it is never written into EuroScope.</p>
 <h4>Detail panel</h4>"""
                 + shot("detail-panel", "Detail panel: route, equipment, stand, apron and the matching SIDs, best first.")
@@ -135,7 +135,7 @@ into EuroScope. On small screens, some columns move here.</p>""",
             ),
             (
                 "Working with the keyboard",
-                """<p>Everything works with the mouse and with the keyboard. Press <kbd>?</kbd> in Delivery for the full
+                """<p>Everything works with the mouse and with the keyboard. Press <kbd>?</kbd> in vDEL for the full
 list. Learn these first:</p>
 <table border="1" cellpadding="6">
 <thead><tr><th>Key</th><th>Action</th></tr></thead>
@@ -162,7 +162,7 @@ list. Learn these first:</p>
             ),
             (
                 "Keep the situation up to date",
-                """<p>Delivery can only suggest the right SID and frequency if it knows the situation at the airport.
+                """<p>vDEL can only suggest the right SID and frequency if it knows the situation at the airport.
 Check the top bar when you take over, and after every change.</p>
 <table border="1" cellpadding="6">
 <thead><tr><th>In the top bar</th><th>What it changes</th></tr></thead>
@@ -172,7 +172,7 @@ departure runways.</td></tr>
 <tr><td><strong>LVP</strong> (<kbd>L</kbd>)</td><td>Low visibility procedures. Changes which SIDs apply.</td></tr>
 <tr><td><strong>Areas &amp; rules</strong></td><td>Switches the areas and special rules of the airport on or off. This also
 changes which SIDs apply.</td></tr>
-<tr><td><strong>Aprons</strong></td><td>Which apron frequencies are staffed. Delivery takes this from EuroScope, and you can
+<tr><td><strong>Aprons</strong></td><td>Which apron frequencies are staffed. vDEL takes this from EuroScope, and you can
 override it. If an apron is not staffed, the flight gets the fallback frequency, or none if that is not staffed
 either.</td></tr>
 <tr><td>Loudspeaker</td><td>Sound for new DCL requests and silent start-up requests.</td></tr>
@@ -190,7 +190,7 @@ They help you to spread the traffic.</p>""",
         [
             (
                 "Requests and the queue",
-                """<p>When several pilots call at once, let Delivery keep the order for you.</p>
+                """<p>When several pilots call at once, let vDEL keep the order for you.</p>
 <ol>
 <li>A pilot asks for clearance and you cannot give it yet.</li>
 <li>Find the flight (<kbd>F</kbd>) and press <kbd>R</kbd>.</li>
@@ -204,7 +204,7 @@ you give the clearance.</p>
 <tbody>
 <tr><td>Clearance</td><td>Clearance request</td></tr>
 <tr><td>Cleared, awaiting start-up</td><td>Start-up request, and the ASRT in CDM</td></tr>
-<tr><td>Start-up given</td><td>Nothing. Delivery tells you that start-up is already given.</td></tr>
+<tr><td>Start-up given</td><td>Nothing. vDEL tells you that start-up is already given.</td></tr>
 </tbody>
 </table>
 <p>For any other request, such as pushback or taxi, or to remove a request, press <kbd>W</kbd> and pick from the menu.
@@ -236,7 +236,7 @@ without a TSAT it is off. You can change it with <kbd>U</kbd>.</p>
             ),
             (
                 "Change runway, climb, squawk or flight plan",
-                """<p>Select the flight, press the key, type or pick the value, and confirm with <kbd>Enter</kbd>. Delivery
+                """<p>Select the flight, press the key, type or pick the value, and confirm with <kbd>Enter</kbd>. vDEL
 writes it into EuroScope. You can also click the field.</p>
 <table border="1" cellpadding="6">
 <thead><tr><th>You want to</th><th>Do this</th></tr></thead>
@@ -258,8 +258,8 @@ one.</p>""",
             ),
             (
                 "SID, runway and the flight plan check",
-                """<p>Delivery picks the SID from the vSID rules: runway in use, route, destination, aircraft type,
-equipment, active areas and LVP. If you pick a SID by hand, Delivery keeps it.</p>
+                """<p>vDEL picks the SID from the vSID rules: runway in use, route, destination, aircraft type,
+equipment, active areas and LVP. If you pick a SID by hand, vDEL keeps it.</p>
 <h4>No SID found</h4>
 <p>If no rule matches, the row has a red stripe and says why, for example <em>route does not match</em>.</p>
 <ol>
@@ -269,7 +269,7 @@ equipment, active areas and LVP. If you pick a SID by hand, Delivery keeps it.</
 </ol>"""
                 + shot("sid-picker", "The SID picker for a flight without a matching rule.")
                 + """<h4>Flight plan check (VFPC)</h4>
-<p>Delivery also checks the SID against the VFPC file of the airport. A mark next to the SID shows what fails:</p>
+<p>vDEL also checks the SID against the VFPC file of the airport. A mark next to the SID shows what fails:</p>
 <table border="1" cellpadding="6">
 <thead><tr><th>Mark</th><th>Problem</th></tr></thead>
 <tbody>
@@ -323,8 +323,8 @@ function.</p>"""
 <p>A spinner means that the CDM plugin has not answered yet.</p>
 <h4>The CDM master</h4>
 <p>CDM functions run only in the EuroScope of the <strong>CDM master</strong>. That can be you or another controller
-who is connected to Delivery for the airport. The top bar shows who it is, for example <code>CDM EDDF_DEL</code>.</p>
-<p>If <code>CDM</code> in the top bar is amber, no CDM master is connected to Delivery, or the vIFF server cannot be
+who is connected to vDEL for the airport. The top bar shows who it is, for example <code>CDM EDDF_DEL</code>.</p>
+<p>If <code>CDM</code> in the top bar is amber, no CDM master is connected to vDEL, or the vIFF server cannot be
 reached. CDM functions and start-up through the VDGS are then refused. You can still use <kbd>O</kbd> in the start-up
 dialog and give the frequency by voice.</p>""",
             ),
@@ -463,7 +463,7 @@ QUESTIONS = [
         "An empty squawk field asks CCAMS or TopSky for a new code. You can also type a certain code.",
     ),
     (
-        "Low visibility procedures come into force at your airport. Why do you switch on LVP in Delivery?",
+        "Low visibility procedures come into force at your airport. Why do you switch on LVP in vDEL?",
         ["Because it changes which SIDs apply", "Because it stops all start-ups", "Because it changes the TSATs",
          "Because it switches DCL off"],
         "LVP (L) is one of the conditions in the SID rules.",
@@ -477,7 +477,7 @@ QUESTIONS = [
     (
         "You want to leave a message that the other Delivery controllers see but that is not written into EuroScope. What do you use?",
         ["The internal note (I)", "The remark (P)", "The ground state (G)", "The pilot request (R)"],
-        "The internal note stays in Delivery. The remark goes into the EuroScope scratchpad and TopSky.",
+        "The internal note stays in vDEL. The remark goes into the EuroScope scratchpad and TopSky.",
     ),
     (
         "The TSAT of a flight is green. What does that tell you?",
@@ -498,8 +498,8 @@ QUESTIONS = [
     ),
     (
         "The mark E/O stands next to the SID. What happens when you confirm the clearance?",
-        ["The clearance goes out anyway, because the check only informs you", "Delivery blocks the clearance",
-         "Delivery corrects the cruising level", "Delivery picks another SID"],
+        ["The clearance goes out anyway, because the check only informs you", "vDEL blocks the clearance",
+         "vDEL corrects the cruising level", "vDEL picks another SID"],
         "E/O means that the even or odd level is wrong. The flight plan check never stops a clearance, so you have to act on it.",
     ),
     (
@@ -517,7 +517,7 @@ QUESTIONS = [
         "CDM in the top bar is amber. What does that mean for you?",
         ["CDM functions and start-up through the VDGS are refused", "All TSATs have expired",
          "You are now the CDM master", "Clearances cannot be given"],
-        "No CDM master is connected to Delivery, or the vIFF server cannot be reached. O in the start-up dialog still works.",
+        "No CDM master is connected to vDEL, or the vIFF server cannot be reached. O in the start-up dialog still works.",
     ),
     (
         "The header of the Clearance section shows DCL 2 · DLH4HK 3 min. What does that mean?",
@@ -678,7 +678,7 @@ def put_quiz(cm, section_id):
         }
         return el("question_category", [*(el(k, v) for k, v in fields.items()), el("questions", content)], id=cat_id)
 
-    put("questions.xml", el("question_categories", [cat(top, "top", 0, []), cat(category, "Delivery", top, questions)]))
+    put("questions.xml", el("question_categories", [cat(top, "top", 0, []), cat(category, "vDEL", top, questions)]))
 
     after = 0x1110  # review options: right after the attempt, later, and once the quiz is closed
     quiz = {

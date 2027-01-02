@@ -100,7 +100,7 @@ export const pluginMessageSchema = z.discriminatedUnion('type', [
     type: z.literal('snapshot'),
     airport: z.string(),
     runways: z.object({ dep: z.array(z.string()), arr: z.array(z.string()) }),
-    /** plugin refuses writes (observer, playback or ".delivery readonly on"); missing before plugin 0.7 */
+    /** plugin refuses writes (observer, playback or ".vdel readonly on"); missing before plugin 0.7 */
     readOnly: z.boolean().optional(),
     readOnlyReason: z.string().optional(),
     /** controller's primary frequency, e.g. "121.900"; "" when none (plugin 0.10) */
@@ -155,7 +155,7 @@ export const pluginMessageSchema = z.discriminatedUnion('type', [
     airports: z.string().max(5_000_000),
     error: localPath.default(''),
   }),
-  /** VFPC's Sid.json (plugin 0.29): Plugins\VFPC next to Delivery, else next to a loaded VFPC.dll; path "" with error if none */
+  /** VFPC's Sid.json (plugin 0.29): Plugins\VFPC next to vDEL, else next to a loaded VFPC.dll; path "" with error if none */
   z.object({ type: z.literal('vfpc'), path: localPath, content: z.string().max(5_000_000), error: localPath.default('') }),
   z.object({
     type: z.literal('vsid'),
@@ -166,7 +166,7 @@ export const pluginMessageSchema = z.discriminatedUnion('type', [
     rnavList: z.string().default(''),
     /** why no folder was found, "" when path is set */
     error: localPath.default(''),
-    /** the vSID plugin in ES (plugin 0.27): loaded, its version ("" = not recognised), loaded before Delivery */
+    /** the vSID plugin in ES (plugin 0.27): loaded, its version ("" = not recognised), loaded before vDEL */
     loaded: z.boolean().default(false),
     version: z.string().max(20).default(''),
     loadedFirst: z.boolean().default(false),
@@ -184,9 +184,9 @@ export type PluginMessage = z.infer<typeof pluginMessageSchema>;
  * cdm: value is a CDM plugin function, "setTobt:HHMM" with the time (plugin 0.11). The CDM plugin gives no
  * feedback; "ok" means the function was started, not that CDM accepted it.
  * dclAllowed: value "" allows DCL for the airport, otherwise it is the reason why not (plugin 0.23); the plugin
- * switches DCL off and refuses ".delivery dcl on". Sent without waiting for a result.
+ * switches DCL off and refuses ".vdel dcl on". Sent without waiting for a result.
  * dcl: value "on" / "off", the DCL switch of the web UI (plugin 0.28). hoppieLogon: value is the Hoppie logon code the
- * plugin stores like ".delivery hoppie" (0.28); a secret, never logged.
+ * plugin stores like ".vdel hoppie" (0.28); a secret, never logged.
  */
 export type PluginAction =
   | 'setRoute'
@@ -278,7 +278,7 @@ export const uiMessageSchema = z.discriminatedUnion('type', [
   }),
   /** any ground state by hand, as a Ground Radar plugin broadcast code; NSTS clears it */
   z.object({ type: z.literal('setGroundState'), callsign: z.string(), state: z.enum(GROUND_STATES) }),
-  /** internal note of the Delivery controllers: stays in Delivery, never written to ES; "" removes it */
+  /** internal note of the Delivery controllers: stays in vDEL, never written to ES; "" removes it */
   z.object({
     type: z.literal('setNote'),
     callsign: z.string(),

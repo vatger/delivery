@@ -1,4 +1,4 @@
-// Delivery plugin: reports departures of its airport (see DetectAirport) to the backend over WebSocket and executes its commands in ES.
+// vDEL plugin: reports departures of its airport (see DetectAirport) to the backend over WebSocket and executes its commands in ES.
 // Protocol: one JSON object per text frame, see backend/src/gateway/protocol.ts.
 //   plugin -> server: hello, sids (sector file SIDs, once per connection), vsid, stands, dcl, cdmConfig, vfpc, icao, snapshot (every 5 s and after commands), result
 //   server -> plugin: {"type":"cmd","id":..,"action":"setRoute|setSquawk|setClearedAlt|setCleared|assignSquawk|setGroundState|setScratchpad|hoppieSend|cdm|dclAllowed|dcl|hoppieLogon|setFlightPlan","callsign":..,"value":..}
@@ -22,7 +22,7 @@
 
 using namespace EuroScopePlugIn;
 
-// Backend URL, changed with ".delivery server <url>" (saved in the ES settings).
+// Backend URL, changed with ".vdel server <url>" (saved in the ES settings).
 static const char* DEFAULT_SERVER = "ws://localhost:8080";
 static const char* VERSION = "0.31";
 // Departures beyond this are no longer sent to the backend (see GoneReason).
@@ -119,7 +119,7 @@ static std::string UrlEncode(const std::string& s) {
 // One POST to Hoppie; returns the answer body ("ok ...", "error {...}") or "" with err set.
 static std::string HoppieRequest(const std::string& body, std::string& err) {
     std::string out;
-    HINTERNET s = WinHttpOpen(L"DeliveryPlugin", WINHTTP_ACCESS_TYPE_DEFAULT_PROXY, 0, 0, 0);
+    HINTERNET s = WinHttpOpen(L"vDEL", WINHTTP_ACCESS_TYPE_DEFAULT_PROXY, 0, 0, 0);
     HINTERNET c = s ? WinHttpConnect(s, HOPPIE_HOST, INTERNET_DEFAULT_HTTPS_PORT, 0) : 0;
     HINTERNET r = c ? WinHttpOpenRequest(c, L"POST", HOPPIE_PATH, 0, 0, 0, WINHTTP_FLAG_SECURE) : 0;
     if (r) WinHttpSetTimeouts(r, HOPPIE_TIMEOUT_MS, HOPPIE_TIMEOUT_MS, HOPPIE_TIMEOUT_MS, HOPPIE_TIMEOUT_MS);
@@ -290,16 +290,16 @@ class CDeliveryPlugin : public CPlugIn {
     std::thread rx;
     HINTERNET hSession = 0, hConn = 0, hWs = 0;
     bool sidsSent = false; // per connection; the sector file may not be loaded yet when we connect
-    std::string token;          // plugin token from the web UI (".delivery token <token>"), sent as Bearer
+    std::string token;          // plugin token from the web UI (".vdel token <token>"), sent as Bearer
     std::string server;         // backend URL, ws:// or wss://
     std::string helloCallsign;  // callsign sent with the last hello; a new one (after logging in) re-sends hello
-    std::string vsidFolder;     // ".delivery vsid <folder>": vSID airport config folder, overrides the search
-    std::string grpStandsFile;  // ".delivery grp <file>": GRP's GRpluginStands.txt, overrides the search
+    std::string vsidFolder;     // ".vdel vsid <folder>": vSID airport config folder, overrides the search
+    std::string grpStandsFile;  // ".vdel grp <file>": GRP's GRpluginStands.txt, overrides the search
     std::string airport;        // the airport served, "" until known (see DetectAirport)
-    std::string airportSetting; // ".delivery airport <ICAO>": fixed airport, overrides the detection
+    std::string airportSetting; // ".vdel airport <ICAO>": fixed airport, overrides the detection
     bool authFailed = false;    // backend refused the token: no reconnects until a new token is entered
-    bool forceReadOnly = false; // ".delivery readonly on"
-    bool gndDebug = false;      // ".delivery gnd"
+    bool forceReadOnly = false; // ".vdel readonly on"
+    bool gndDebug = false;      // ".vdel gnd"
     struct GrpState { std::string state; DWORD at; };
     std::map<std::string, GrpState> grpStates; // callsign -> last GRP-only state seen in a broadcast
     struct VsidReq { std::string type; long long since; };
@@ -325,12 +325,12 @@ class CDeliveryPlugin : public CPlugIn {
     DWORD hoppieNextPoll = 0;
     std::thread hoppieThread;
 
-    void Log(const std::string& s) { DisplayUserMessage("Delivery", "Delivery", s.c_str(), true, true, true, false, false); }
+    void Log(const std::string& s) { DisplayUserMessage("vDEL", "vDEL", s.c_str(), true, true, true, false, false); }
 
     // Why the plugin must not write right now, or "" if it may. Checked before every command, so an observer
     // session on the live network never touches flight plans, the clearance flag or CCAMS/TopSky.
     std::string WriteBlocked() {
-        if (forceReadOnly) return "read-only (.delivery readonly on)";
+        if (forceReadOnly) return "read-only (.vdel readonly on)";
         if (GetConnectionType() == CONNECTION_TYPE_NO) return "read-only: not connected";
         if (GetConnectionType() == CONNECTION_TYPE_PLAYBACK) return "read-only: playback";
         CController me = ControllerMyself();
@@ -339,9 +339,9 @@ class CDeliveryPlugin : public CPlugIn {
     }
 
     bool Connect() {
-        if (!hSession) hSession = WinHttpOpen(L"DeliveryPlugin", WINHTTP_ACCESS_TYPE_NO_PROXY, 0, 0, 0);
+        if (!hSession) hSession = WinHttpOpen(L"vDEL", WINHTTP_ACCESS_TYPE_NO_PROXY, 0, 0, 0);
         if (!hSession) { Log("WinHttpOpen error " + std::to_string(GetLastError())); return false; }
-        if (token.empty()) { Log("no plugin token: create one in the web UI, then .delivery token <token>"); authFailed = true; return false; }
+        if (token.empty()) { Log("no plugin token: create one in the web UI, then .vdel token <token>"); authFailed = true; return false; }
         bool secure = _strnicmp(server.c_str(), "wss://", 6) == 0;
         size_t scheme = server.find("://");
         std::string hostPort = server.substr(scheme == std::string::npos ? 0 : scheme + 3);
@@ -379,15 +379,15 @@ class CDeliveryPlugin : public CPlugIn {
         return true;
     }
 
-    // vSID's airport config folder: the one set with ".delivery vsid <folder>"; else the vSID folder next to this
-    // plugin's folder (package layout Plugins\vSID next to Plugins\Delivery), itself or one subfolder holding
+    // vSID's airport config folder: the one set with ".vdel vsid <folder>"; else the vSID folder next to this
+    // plugin's folder (package layout Plugins\vSID next to Plugins\vDEL), itself or one subfolder holding
     // vSidConfig.json; else a loaded vSID.dll. Returns "" with the reason in error.
     std::string FindVsid(std::string& aircraftFile, std::string& error) {
         std::string configDir;
         aircraftFile.clear();
         if (!vsidFolder.empty()) {
             if (IsDir(vsidFolder)) return FullPath(vsidFolder);
-            error = "folder " + vsidFolder + " not found (.delivery vsid <folder>)";
+            error = "folder " + vsidFolder + " not found (.vdel vsid <folder>)";
             return "";
         }
         std::string root = FullPath(DirOf((HMODULE)&__ImageBase) + "\\..\\vSID");
@@ -403,7 +403,7 @@ class CDeliveryPlugin : public CPlugIn {
         }
         if (!configDir.empty()) return configDir;
         if (HMODULE v = GetModuleHandleA("vSID.dll"); v && VsidFromPluginDir(DirOf(v), configDir, aircraftFile)) return configDir;
-        error = "no vSID next to this plugin (" + root + ") and vSID not loaded; set the folder with .delivery vsid <folder>";
+        error = "no vSID next to this plugin (" + root + ") and vSID not loaded; set the folder with .vdel vsid <folder>";
         return "";
     }
 
@@ -440,12 +440,12 @@ class CDeliveryPlugin : public CPlugIn {
                   : "vSID configs: " + error + " - the server config applies");
     }
 
-    // GRP's GRpluginStands.txt: the file set with ".delivery grp <file>"; else next to a loaded GRplugin.dll; else
+    // GRP's GRpluginStands.txt: the file set with ".vdel grp <file>"; else next to a loaded GRplugin.dll; else
     // the first profile folder in the GRP folder next to this plugin's folder (package layout Plugins\GRP\<profile>).
     std::string FindGrpStands(std::string& error) {
         if (!grpStandsFile.empty()) {
             if (IsFile(grpStandsFile)) return grpStandsFile;
-            error = "file " + grpStandsFile + " not found (.delivery grp <file>)";
+            error = "file " + grpStandsFile + " not found (.vdel grp <file>)";
             return "";
         }
         if (HMODULE g = GetModuleHandleA("GRplugin.dll"); g && IsFile(DirOf(g) + "\\GRpluginStands.txt")) return DirOf(g) + "\\GRpluginStands.txt";
@@ -461,7 +461,7 @@ class CDeliveryPlugin : public CPlugIn {
             } while (FindNextFileA(h, &fd));
             FindClose(h);
         }
-        if (found.empty()) error = "no GRpluginStands.txt (GRP not loaded, nothing in " + root + "); set it with .delivery grp <file>";
+        if (found.empty()) error = "no GRpluginStands.txt (GRP not loaded, nothing in " + root + "); set it with .vdel grp <file>";
         return found;
     }
 
@@ -551,7 +551,7 @@ class CDeliveryPlugin : public CPlugIn {
         Log(error.empty() ? "sent ICAO airlines and airports from " + dir : "ICAO names: " + error);
     }
 
-    // The airport to serve: the one set with ".delivery airport <ICAO>"; else the callsign's prefix if it is an airport
+    // The airport to serve: the one set with ".vdel airport <ICAO>"; else the callsign's prefix if it is an airport
     // of the sector file (EDDK_DEL -> EDDK, but not EDGG_CTR); else the first airport with an active departure runway
     // in ES' runway dialog; else the one served so far.
     std::string DetectAirport() {
@@ -657,7 +657,7 @@ class CDeliveryPlugin : public CPlugIn {
             bool changed = dclBlocked != value;
             dclBlocked = value;
             if (!value.empty() && hoppieOn) { hoppieOn = false; Log("DCL off: " + value); }
-            else if (changed) Log(value.empty() ? "DCL available (.delivery dcl on)" : "DCL not available: " + value);
+            else if (changed) Log(value.empty() ? "DCL available (.vdel dcl on)" : "DCL not available: " + value);
             return;
         }
         if (action == "dcl" || action == "hoppieLogon") { // settings of this plugin from the web UI, nothing written to ES
@@ -680,7 +680,7 @@ class CDeliveryPlugin : public CPlugIn {
         if (action == "hoppieSend") {
             // answered by the worker once Hoppie replied; the recipient may have no flight plan (rejections)
             std::lock_guard<std::mutex> l(hmu);
-            if (!hoppieOn || hoppieLogon.empty()) { SendResult(id, false, "DCL is off (.delivery dcl on)"); return; }
+            if (!hoppieOn || hoppieLogon.empty()) { SendResult(id, false, "DCL is off (.vdel dcl on)"); return; }
             hoppieQueue.push_back({ id, cs, c["msgType"], value });
             hcv.notify_one();
             return;
@@ -871,7 +871,7 @@ class CDeliveryPlugin : public CPlugIn {
                 continue;
             }
             if (!hoppieOn || logon.empty()) {
-                hoppieStatus = logon.empty() ? "no logon code (.delivery hoppie <code>)" : "off";
+                hoppieStatus = logon.empty() ? "no logon code (.vdel hoppie <code>)" : "off";
                 if (logon.empty() || (int)(GetTickCount() - hoppieNextPing) < 0) continue;
                 hoppieNextPing = GetTickCount() + HOPPIE_PING_MS;
                 l.unlock();
@@ -897,7 +897,7 @@ class CDeliveryPlugin : public CPlugIn {
         }
     }
 
-    // ".delivery dcl on|off" and the web UI's DCL switch: "" when done, else why not. The caller holds hmu.
+    // ".vdel dcl on|off" and the web UI's DCL switch: "" when done, else why not. The caller holds hmu.
     std::string SwitchDcl(bool on) {
         if (on && !dclBlocked.empty()) return "DCL not available: " + dclBlocked;
         hoppieOn = on;
@@ -906,9 +906,9 @@ class CDeliveryPlugin : public CPlugIn {
         return "";
     }
 
-    // ".delivery hoppie <code>" and the web UI's logon field; on ES' thread (settings)
+    // ".vdel hoppie <code>" and the web UI's logon field; on ES' thread (settings)
     void StoreHoppieLogon(const std::string& code) {
-        SaveDataToSettings("HoppieLogon", "Delivery: Hoppie logon code", code.c_str());
+        SaveDataToSettings("HoppieLogon", "vDEL: Hoppie logon code", code.c_str());
         std::lock_guard<std::mutex> l(hmu);
         hoppieLogon = code;
     }
@@ -1004,7 +1004,7 @@ class CDeliveryPlugin : public CPlugIn {
     }
 
 public:
-    CDeliveryPlugin() : CPlugIn(COMPATIBILITY_CODE, "Delivery", VERSION, "delivery", "Clearance delivery for VATSIM, GPL-3.0-only") {
+    CDeliveryPlugin() : CPlugIn(COMPATIBILITY_CODE, "vDEL", VERSION, "delivery", "Clearance delivery for VATSIM, GPL-3.0-only") {
         const char* t = GetDataFromSettings("PluginToken");
         const char* srv = GetDataFromSettings("Server");
         const char* vf = GetDataFromSettings("VsidFolder");
@@ -1039,24 +1039,26 @@ public:
         vsidReqs.erase(fp.GetCallsign());
     }
     CRadarScreen* OnRadarScreenCreated(const char*, bool, bool, bool, bool) override { return new CScreen(&screen); }
-    // ".delivery readonly on|off": blocks all writes regardless of the controller state.
-    // ".delivery hoppie <logon>": stores the Hoppie logon code in the ES settings (saved with the profile).
-    // ".delivery dcl on|off|station <ICAO>": connects the DCL station; must not run next to TopSky's DCL on the same station.
-    // ".delivery gnd": lists each flight from the airport with ground state, position and whether it is in the list
+    // ".vdel readonly on|off": blocks all writes regardless of the controller state.
+    // ".vdel hoppie <logon>": stores the Hoppie logon code in the ES settings (saved with the profile).
+    // ".vdel dcl on|off|station <ICAO>": connects the DCL station; must not run next to TopSky's DCL on the same station.
+    // ".vdel gnd": lists each flight from the airport with ground state, position and whether it is in the list
     // (and why not), and toggles logging of scratchpad broadcasts (diagnosis).
-    // ".delivery token <token>": plugin token from the web UI, ties this plugin to the logged-in controller.
-    // ".delivery server <ws(s)://host[:port]>": backend to connect to.
-    // ".delivery connect <ws(s)://host[:port]> <token>": both at once, as the web UI's key icon shows it.
-    // ".delivery vsid [<folder>|auto]": sends the vSID configs again; with a folder uses that one, "auto" searches again.
-    // ".delivery grp [<file>|auto]": same for GRP's GRpluginStands.txt.
-    // ".delivery airport [<ICAO>|auto]": serves that airport; "auto" detects it again (callsign, active runways).
+    // ".vdel token <token>": plugin token from the web UI, ties this plugin to the logged-in controller.
+    // ".vdel server <ws(s)://host[:port]>": backend to connect to.
+    // ".vdel connect <ws(s)://host[:port]> <token>": both at once, as the web UI's key icon shows it.
+    // ".vdel vsid [<folder>|auto]": sends the vSID configs again; with a folder uses that one, "auto" searches again.
+    // ".vdel grp [<file>|auto]": same for GRP's GRpluginStands.txt.
+    // ".vdel airport [<ICAO>|auto]": serves that airport; "auto" detects it again (callsign, active runways).
     bool OnCompileCommand(const char* line) override {
         std::string s(line);
+        // ".delivery" is the name before 0.31 and still works; the checks below count its characters
+        if (_strnicmp(s.c_str(), ".vdel ", 6) == 0) s = ".delivery " + s.substr(6);
         if (_strnicmp(s.c_str(), ".delivery vsid", 14) == 0 && (s.size() == 14 || s[14] == ' ')) {
             std::string arg = s.size() > 15 ? s.substr(15) : "";
             if (!arg.empty()) {
                 vsidFolder = _stricmp(arg.c_str(), "auto") == 0 ? "" : arg;
-                SaveDataToSettings("VsidFolder", "Delivery: vSID airport config folder", vsidFolder.c_str());
+                SaveDataToSettings("VsidFolder", "vDEL: vSID airport config folder", vsidFolder.c_str());
             }
             if (alive) { SendVsid(); SendVfpc(); }
             else Log("not connected; the vSID configs and VFPC Sid.json are sent when the backend connection is up");
@@ -1066,7 +1068,7 @@ public:
             std::string arg = s.size() > 18 ? Upper(s.substr(18)) : "";
             if (!arg.empty()) {
                 airportSetting = arg == "AUTO" ? "" : arg.substr(0, 4);
-                SaveDataToSettings("Airport", "Delivery: airport", airportSetting.c_str());
+                SaveDataToSettings("Airport", "vDEL: airport", airportSetting.c_str());
             }
             CheckAirport();
             Log("airport " + (airport.empty() ? std::string("unknown") : airport) + (airportSetting.empty() ? " (detected)" : " (set)"));
@@ -1076,7 +1078,7 @@ public:
             std::string arg = s.size() > 14 ? s.substr(14) : "";
             if (!arg.empty()) {
                 grpStandsFile = _stricmp(arg.c_str(), "auto") == 0 ? "" : arg;
-                SaveDataToSettings("GrpStands", "Delivery: GRP stands file", grpStandsFile.c_str());
+                SaveDataToSettings("GrpStands", "vDEL: GRP stands file", grpStandsFile.c_str());
             }
             if (alive) SendStands();
             else Log("not connected; the stands are sent when the backend connection is up");
@@ -1091,12 +1093,12 @@ public:
             else {
                 size_t sp = arg.find(' ');
                 size_t tok = sp == std::string::npos ? sp : arg.find_first_not_of(' ', sp);
-                if (tok == std::string::npos) { Log("usage: .delivery connect <ws(s)://host[:port]> <token>"); return true; }
+                if (tok == std::string::npos) { Log("usage: .vdel connect <ws(s)://host[:port]> <token>"); return true; }
                 newServer = arg.substr(0, sp);
                 newToken = arg.substr(tok);
             }
-            if (!newToken.empty()) { token = newToken; SaveDataToSettings("PluginToken", "Delivery: plugin token", token.c_str()); }
-            if (!newServer.empty()) { server = newServer; SaveDataToSettings("Server", "Delivery: backend URL", server.c_str()); }
+            if (!newToken.empty()) { token = newToken; SaveDataToSettings("PluginToken", "vDEL: plugin token", token.c_str()); }
+            if (!newServer.empty()) { server = newServer; SaveDataToSettings("Server", "vDEL: backend URL", server.c_str()); }
             Log(std::string(newServer.empty() ? "token" : "server " + newServer + (newToken.empty() ? "" : " and token"))
                 + " stored (save the settings to keep it), reconnecting");
             Disconnect();
@@ -1134,7 +1136,7 @@ public:
             }
             else if (_strnicmp(arg.c_str(), "station ", 8) == 0 && arg.size() > 8) {
                 hoppieStation = arg.substr(8);
-                SaveDataToSettings("HoppieStation", "Delivery: Hoppie station", hoppieStation.c_str());
+                SaveDataToSettings("HoppieStation", "vDEL: Hoppie station", hoppieStation.c_str());
             }
             Log("DCL " + std::string(hoppieOn ? "on" : "off") + ", station " + hoppieStation);
             return true;
@@ -1155,7 +1157,7 @@ public:
         for (auto& c : cmds) Exec(c);
         if (hWs && !alive) {
             DWORD e = rxErr;
-            if (e == 100000 + 4401) { Log("backend refused the plugin token: create a new one in the web UI, then .delivery token <token>"); authFailed = true; }
+            if (e == 100000 + 4401) { Log("backend refused the plugin token: create a new one in the web UI, then .vdel token <token>"); authFailed = true; }
             else if (e == 100000 + 4409) Log("backend closed the connection: the airport is worked by another controller, or a newer connection of yours took over");
             else Log(e >= 100000 ? "closed by server " + std::to_string(e - 100000) : "connection lost, error " + std::to_string(e));
             Disconnect();

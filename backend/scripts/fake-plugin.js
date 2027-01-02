@@ -139,7 +139,7 @@ const hoppieBusy = process.env.HOPPIE_BUSY === '1';
 const datalink = {
   station: 'EDDF',
   enabled: !noHoppie && !hoppieBusy,
-  status: noHoppie ? 'no logon code (.delivery hoppie <code>)' : hoppieBusy ? 'off' : 'online',
+  status: noHoppie ? 'no logon code (.vdel hoppie <code>)' : hoppieBusy ? 'off' : 'online',
   logon: !noHoppie,
   busy: hoppieBusy,
 };
@@ -184,7 +184,7 @@ function datalinkSetting(cmd) {
   } else if (cmd.value === 'on' && dclBlocked) return `DCL not available: ${dclBlocked}`;
   else datalink.enabled = cmd.value === 'on';
   if (datalink.enabled) datalink.busy = false;
-  datalink.status = !datalink.logon ? 'no logon code (.delivery hoppie <code>)' : datalink.enabled ? 'online' : 'off';
+  datalink.status = !datalink.logon ? 'no logon code (.vdel hoppie <code>)' : datalink.enabled ? 'online' : 'off';
 }
 
 function execute(cmd) {

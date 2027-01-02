@@ -93,7 +93,7 @@ interface Props {
 export default function App({ user, onUserChanged, useSource = useAirport }: Props) {
   const { state, noAirport, connected, request } = useSource(airport);
   useEffect(() => {
-    document.title = `Delivery ${state?.airport ?? ''}`.trim();
+    document.title = `vDEL ${state?.airport ?? ''}`.trim();
   }, [state?.airport]);
   const now = useNow();
   const transAlt = state?.airportInfo.transAlt ?? 0;

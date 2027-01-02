@@ -216,20 +216,20 @@ export function compareVersions(a: string, b: string): number | undefined {
   return 0;
 }
 
-/** vSID request sync as Delivery knows it: up to 0.16 (RWY Departure, requests dropped locally without broadcast). */
+/** vSID request sync as vDEL knows it: up to 0.16 (RWY Departure, requests dropped locally without broadcast). */
 const VSID_NEWEST = '0.16';
 const VSID_SINCE: Record<string, string> = { 'RWY Departure': '0.16' };
 
 /**
- * Why the request sync with the controller's own vSID may fail, undefined if it should work: loaded before Delivery (its
+ * Why the request sync with the controller's own vSID may fail, undefined if it should work: loaded before vDEL (its
  * broadcasts never reach us), version not recognised or newer than known. Nothing to say without vSID in ES.
  */
 export function vsidProblem(v: { loaded: boolean; version: string; loadedFirst: boolean }): string | undefined {
   if (!v.loaded) return undefined;
-  if (v.loadedFirst) return 'vSID was loaded before Delivery, so its requests do not reach the REQ column: unload vSID and load it again';
+  if (v.loadedFirst) return 'vSID was loaded before vDEL, so its requests do not reach the REQ column: unload vSID and load it again';
   const cmp = compareVersions(v.version, VSID_NEWEST);
   if (cmp === undefined) return 'vSID version not recognised, requests may not match';
-  if (cmp > 0) return `vSID ${v.version} is not known to Delivery yet (known up to ${VSID_NEWEST}.x), requests may not match`;
+  if (cmp > 0) return `vSID ${v.version} is not known to vDEL yet (known up to ${VSID_NEWEST}.x), requests may not match`;
   return undefined;
 }
 

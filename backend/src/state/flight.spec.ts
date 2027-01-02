@@ -259,9 +259,9 @@ describe('plugin versions', () => {
     expect(vsidProblem({ loaded: false, version: '', loadedFirst: false })).toBeUndefined();
     expect(vsidProblem({ loaded: true, version: '0.16.0', loadedFirst: false })).toBeUndefined();
     expect(vsidProblem({ loaded: true, version: '0.15.0.1', loadedFirst: false })).toBeUndefined();
-    expect(vsidProblem({ loaded: true, version: '0.16.0', loadedFirst: true })).toMatch(/loaded before Delivery/);
+    expect(vsidProblem({ loaded: true, version: '0.16.0', loadedFirst: true })).toMatch(/loaded before vDEL/);
     expect(vsidProblem({ loaded: true, version: '', loadedFirst: false })).toMatch(/not recognised/);
-    expect(vsidProblem({ loaded: true, version: '0.17.0', loadedFirst: false })).toMatch(/not known to Delivery yet/);
+    expect(vsidProblem({ loaded: true, version: '0.17.0', loadedFirst: false })).toMatch(/not known to vDEL yet/);
   });
 
   it('refuses RWY Departure for a vSID before 0.16', () => {
