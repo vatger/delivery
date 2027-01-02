@@ -1,6 +1,6 @@
 {
   "name": "delivery-backend",
-  "version": "0.1.0",
+  "version": "1.0.0",
   "private": true,
   "description": "vDEL backend: airport config, SID rules, plugin/UI gateway",
   "scripts": {
