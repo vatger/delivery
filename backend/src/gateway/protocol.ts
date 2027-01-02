@@ -75,7 +75,7 @@ export const FLIGHT_PLAN_FIELDS = {
 export type FlightPlanField = keyof typeof FLIGHT_PLAN_FIELDS;
 
 /** The plugin version this backend speaks to; keep equal to VERSION in plugin/DeliveryPlugin.cpp (checked by a test). */
-export const PLUGIN_VERSION = '0.30';
+export const PLUGIN_VERSION = '0.31';
 
 /** Local paths reach every UI client; the Windows user folder would show the controller's (often real) name (#64). */
 export const hideUserDir = (s: string) => s.replace(/[a-z]:[\\/]users[\\/][^\\/]+/gi, '%USERPROFILE%');

@@ -24,7 +24,7 @@ using namespace EuroScopePlugIn;
 
 // Backend URL, changed with ".delivery server <url>" (saved in the ES settings).
 static const char* DEFAULT_SERVER = "ws://localhost:8080";
-static const char* VERSION = "0.30";
+static const char* VERSION = "0.31";
 // Departures beyond this are no longer sent to the backend (see GoneReason).
 static const int MAX_GROUND_SPEED_KT = 50;
 static const double MAX_DISTANCE_NM = 5.0;
@@ -1004,7 +1004,7 @@ class CDeliveryPlugin : public CPlugIn {
     }
 
 public:
-    CDeliveryPlugin() : CPlugIn(COMPATIBILITY_CODE, "Delivery prototype", VERSION, "delivery", "Delivery Tool (VATSIM EDDF), prototype") {
+    CDeliveryPlugin() : CPlugIn(COMPATIBILITY_CODE, "Delivery", VERSION, "delivery", "Clearance delivery for VATSIM, GPL-3.0-only") {
         const char* t = GetDataFromSettings("PluginToken");
         const char* srv = GetDataFromSettings("Server");
         const char* vf = GetDataFromSettings("VsidFolder");
