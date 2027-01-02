@@ -15,7 +15,8 @@ interface Props {
   state?: StateMessage;
   connected: boolean;
   rows: Row[];
-  user: User;
+  /** missing in the tutorial: no token, admin and logout buttons */
+  user?: User;
   dclSound: boolean;
   onDclSound(v: boolean): void;
   showCtot: boolean;
@@ -45,14 +46,14 @@ export function TopBar({
   const s = state?.settings;
   return (
     <header className="flex flex-wrap items-center gap-x-6 gap-y-2 border-b px-4 py-2.5">
-      <div className="flex items-baseline gap-2">
+      <div data-tour="airport" className="flex items-baseline gap-2">
         <h1 className="font-mono text-lg font-semibold tracking-wider">{state?.airport ?? '····'}</h1>
-        <span className="text-sm text-muted-foreground">Delivery</span>
+        <span className="text-sm text-muted-foreground">vDEL</span>
         <UtcClock />
         <AtisCodes atis={state?.atis} />
       </div>
 
-      <div className="flex items-center gap-3 text-xs">
+      <div data-tour="links" className="flex items-center gap-3 text-xs">
         <Link ok={connected} label="Backend" />
         <Link ok={!!state?.pluginConnected} label="EuroScope" />
         {state?.controllers.map((c) => (
@@ -134,7 +135,7 @@ export function TopBar({
         )}
       </div>
 
-      <div className="flex items-center gap-4 font-mono text-sm">
+      <div data-tour="runways" className="flex items-center gap-4 font-mono text-sm">
         <Runways label="DEP" rwys={s?.depRwys} className="text-foreground" />
         <Runways label="ARR" rwys={s?.arrRwys} className="text-muted-foreground" />
       </div>
@@ -158,7 +159,7 @@ export function TopBar({
         ))}
       </div>
 
-      <div className="ml-auto flex flex-wrap items-center gap-x-5 gap-y-2 text-sm">
+      <div data-tour="switches" className="ml-auto flex flex-wrap items-center gap-x-5 gap-y-2 text-sm">
         <Toggle
           label="LVP"
           hint="L"
@@ -203,29 +204,33 @@ export function TopBar({
         <Button variant="ghost" size="sm" onClick={onPluginHelp} className="gap-2" title="EuroScope plugin: setup and commands">
           <Plug className="size-4" /> Plugin
         </Button>
-        <span className="flex items-center gap-1 border-l pl-4 text-xs text-muted-foreground">
-          <span title={`CID ${user.cid}`}>{user.name}</span>
-          <Button
-            variant="ghost"
-            size="icon"
-            onClick={onToken}
-            title={
-              user.tokenCreatedAt ? 'Plugin token' : `Plugin token – none yet${state?.pluginConnected ? '' : ', the plugin cannot connect'}`
-            }
-          >
-            <KeyRound className={cn('size-4', !user.tokenCreatedAt && 'text-amber-300')} />
-          </Button>
-          {user.admin && (
-            <Button variant="ghost" size="icon" asChild title="Admin: airport configs">
-              <a href="/admin">
-                <Settings className="size-4" />
-              </a>
+        {user && (
+          <span className="flex items-center gap-1 border-l pl-4 text-xs text-muted-foreground">
+            <span title={`CID ${user.cid}`}>{user.name}</span>
+            <Button
+              variant="ghost"
+              size="icon"
+              onClick={onToken}
+              title={
+                user.tokenCreatedAt
+                  ? 'Plugin token'
+                  : `Plugin token – none yet${state?.pluginConnected ? '' : ', the plugin cannot connect'}`
+              }
+            >
+              <KeyRound className={cn('size-4', !user.tokenCreatedAt && 'text-amber-300')} />
             </Button>
-          )}
-          <Button variant="ghost" size="icon" onClick={logout} title="Log out">
-            <LogOut className="size-4" />
-          </Button>
-        </span>
+            {user.admin && (
+              <Button variant="ghost" size="icon" asChild title="Admin: airport configs">
+                <a href="/admin">
+                  <Settings className="size-4" />
+                </a>
+              </Button>
+            )}
+            <Button variant="ghost" size="icon" onClick={logout} title="Log out">
+              <LogOut className="size-4" />
+            </Button>
+          </span>
+        )}
       </div>
     </header>
   );

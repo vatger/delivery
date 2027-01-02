@@ -9,7 +9,7 @@ export function TokenDialog({ open, user, onClose, onChanged }: { open: boolean;
   const [error, setError] = useState<string>();
   // the backend this page comes from, so token and server always belong together (dev and prod each give their own pair)
   const server = `${location.protocol === 'https:' ? 'wss' : 'ws'}://${location.host}`;
-  const command = token && `.delivery connect ${server} ${token}`;
+  const command = token && `.vdel connect ${server} ${token}`;
 
   const create = () =>
     api<{ token: string }>('/auth/token', { method: 'POST' })

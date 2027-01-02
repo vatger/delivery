@@ -87,7 +87,7 @@ export function CdmMenu({
   onRun,
 }: {
   row?: Row;
-  /** why CDM functions cannot run (no CDM master in Delivery), shown on top */
+  /** why CDM functions cannot run (no CDM master in vDEL), shown on top */
   problem?: string | null;
   onClose(): void;
   onRun(action: CdmAction, label: string, time?: string): void;

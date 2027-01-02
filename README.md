@@ -1,4 +1,4 @@
-# Delivery
+# vDEL
 
 A departure list in the browser for VATSIM clearance delivery. For every flight plan it suggests SID, initial climb
 and squawk, based on the airport's vSID rules, and writes them into EuroScope with one click. Clearance, start-up,
@@ -48,21 +48,21 @@ EuroScope + plugin/ (C++ DLL)  <-WebSocket->  backend/ (NestJS)  <-WebSocket->  
 
 ## For controllers: getting started
 
-You need access to a running Delivery instance and EuroScope with your sector package.
+You need access to a running vDEL instance and EuroScope with your sector package.
 
-1. Download `DeliveryPlugin.dll` from the [latest release](https://github.com/vatger/delivery/releases/latest) and put it into a folder `Delivery` next to the vSID and GRP folders of your sector package
-   (`Plugins\Delivery`), so vSID configs and GRP stands are found on their own.
+1. Download `vDEL.dll` from the [latest release](https://github.com/vatger/delivery/releases/latest) and put it into a folder `vDEL` next to the vSID and GRP folders of your sector package
+   (`Plugins\vDEL`), so vSID configs and GRP stands are found on their own.
 2. Load it in EuroScope (OTHER SET → Plug-ins) **before** opening the ground radar ASR and **before** vSID, and allow
    it to draw on the *Ground Radar display*. Clearance flag, squawks and CDM functions need that.
-3. Log in on the Delivery page, click the key icon in the top bar, create a token and type the shown
-   `.delivery connect …` command into the EuroScope command line. Save the EuroScope settings so it stays.
+3. Log in on the vDEL page, click the key icon in the top bar, create a token and type the shown
+   `.vdel connect …` command into the EuroScope command line. Save the EuroScope settings so it stays.
 4. The top bar shows EuroScope connected, and the departures of your airport appear.
 
 ![Plugin token dialog](frontend/src/manual/img/token-dialog.png)
 
 Optional, but used when present: **vSID** (SID rules, requests), **Ground Radar plugin** (ground states, stands),
 **CDM plugin** (2.29.1–2.32.x), **CCAMS or TopSky** (squawks), **Hoppie** logon code (DCL), **TopSkyCPDLC.txt**
-(fallback PDC text). Details, all `.delivery` commands, shortcuts and troubleshooting: `/docs` → Setup.
+(fallback PDC text). Details, all `.vdel` commands, shortcuts and troubleshooting: `/docs` → Setup.
 
 ![Top bar: airport, connection state, runways, departures per runway and the switches](frontend/src/manual/img/top-bar.png)
 

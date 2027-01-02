@@ -187,7 +187,7 @@ interface AirportState {
   aircraft?: AircraftData;
   /** why the owner's vSID config is not used (not found, invalid), shown in the UI */
   vsidProblem?: string;
-  /** the owner's vSID plugin in ES: loaded, version, loaded before Delivery (from its vsid message) */
+  /** the owner's vSID plugin in ES: loaded, version, loaded before vDEL (from its vsid message) */
   vsidPlugin?: { loaded: boolean; version: string; loadedFirst: boolean };
   /** GRP stands of the airport, from the owner's plugin */
   stands: Stand[];
@@ -213,7 +213,7 @@ interface AirportState {
   seenPlans: Map<string, string>;
   /** flights whose clearance flag is left over from their previous flight: reset attempts, by callsign */
   leftovers: Map<string, number>;
-  /** internal notes by callsign; shared by every Delivery viewer of the airport, in memory only */
+  /** internal notes by callsign; shared by every vDEL viewer of the airport, in memory only */
   notes: Map<string, Note>;
   /** since when (unix ms) a flight with a note is missing from the snapshots */
   notesGone: Map<string, number>;
@@ -719,7 +719,7 @@ export class AirportStateService {
       }),
     ];
     const hit = links.find((l) => l.owner?.callsign && stations.includes(l.owner.callsign.toUpperCase()));
-    if (!hit?.owner) return { error: `CDM master ${stations.join(', ')} is not connected to Delivery` };
+    if (!hit?.owner) return { error: `CDM master ${stations.join(', ')} is not connected to vDEL` };
     if (hit.blocked) return { error: `CDM master ${hit.owner.callsign}: ${hit.blocked}` };
     const version = cdmVersionProblem(hit.cdmVersion);
     if (version) return { error: `CDM master ${hit.owner.callsign}: ${version}` };

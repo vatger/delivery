@@ -164,10 +164,7 @@ export function FlightTable(props: Props) {
         <span role="columnheader" title="Remarks: ES scratchpad, TopSky RMK (OP-TEXT2)">
           RMK
         </span>
-        <span
-          role="columnheader"
-          title="Internal note (I) – only in Delivery, every Delivery controller sees it, not sent to ES; then hints"
-        >
+        <span role="columnheader" title="Internal note (I) – only in vDEL, every Delivery controller sees it, not sent to ES; then hints">
           Notes
         </span>
         <span role="columnheader" className="text-right">
@@ -184,7 +181,7 @@ export function FlightTable(props: Props) {
         </>
       )}
       {/* pinned while a DCL request waits, above or below the visible rows, so the badge is always in sight */}
-      <SectionHeader sort={sortButtons('open')} pinned={dcl.length > 0}>
+      <SectionHeader sort={sortButtons('open')} pinned={dcl.length > 0} tour="clearance">
         Clearance ({open.length})
         {dcl.length > 0 && (
           <button
@@ -204,7 +201,10 @@ export function FlightTable(props: Props) {
       ))}
       {open.length === 0 && <p className="px-6 py-6 font-sans text-muted-foreground">No departures waiting for clearance.</p>}
 
-      <div className="flex h-9 items-center border-y bg-muted/30 pr-3 font-sans text-xs font-medium uppercase tracking-wide text-muted-foreground">
+      <div
+        data-tour="started"
+        className="flex h-9 items-center border-y bg-muted/30 pr-3 font-sans text-xs font-medium uppercase tracking-wide text-muted-foreground"
+      >
         <button
           type="button"
           tabIndex={-1}
@@ -221,10 +221,11 @@ export function FlightTable(props: Props) {
   );
 }
 
-function SectionHeader({ children, sort, pinned }: { children: ReactNode; sort?: ReactNode; pinned?: boolean }) {
+function SectionHeader({ children, sort, pinned, tour }: { children: ReactNode; sort?: ReactNode; pinned?: boolean; tour?: string }) {
   return (
     <div
       role="row"
+      data-tour={tour}
       className={cn(
         'flex h-8 items-center justify-between border-b px-3 font-sans text-xs font-medium uppercase tracking-wide text-muted-foreground',
         pinned ? 'sticky top-8 bottom-0 z-10 bg-muted' : 'bg-muted/30',
@@ -651,8 +652,8 @@ function FlightRow({
             <span className="truncate text-amber-100">{f.note ? f.note.text : <span className="text-muted-foreground">note</span>}</span>,
             {
               title: f.note
-                ? `Note by ${f.note.by} at ${new Date(f.note.at).toISOString().slice(11, 16)}Z: ${f.note.text} (I) – only in Delivery`
-                : 'Internal note (I) – only in Delivery, not sent to ES',
+                ? `Note by ${f.note.by} at ${new Date(f.note.at).toISOString().slice(11, 16)}Z: ${f.note.text} (I) – only in vDEL`
+                : 'Internal note (I) – only in vDEL, not sent to ES',
             },
           )
         )}

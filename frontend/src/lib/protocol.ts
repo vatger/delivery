@@ -246,7 +246,7 @@ export type UiRequest =
   | { type: 'assignSquawk'; callsign: string }
   | { type: 'setGroundState'; callsign: string; state: GroundStateCode }
   | { type: 'setScratchpad'; callsign: string; text: string }
-  /** internal note, only in Delivery (not written to ES); "" removes it */
+  /** internal note, only in vDEL (not written to ES); "" removes it */
   | { type: 'setNote'; callsign: string; text: string }
   | { type: 'vsidRequest'; callsign: string; request: VsidRequest }
   | { type: 'sendDcl'; callsign: string; sid: string; rwy: string; startup: boolean; remarks?: string }

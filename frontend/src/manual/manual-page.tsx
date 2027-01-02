@@ -43,7 +43,7 @@ export function ManualPage() {
     <div className="flex min-h-screen">
       <nav className="sticky top-0 flex h-screen w-52 shrink-0 flex-col gap-1 border-r p-4 text-sm">
         <a href="/" className="mb-4 font-mono text-lg font-semibold tracking-wider">
-          Delivery
+          vDEL
         </a>
         {PAGES.map(([s, title]) => (
           <a
@@ -54,6 +54,9 @@ export function ManualPage() {
             {title}
           </a>
         ))}
+        <a href="/tutorial" className="rounded-md px-2 py-1 text-muted-foreground hover:text-foreground">
+          Tutorial
+        </a>
       </nav>
       <main className="max-w-4xl flex-1 px-10 py-8 text-sm">
         <Content components={components} />

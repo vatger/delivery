@@ -12,6 +12,8 @@ import topBar from './img/top-bar.png';
 
 <Shot src={flightList} alt="The flight list: two flights cleared and awaiting start-up, the open clearances below, the detail panel of the selected flight at the bottom." />
 
+To try all of this with simulated flights, open the [interactive tutorial](/tutorial).
+
 Every departure with a flight plan at your airport, in three sections:
 
 - **Cleared, awaiting start-up** – clearance given, start-up not yet.
@@ -20,7 +22,7 @@ Every departure with a flight plan at your airport, in three sections:
 - **Start-up given** – folded away, <Kbd>X</Kbd> shows it. VFR flights move here once they have the clearance flag or
   a ground state from START UP on.
 
-When a pilot files the next flight after landing, EuroScope still has the clearance flag of the previous one. Delivery
+When a pilot files the next flight after landing, EuroScope still has the clearance flag of the previous one. vDEL
 takes the flag back (and the ground state, once on block), so the flight shows under **Clearance**. Not in the first
 two minutes after the plugin connected; revoke such a clearance by hand.
 
@@ -59,7 +61,7 @@ Hover a column header for a short description.
 - **Apron** – apron frequency the flight goes to, from its GRP stand.
 - **DCL** – datalink state, see below.
 - **RMK** – the EuroScope scratchpad and the TopSky RMK (OP-TEXT2).
-- **Notes** – the internal note (<Kbd>I</Kbd>): only in Delivery, every Delivery controller of the airport sees it, it is
+- **Notes** – the internal note (<Kbd>I</Kbd>): only in vDEL, every Delivery controller of the airport sees it, it is
   never written into EuroScope (empty removes it; the tooltip shows who wrote it). Then warnings.
 - **Action** – the clearance / start-up button.
 
@@ -73,7 +75,7 @@ panel also shows every matching SID variant for the selected flight; clicking on
 <Shot src={topBar} alt="Top bar: airport, UTC, connection state, runways, departures per runway, then the switches." />
 
 Airport and UTC, the connection to backend and EuroScope, where the SID config comes from (`CFG vSID`), the CDM
-master (`CDM EDDF_DEL`, see CDM below), an amber `vSID ⚠` when vSID was loaded before Delivery or its version is
+master (`CDM EDDF_DEL`, see CDM below), an amber `vSID ⚠` when vSID was loaded before vDEL or its version is
 unknown, an amber `VFPC ⚠` when the VFPC Sid.json cannot be read, the DCL station (click it to switch DCL and set the Hoppie logon code, see DCL below), departure and arrival
 runways and departures per runway (every flight from start-up up to and including line-up, also without the clearance
 flag; it drops out at take-off), then:
@@ -115,14 +117,14 @@ on its own; new flights also get a squawk from CCAMS or TopSky on their own. Whe
 the current runway (<Kbd>Tab</Kbd> changes the runway), <Kbd>Shift+R</Kbd> picks a runway first. A SID picked by hand
 stays.
 
-The SID EuroScope has is also checked against the VFPC `Sid.json` (from `Plugins\VFPC` next to the Delivery folder,
+The SID EuroScope has is also checked against the VFPC `Sid.json` (from `Plugins\VFPC` next to the vDEL folder,
 else next to a loaded VFPC plugin), as the VFPC tag item does: a red mark next to the SID shows what fails – `SID`
 (no entry fits route or destination), `ENG` (engine type), `E/O` (even/odd level), `MIN`/`MAX` (level),
 `FLR` (forbidden level, amber), `NAV` (equipment). Hover it, or see the detail panel, for the reason; the clearance
-dialog repeats it as a warning. It only informs: the clearance still goes out. Delivery reads the file as it is meant:
+dialog repeats it as a warning. It only informs: the clearance still goes out. vDEL reads the file as it is meant:
 `forbidden_fls` may be a single level, airways and waypoints must appear as whole words in the route, every letter of
 `engine` counts, and an entry whose engine type does not fit passes on to the next one. VFR flights and airports
-missing from the file are not checked. After editing the file, `.delivery vsid` sends it again.
+missing from the file are not checked. After editing the file, `.vdel vsid` sends it again.
 
 <Shot src={sidPicker} alt="SID picker for a flight without a matching rule: SIDs of its waypoint first, then every other SID from the runway." />
 
@@ -137,8 +139,8 @@ pilot sees the frequency on the VDGS: the stand's apron frequency, else one from
 
 ## DCL (datalink clearance)
 
-Click **DCL** in the top bar to switch the airport's Hoppie DCL station on or off (or `.delivery dcl on|off`). While the
-plugin has no Hoppie logon code, the same popup asks for it (or `.delivery hoppie <code>`); save the EuroScope settings
+Click **DCL** in the top bar to switch the airport's Hoppie DCL station on or off (or `.vdel dcl on|off`). While the
+plugin has no Hoppie logon code, the same popup asks for it (or `.vdel hoppie <code>`); save the EuroScope settings
 afterwards so it stays. Do not switch DCL on while TopSky's DCL runs on the same station: Hoppie hands each message to
 only one of them. While DCL is off, the top bar shows `EDDF in use` when the station is already online at Hoppie
 (TopSky or another controller); switching on fails until it logs off. A pilot's request shows
@@ -156,9 +158,9 @@ With the CDM plugin loaded the list shows its times. <Kbd>M</Kbd> opens the CDM 
 spinner means the CDM plugin has not answered yet. Without a CDM master the menu says so on top.
 
 CDM functions run only in the EuroScope of the CDM master, as listed by the vIFF server: never on a CDM slave,
-whose CDM plugin works from the master's data. The master can be any controller connected to Delivery for the
+whose CDM plugin works from the master's data. The master can be any controller connected to vDEL for the
 airport, also a co-controller. The top bar shows `CDM` and the controller the functions go to. When it is amber,
-no CDM master is connected to Delivery (or the vIFF server cannot be reached), and CDM functions and the start-up
+no CDM master is connected to vDEL (or the vIFF server cannot be reached), and CDM functions and the start-up
 through the VDGS are refused. <Kbd>O</Kbd> in the start-up dialog still sets ST-UP.
 
 <Shot src={cdmMenu} alt="CDM menu: every CDM plugin function, filterable, with its shortcut." />

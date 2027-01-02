@@ -85,7 +85,7 @@ export function parseDepAirport(json: unknown): Map<string, CdmTimes> {
 }
 
 /**
- * CDM plugin versions whose tag functions Delivery knows, checked against src/models/Constant.hpp of rpuig2001/CDM for
+ * CDM plugin versions whose tag functions vDEL knows, checked against src/models/Constant.hpp of rpuig2001/CDM for
  * every release (no ID was ever reused for another function): all of plugin CDM_FUNCTIONS since 2.29.1, startupClear
  * since 2.32. A newer minor version is unknown until checked the same way: then raise CDM_NEWEST.
  */
@@ -100,8 +100,8 @@ const CDM_SINCE: Record<string, string> = { startupClear: '2.32' };
 export function cdmVersionProblem(version: string, fn?: string): string | undefined {
   const cmp = (b: string) => compareVersions(version, b);
   if (cmp(CDM_OLDEST) === undefined) return 'CDM plugin not loaded or its version not recognised';
-  if (cmp(CDM_OLDEST)! < 0) return `CDM plugin ${version} is too old, Delivery needs ${CDM_OLDEST} or newer`;
-  if (cmp(CDM_NEWEST)! > 0) return `CDM plugin ${version} is not known to Delivery yet (known up to ${CDM_NEWEST}.x)`;
+  if (cmp(CDM_OLDEST)! < 0) return `CDM plugin ${version} is too old, vDEL needs ${CDM_OLDEST} or newer`;
+  if (cmp(CDM_NEWEST)! > 0) return `CDM plugin ${version} is not known to vDEL yet (known up to ${CDM_NEWEST}.x)`;
   const since = fn && CDM_SINCE[fn];
   if (since && cmp(since)! < 0) return `${fn} needs CDM plugin ${since} or newer, ${version} is loaded`;
   return undefined;

@@ -3,24 +3,27 @@ import tokenDialog from './img/token-dialog.png';
 
 # Setup
 
-Delivery is a departure list for VATSIM clearance delivery in the browser. It suggests SID, initial climb and
+vDEL is a departure list for VATSIM clearance delivery in the browser. It suggests SID, initial climb and
 squawk for every flight plan and writes them into EuroScope with one click. A small EuroScope plugin connects
-EuroScope to the Delivery server; the browser shows the list.
+EuroScope to the vDEL server; the browser shows the list.
+
+New here? The [interactive tutorial](/tutorial) shows the list and four typical jobs with simulated flights, without
+login and without EuroScope.
 
 ## Log in
 
-Open the Delivery page and log in with the account it offers. Without EuroScope connected you see the page,
+Open the vDEL page and log in with the account it offers. Without EuroScope connected you see the page,
 but no flights.
 
 ## EuroScope plugin
 
 <SetupSteps />
 
-<Shot src={tokenDialog} alt="Plugin token dialog (key icon in the top bar): copy the .delivery connect command into the EuroScope command line." />
+<Shot src={tokenDialog} alt="Plugin token dialog (key icon in the top bar): copy the .vdel connect command into the EuroScope command line." />
 
 ### Read-only
 
-One controller works an airport; everybody else sees its list read-only, observers always. `.delivery readonly on` makes your own plugin read-only on purpose. A plugin
+One controller works an airport; everybody else sees its list read-only, observers always. `.vdel readonly on` makes your own plugin read-only on purpose. A plugin
 whose version does not match the server is read-only too: the top bar says which version is needed.
 
 ## Plugin commands
@@ -34,14 +37,14 @@ Type them into the EuroScope command line.
 - **vSID** – the airport configs in the vSID folder are the SID rules. While your plugin is connected they apply
   instead of the versions saved on the admin page. Without a vSID folder the saved version applies.
   vSID requests go both ways: set in vSID they show in the REQ column, set here they show in vSID. For that,
-  load Delivery **before** vSID; otherwise the top bar shows an amber `vSID ⚠`. Delivery knows vSID up to 0.16
+  load vDEL **before** vSID; otherwise the top bar shows an amber `vSID ⚠`. vDEL knows vSID up to 0.16
   (RWY Departure needs 0.16).
 - **Ground Radar plugin (GRP)** – ground states and stands. The stand decides the apron frequency of a flight.
-- **CDM plugin** – TOBT, TSAT, ASRT, CTOT, the CDM menu and start-up through the VDGS. Delivery knows CDM
+- **CDM plugin** – TOBT, TSAT, ASRT, CTOT, the CDM menu and start-up through the VDGS. vDEL knows CDM
   2.29.1 to 2.32.x (start-up through the VDGS needs 2.32); with another version CDM functions are refused. They
   run only in the EuroScope of the CDM master.
 - **CCAMS or TopSky** – squawk codes. Without them new flights get no code.
-- **Hoppie** – datalink clearances (DCL). Needs your logon code (DCL in the top bar, or `.delivery hoppie`) and a PDC text for the airport.
+- **Hoppie** – datalink clearances (DCL). Needs your logon code (DCL in the top bar, or `.vdel hoppie`) and a PDC text for the airport.
 - **TopSkyCPDLC.txt** – its DCL line is the PDC text when the admin area has none for the airport.
 
 The clearance flag, CCAMS/TopSky squawks and CDM functions only work when the plugin may draw on the Ground Radar
@@ -49,7 +52,7 @@ display and was loaded before the ASR opened. If they do nothing, check that fir
 
 ## Troubleshooting
 
-- **No flights:** is the top bar showing EuroScope connected? Is the right airport set (`.delivery airport`)?
-- **A flight is missing:** `.delivery gnd` lists each flight and why it is (not) in the list.
-- **No apron frequency:** the airport needs apron rules (admin page) and GRP stands (`.delivery grp`).
+- **No flights:** is the top bar showing EuroScope connected? Is the right airport set (`.vdel airport`)?
+- **A flight is missing:** `.vdel gnd` lists each flight and why it is (not) in the list.
+- **No apron frequency:** the airport needs apron rules (admin page) and GRP stands (`.vdel grp`).
 - **DCL cannot be switched on:** no PDC text for the airport, or no Hoppie logon code.

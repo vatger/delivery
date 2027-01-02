@@ -162,8 +162,8 @@ describe('cdmVersionProblem', () => {
     expect(cdmVersionProblem('2.32.1b', 'startupClear')).toBeUndefined();
     expect(cdmVersionProblem('2.29.5.3', 'setTobt')).toBeUndefined();
     expect(cdmVersionProblem('2.30.3', 'startupClear')).toBe('startupClear needs CDM plugin 2.32 or newer, 2.30.3 is loaded');
-    expect(cdmVersionProblem('2.29')).toBe('CDM plugin 2.29 is too old, Delivery needs 2.29.1 or newer');
-    expect(cdmVersionProblem('2.33')).toBe('CDM plugin 2.33 is not known to Delivery yet (known up to 2.32.x)');
+    expect(cdmVersionProblem('2.29')).toBe('CDM plugin 2.29 is too old, vDEL needs 2.29.1 or newer');
+    expect(cdmVersionProblem('2.33')).toBe('CDM plugin 2.33 is not known to vDEL yet (known up to 2.32.x)');
     expect(cdmVersionProblem('3.0')).toMatch(/not known/);
     expect(cdmVersionProblem('')).toBe('CDM plugin not loaded or its version not recognised');
     expect(cdmVersionProblem('beta')).toMatch(/not recognised/);

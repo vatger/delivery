@@ -12,4 +12,4 @@ $out = if ($Real) { Join-Path $PSScriptRoot 'build' } else { Join-Path $env:TEMP
 if ($LASTEXITCODE) { exit $LASTEXITCODE }
 & $cmake --build $out --config Release
 if ($LASTEXITCODE) { exit $LASTEXITCODE }
-Write-Host "OK: $out\Release\DeliveryPlugin.dll"
+Write-Host "OK: $out\Release\vDEL.dll"
