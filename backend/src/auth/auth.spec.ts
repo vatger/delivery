@@ -24,8 +24,11 @@ describe('login providers', () => {
   });
 });
 
-it('talks to the login providers over https only', () => {
-  for (const p of Object.values(PROVIDERS)) for (const uri of [p.authorize, p.token, p.user]) expect(uri).toMatch(/^https:/);
+it('talks to the login providers over https, except the internal VATGER host', () => {
+  const plain = Object.values(PROVIDERS)
+    .flatMap((p) => [p.authorize, p.token, p.user])
+    .filter((uri) => !uri.startsWith('https:'));
+  expect(plain).toEqual(['http://hp.vatsim-germany.org/oauth/token', 'http://hp.vatsim-germany.org/oauth/userinfo']);
 });
 
 describe('SESSION_SECRET', () => {
