@@ -24,7 +24,7 @@ using namespace EuroScopePlugIn;
 
 // Backend URL, changed with ".vdel server <url>" (saved in the ES settings).
 static const char* DEFAULT_SERVER = "ws://localhost:8080";
-static const char* VERSION = "0.32";
+static const char* VERSION = "1.0";
 // Departures beyond this are no longer sent to the backend (see GoneReason).
 static const int MAX_GROUND_SPEED_KT = 50;
 static const double MAX_DISTANCE_NM = 5.0;
