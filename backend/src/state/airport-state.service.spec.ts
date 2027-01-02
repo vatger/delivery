@@ -1034,6 +1034,7 @@ describe('AirportStateService owner', () => {
     expect(await tobt()).toEqual({ ok: false, error: 'CDM master EDDF__GND: CDM plugin 2.28 is too old, vDEL needs 2.29.1 or newer' });
     cdmConfig('2.32b');
     expect(state.view('EDDF').cdmMaster).toEqual({ stations: ['EDDF__GND'], via: 'EDDF__GND', problem: null });
+    expect(state.viewerBlocked('EDDF', '222')).toMatch(/only EDDF delivery/); // runs delivery's commands, gives none
     const done = tobt();
     const cmd = co.find((c) => c.action === 'cdm')!;
     expect(cmd.value).toBe('setTobt:1435');
@@ -1050,12 +1051,40 @@ describe('AirportStateService owner', () => {
     expect(await tobt()).toEqual({ ok: false, error: 'CDM master EDDF__GND: observer' });
   });
 
+  it('keeps other stations read-only and hands over as soon as delivery connects', async () => {
+    feed.setControllers(
+      new Map([
+        ['111', 'EDDF_DEL'],
+        ['222', 'EDDF_TWR'],
+      ]),
+    );
+    const snapshot = { type: 'snapshot' as const, airport: 'EDDF', runways: { dep: ['18'], arr: [] }, flights: [DLH8EE] };
+    const sent: PluginCommand[] = [];
+    const tower = link(sent);
+    const reason = 'read-only: only EDDF delivery may write, not EDDF_TWR';
+    state.pluginConnected('EDDF', tower, { cid: '222', callsign: 'EDDF_TWR' });
+    state.handlePluginMessage('EDDF', snapshot, tower);
+    expect(state.view('EDDF', '222').readOnly).toBe(reason);
+    expect(await state.handleUiMessage('EDDF', { type: 'setCleared', callsign: 'DLH8EE', cleared: true })).toEqual({
+      ok: false,
+      error: reason,
+    });
+    // only told that it may not run DCL either
+    expect(sent.every((c) => c.action === 'dclAllowed' && c.value === reason)).toBe(true);
+
+    const delivery = link();
+    state.pluginConnected('EDDF', delivery, { cid: '111', callsign: 'EDDF_DEL' });
+    state.handlePluginMessage('EDDF', snapshot, delivery);
+    expect(state.view('EDDF').owner?.callsign).toBe('EDDF_DEL');
+    expect(state.viewerBlocked('EDDF', '111')).toBeUndefined();
+  });
+
   it('gives the master role to a new controller when the master may not write', () => {
     let closed = '';
     state.pluginConnected('EDDF', { send: () => undefined, close: (r) => (closed = r) }, { cid: '111', callsign: 'EDDF_DEL' });
-    feed.setControllers(new Map([['222', 'EDDF_GND']])); // 111 went offline
+    feed.setControllers(new Map([['222', 'EDDF_N_DEL']])); // 111 went offline
     const newcomer = link();
-    expect(state.pluginConnected('EDDF', newcomer, { cid: '222', callsign: 'EDDF_GND' })).toBeUndefined();
+    expect(state.pluginConnected('EDDF', newcomer, { cid: '222', callsign: 'EDDF_N_DEL' })).toBeUndefined();
     // decided by the newcomer's own snapshot, which says whether it may write
     expect(state.view('EDDF').owner).toEqual({ cid: '111', callsign: 'EDDF_DEL' });
     state.handlePluginMessage(
@@ -1063,7 +1092,7 @@ describe('AirportStateService owner', () => {
       { type: 'snapshot', airport: 'EDDF', runways: { dep: ['18'], arr: [] }, flights: [DLH8EE] },
       newcomer,
     );
-    expect(state.view('EDDF').owner).toEqual({ cid: '222', callsign: 'EDDF_GND' });
+    expect(state.view('EDDF').owner).toEqual({ cid: '222', callsign: 'EDDF_N_DEL' });
     expect(state.view('EDDF').flights).toHaveLength(1); // its snapshot applies at once
     expect(closed).toMatch(/replaced/); // its plugin reconnects and joins as co-controller
   });
@@ -1075,9 +1104,9 @@ describe('AirportStateService owner', () => {
     const second: PluginLink = { send: () => undefined, close: (_, same) => closed.push(same) };
     state.pluginConnected('EDDF', second, { cid: '111', callsign: 'EDDF_DEL' });
     expect(closed).toEqual([true]);
-    feed.setControllers(new Map([['222', 'EDDF_GND']])); // 111 went offline
+    feed.setControllers(new Map([['222', 'EDDF_N_DEL']])); // 111 went offline
     const other = link();
-    state.pluginConnected('EDDF', other, { cid: '222', callsign: 'EDDF_GND' });
+    state.pluginConnected('EDDF', other, { cid: '222', callsign: 'EDDF_N_DEL' });
     state.handlePluginMessage('EDDF', { type: 'snapshot', airport: 'EDDF', runways: { dep: [], arr: [] }, flights: [] }, other);
     expect(closed).toEqual([true, false]);
   });
