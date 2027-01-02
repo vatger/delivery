@@ -6,6 +6,8 @@
 // NO_HOPPIE=1 starts without a Hoppie logon code and with DCL off; HOPPIE_BUSY=1 starts with DCL off and the station
 // online elsewhere (plugin 0.30), it frees up once DCL is switched on here
 // GRP_STANDS=<GRpluginStands.txt> sends the EDDF stands like plugin 0.14 and parks every flight on one of them
+// TURNAROUND=<seconds> lets DLH77T file its next flight after landing that long after the start: on block, still with the
+// clearance flag of the previous flight (the backend takes it back, but only from 2 min after connecting on)
 const WebSocket = require('ws');
 const fs = require('node:fs');
 const path = require('node:path');
@@ -353,4 +355,9 @@ function connect() {
   });
   ws.on('error', () => {});
 }
+if (process.env.TURNAROUND)
+  setTimeout(() => {
+    const left = { eobt: hhmm(new Date(Date.now() + 40 * 60_000)), squawk: '3321', groundState: 'PARK', clearedAlt: 4000, cleared: true };
+    flights.push(f('DLH77T', 'EDDM', 'A320', 'M', 2, 'J', 'CINDY Z74 HAREM T104 ROKIL ROKI1B', '', '18', 50.05, 8.575, left));
+  }, Number(process.env.TURNAROUND) * 1000);
 connect();

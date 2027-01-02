@@ -381,12 +381,13 @@ function FlightRow({
   return (
     <div
       ref={ref}
+      data-callsign={f.callsign}
       role="row"
       aria-selected={isSelected}
       onClick={() => onFocusCell(f.callsign, undefined)}
       className={cn(
         GRID,
-        'group relative h-10 cursor-default border-b border-border/50 px-3 transition-colors hover:bg-accent/40',
+        'group scroll-mt-10 relative h-10 cursor-default border-b border-border/50 px-3 transition-colors hover:bg-accent/40',
         isSelected && 'bg-accent/70 hover:bg-accent/70',
         isSelected && !col && 'outline outline-2 -outline-offset-2 outline-primary/70',
         done && !isSelected && 'text-muted-foreground',

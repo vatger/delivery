@@ -1256,6 +1256,95 @@ describe('AirportStateService start-up after the clearance', () => {
   });
 });
 
+describe('AirportStateService next flight after a landing', () => {
+  const T0 = Date.parse('2027-01-02T12:00:00Z');
+  let now: number;
+  const cleared = { ...DLH8EE, cleared: true, groundState: 'PARK', eobt: '1300' };
+
+  beforeEach(() => {
+    now = T0;
+    jest.spyOn(Date, 'now').mockImplementation(() => now);
+  });
+  afterEach(() => jest.restoreAllMocks());
+
+  function setup(answer?: Parameters<typeof fakePlugin>[1]) {
+    const state = new AirportStateService(new RulesService(testConfigs()), new CdmServerService());
+    state.setAutomation('EDDF', { sid: false, squawk: false });
+    const plugin = fakePlugin(state, answer);
+    state.pluginConnected('EDDF', plugin.link);
+    const snap = async (flights: (typeof cleared)[], readOnly = false) => {
+      state.handlePluginMessage('EDDF', { type: 'snapshot', airport: 'EDDF', runways: { dep: ['18'], arr: [] }, readOnly, flights });
+      await new Promise((r) => setImmediate(r)); // the answers and the follow-up command
+    };
+    return { state, snap, link: plugin.link, sent: () => plugin.sent.map((c) => `${c.action} ${c.value}`) };
+  }
+
+  it('takes back the clearance flag and ground state of the previous flight', async () => {
+    const { snap, sent } = setup();
+    await snap([]);
+    now += 3 * 60_000;
+    await snap([cleared]);
+    expect(sent()).toEqual(['setCleared 0', 'setGroundState NSTS']);
+    // cleared again by the controller: stays
+    await snap([{ ...cleared, cleared: false, groundState: '' }]);
+    await snap([cleared]);
+    expect(sent()).toHaveLength(2);
+  });
+
+  it('keeps the ground state of a flight still taxiing in', async () => {
+    const { snap, sent } = setup();
+    await snap([]);
+    now += 3 * 60_000;
+    await snap([{ ...cleared, groundState: 'TXIN' }]);
+    expect(sent()).toEqual(['setCleared 0']);
+  });
+
+  it('leaves flights alone that appear right after connecting or after a read-only phase', async () => {
+    const { state, snap, link, sent } = setup();
+    await snap([]);
+    now += 60_000;
+    await snap([cleared]);
+    now += 3 * 60_000;
+    await snap([], true);
+    await snap([{ ...cleared, eobt: '1500' }]);
+    now += 3 * 60_000;
+    await snap([]);
+    state.pluginDisconnected('EDDF', link);
+    state.pluginConnected('EDDF', link);
+    await snap([{ ...cleared, eobt: '1700' }]);
+    expect(sent()).toEqual([]);
+  });
+
+  it('leaves a reconnecting pilot with the same plan alone, but not one with a new plan', async () => {
+    const { snap, sent } = setup();
+    await snap([cleared]);
+    now += 3 * 60_000;
+    await snap([{ ...cleared, eobt: '1310' }]); // EOBT changed while in the list
+    await snap([]);
+    await snap([{ ...cleared, eobt: '1310' }]);
+    expect(sent()).toEqual([]);
+    await snap([]);
+    await snap([{ ...cleared, eobt: '1800' }]);
+    expect(sent()).toEqual(['setCleared 0', 'setGroundState NSTS']);
+  });
+
+  it('leaves new flights in other states alone', async () => {
+    const { snap, sent } = setup();
+    await snap([]);
+    now += 3 * 60_000;
+    await snap([{ ...cleared, groundState: '' }]);
+    expect(sent()).toEqual([]);
+  });
+
+  it('tries a failing reset three times', async () => {
+    const { snap, sent } = setup(() => ({ ok: false, error: 'no radar screen' }));
+    await snap([]);
+    now += 3 * 60_000;
+    for (let i = 0; i < 5; i++) await snap([cleared]);
+    expect(sent()).toEqual(['setCleared 0', 'setCleared 0', 'setCleared 0']);
+  });
+});
+
 describe('AirportStateService ICAO names', () => {
   it('names the destination and the airline of the callsign', () => {
     const state = new AirportStateService(new RulesService(testConfigs()), new CdmServerService());

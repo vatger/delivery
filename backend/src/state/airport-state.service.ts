@@ -207,6 +207,12 @@ interface AirportState {
   vfpcProblem?: string;
   /** silent start-up requests approved here: when, by callsign */
   startupCleared: Map<string, number>;
+  /** since when (unix ms) the master's plugin may write without a break; flights that show up soon after are not new */
+  writableSince?: number;
+  /** "dest|eobt" of every departure seen since then, by callsign */
+  seenPlans: Map<string, string>;
+  /** flights whose clearance flag is left over from their previous flight: reset attempts, by callsign */
+  leftovers: Map<string, number>;
   /** internal notes by callsign; shared by every Delivery viewer of the airport, in memory only */
   notes: Map<string, Note>;
   /** since when (unix ms) a flight with a note is missing from the snapshots */
@@ -214,6 +220,9 @@ interface AirportState {
 }
 
 const COMMAND_TIMEOUT_MS = 10_000;
+/** ES fills its list for a while after connecting; flights that appear then may have been cleared by someone before */
+const ARRIVAL_SETTLE_MS = 2 * 60_000;
+const LEFTOVER_MAX_ATTEMPTS = 3;
 const SQUAWK_MAX_ATTEMPTS = 3;
 /** a silent start-up approved here should show as "CLR-" on the CDM server within two of its polls */
 const STARTUP_CONFIRM_MS = 45_000;
@@ -330,6 +339,8 @@ export class AirportStateService {
         startupFrequenciesProblem: 'no CDMconfig.xml from the plugin yet',
         cdmVersion: '',
         startupCleared: new Map(),
+        seenPlans: new Map(),
+        leftovers: new Map(),
         notes: new Map(),
         notesGone: new Map(),
       };
@@ -481,6 +492,7 @@ export class AirportStateService {
     if (s.plugin !== link || s.owner?.cid !== owner?.cid) this.linkLog(icao, owner, takeOver ? 'takes over as master' : 'master connected');
     s.plugin = link;
     s.owner = owner;
+    s.writableSince = undefined;
     s.readOnly = undefined; // the new plugin reports its own state with the next snapshot
     this.sendDclAllowed(icao); // an admin text allows DCL before the TopSky file arrives
     // a co-controller taking over: what its plugin sent so far applies at once
@@ -600,6 +612,7 @@ export class AirportStateService {
         const readOnly = msg.readOnly ? msg.readOnlyReason || 'read-only' : undefined;
         if (readOnly !== s.readOnly) this.linkLog(icao, s.owner, readOnly ? 'read-only' : 'writable', readOnly);
         s.readOnly = readOnly;
+        this.resetLeftovers(icao, msg.flights);
         // a request stays ended while the plugin still reports it; a new request (other time) shows again
         for (const [cs, since] of requestsEndedBy(s.flights, msg.flights)) s.endedRequests.set(cs, since);
         for (const [cs, since] of s.endedRequests)
@@ -931,6 +944,48 @@ export class AirportStateService {
     const r = await this.send(icao, 'setScratchpad', flight.callsign, `.vsid_req_${request}/${since}`);
     if (!r.ok) return r;
     return this.send(icao, 'setScratchpad', flight.callsign, withoutVsidReq(flight.scratchpad ?? ''));
+  }
+
+  /**
+   * After a landing ES keeps clearance flag and ground state of the finished flight. Once the pilot files the next plan
+   * the flight shows up as a departure that looks cleared, so the flag (and on block the ground state) is taken back.
+   * Left alone: flights seen before with the same plan (reconnect) and everything until ES has settled.
+   * Runs before s.flights is replaced: that is the previous list.
+   */
+  private resetLeftovers(icao: string, flights: PluginFlight[]) {
+    const s = this.state(icao);
+    if (!s.plugin || this.writeBlocked(s)) {
+      s.writableSince = undefined;
+      return;
+    }
+    const now = Date.now();
+    if (s.writableSince === undefined) {
+      s.writableSince = now;
+      s.seenPlans.clear();
+      s.leftovers.clear();
+    }
+    const present = new Set(s.flights.map((f) => f.callsign));
+    for (const f of flights) {
+      const plan = `${f.dest}|${f.eobt ?? ''}`;
+      const known = present.has(f.callsign) || s.seenPlans.get(f.callsign) === plan;
+      s.seenPlans.set(f.callsign, plan);
+      if (known || now - s.writableSince < ARRIVAL_SETTLE_MS) continue;
+      if (f.cleared && ['TXIN', 'PARK'].includes(f.groundState)) s.leftovers.set(f.callsign, 0);
+    }
+    for (const [cs, attempts] of s.leftovers) {
+      const f = flights.find((x) => x.callsign === cs);
+      if (!f?.cleared || attempts >= LEFTOVER_MAX_ATTEMPTS) {
+        s.leftovers.delete(cs);
+        continue;
+      }
+      s.leftovers.set(cs, attempts + 1);
+      void this.send(icao, 'setCleared', cs, '0').then(async (r) => {
+        if (!r.ok) return this.log.warn(`${icao} resetting the old clearance of ${cs} failed: ${r.error}`);
+        s.leftovers.delete(cs);
+        // still taxiing in: ground control needs that state
+        if (f.groundState === 'PARK') await this.send(icao, 'setGroundState', cs, 'NSTS');
+      });
+    }
   }
 
   /** A clearance request ends with the clearance, a start-up request with the start-up, however they were given (app, DCL, ES). */
