@@ -469,7 +469,7 @@ export default function App({ user, onUserChanged }: { user: User; onUserChanged
       if (e.defaultPrevented || e.ctrlKey || e.metaKey || e.altKey) return;
       if (e.target instanceof HTMLInputElement || e.target instanceof HTMLTextAreaElement) return;
       const { visible, state } = keyState.current;
-      /** Shift+C / Shift+S: the pilot asked for what the flight's list waits for. */
+      /** R: the pilot asked for what the flight's list waits for. */
       const pilotRequest = (row: Row) => {
         const { callsign, cdm } = row.flight;
         if (row.status !== 'cleared') run(callsign, 'REQ Clearance', { type: 'vsidRequest', callsign, request: 'Clearance' });
@@ -529,20 +529,15 @@ export default function App({ user, onUserChanged }: { user: User; onUserChanged
           else openClearance(current);
           break;
         case 'c':
-          if (e.repeat || !current) break;
-          if (e.shiftKey) pilotRequest(current);
-          else openClearance(current);
+          if (!e.repeat && current) openClearance(current);
           break;
         case 'r':
-          if (current) editCell(current, 'rwy');
+          if (!current) break;
+          if (e.shiftKey) editCell(current, 'rwy');
+          else if (!e.repeat) pilotRequest(current);
           break;
         case 's':
-          if (!current) break;
-          if (!e.shiftKey) {
-            editCell(current, 'sid');
-            break;
-          }
-          if (!e.repeat) pilotRequest(current); // same as Shift+C, kept for habit
+          if (current) editCell(current, 'sid');
           break;
         case 'a':
           if (current) editCell(current, 'cfl');
@@ -616,8 +611,6 @@ export default function App({ user, onUserChanged }: { user: User; onUserChanged
         state={state}
         connected={connected}
         rows={allRows}
-        now={now}
-        onShowFlight={showFlight}
         user={user}
         dclSound={dclSound}
         onDclSound={setDclSound}
@@ -649,6 +642,7 @@ export default function App({ user, onUserChanged }: { user: User; onUserChanged
             rowState={rowState}
             cdmPending={cdmPending}
             onToggleCleared={toggleCleared}
+            onShowFlight={showFlight}
             onFocusCell={(cs, c) => {
               setSelected(cs);
               setCol(c);

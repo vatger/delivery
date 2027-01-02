@@ -10,7 +10,7 @@ export const SHORTCUTS: { keys: string[]; label: string; footer?: string }[] = [
   },
   { keys: ['Esc'], label: 'Leave field / close dialog', footer: 'Back' },
   { keys: ['0–9'], label: 'On CFL or SQK: start typing the value (CFL also with F or A, e.g. FL70, A50)' },
-  { keys: ['R'], label: 'Runway, then SID', footer: 'Runway' },
+  { keys: ['Shift+R'], label: 'Runway, then SID', footer: 'Runway' },
   { keys: ['S'], label: 'SID of the current runway (Tab: change runway)', footer: 'SID' },
   { keys: ['A'], label: 'Initial climb (5000, A50, FL70)', footer: 'Climb' },
   { keys: ['Q'], label: 'Squawk – type a code, or ⏎ on empty for a new one', footer: 'Squawk' },
@@ -19,9 +19,10 @@ export const SHORTCUTS: { keys: string[]; label: string; footer?: string }[] = [
   { keys: ['I'], label: 'Internal note – only in Delivery, all Delivery controllers see it, not in ES (empty removes it)' },
   { keys: ['C'], label: 'Clearance / revoke', footer: 'Clearance' },
   {
-    keys: ['Shift+C', 'Shift+S'],
+    keys: ['R'],
     label:
       'Pilot request, by the list the flight is in: Clearance → clearance request (top of Clearance); awaiting start-up → start-up request + ASRT now (CDM)',
+    footer: 'Request',
   },
   {
     keys: ['U'],
