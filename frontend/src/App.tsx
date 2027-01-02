@@ -82,8 +82,16 @@ function useNow() {
   return now;
 }
 
-export default function App({ user, onUserChanged }: { user: User; onUserChanged(): void }) {
-  const { state, noAirport, connected, request } = useAirport(airport);
+interface Props {
+  /** missing in the tutorial: nothing there may touch the account or its plugin token */
+  user?: User;
+  onUserChanged?(): void;
+  /** where state and answers come from; the tutorial passes its simulation */
+  useSource?: typeof useAirport;
+}
+
+export default function App({ user, onUserChanged, useSource = useAirport }: Props) {
+  const { state, noAirport, connected, request } = useSource(airport);
   useEffect(() => {
     document.title = `Delivery ${state?.airport ?? ''}`.trim();
   }, [state?.airport]);
@@ -784,7 +792,7 @@ export default function App({ user, onUserChanged }: { user: User; onUserChanged
       />
       <HelpDialog open={help} onClose={() => setHelp(false)} />
       <PluginDialog open={pluginHelp} onClose={() => setPluginHelp(false)} />
-      <TokenDialog open={tokenOpen} user={user} onClose={() => setTokenOpen(false)} onChanged={onUserChanged} />
+      {user && <TokenDialog open={tokenOpen} user={user} onClose={() => setTokenOpen(false)} onChanged={() => onUserChanged?.()} />}
       <JumpDialog
         open={jump}
         rows={[...awaiting, ...open, ...cleared]}

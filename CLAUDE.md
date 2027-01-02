@@ -24,6 +24,10 @@ EuroScope + plugin/ (C++ DLL)  <-WS /plugin->  backend/ (NestJS)  <-WS /ui->  fr
 - `frontend/src/manual/` – the public docs at `/docs` (MDX, no login). They import the lists above through
   `components/help-content.tsx`; update the pages when a feature changes.
 
+- `frontend/src/tutorial/` – the guided tutorial at `/tutorial` (no login): the real `App` on a simulated airport
+  (`frontend/src/lib/demo.ts`), cards and their "done" checks in `frontend/src/lib/tutorial.ts`. Update them when a
+  workflow, a dialog text they look for or the UI protocol changes.
+
 ## Commands
 
 | What | Command |
