@@ -13,6 +13,7 @@ import {
   UnauthorizedException,
 } from '@nestjs/common';
 import type { Request, Response } from 'express';
+import { Db } from '../db/db';
 import { adminStore } from './admin-store';
 import { cookies, isAdmin, requireUser, SESSION_COOKIE, SESSION_MS, SessionUser, sessionOf, signSession } from './session';
 import { TokenStore } from './token-store';
@@ -34,8 +35,8 @@ export const PROVIDERS = {
   vatger: {
     label: 'VATGER',
     authorize: 'https://vatsim-germany.org/oauth/authorize',
-    token: 'http://hp.vatsim-germany.org/oauth/token',
-    user: 'http://hp.vatsim-germany.org/oauth/userinfo',
+    token: 'https://vatsim-germany.org/oauth/token',
+    user: 'https://vatsim-germany.org/oauth/userinfo',
     scope: 'name rating',
     // id = VATSIM CID (no scope needed), fullname from scope "name", rating_atc_short from scope "rating"
     profile: (j: { id?: number | string; fullname?: string; rating_atc_short?: string }): Profile => ({
@@ -73,14 +74,21 @@ const APP_URL = process.env.APP_URL ?? '/';
 /** Test-only: /auth/dev?cid=… logs in without VATSIM and plugin token "dev-<cid>" is accepted. Never on a public server. */
 export const DEV_LOGIN = process.env.DEV_LOGIN === '1';
 
-const cookieOpts = { httpOnly: true, sameSite: 'lax' as const, path: '/', secure: APP_URL.startsWith('https:') };
+// REDIRECT_URI is the public address of this server, set for every real login
+const secure = [APP_URL, process.env.REDIRECT_URI].some((u) => u?.startsWith('https:'));
+const cookieOpts = { httpOnly: true, sameSite: 'lax' as const, path: '/', secure };
 
 /** Browser login via OAuth2 code flow (VATGER or VATSIM Connect, see PROVIDERS) and the controller's plugin token. */
 @Controller('auth')
 export class AuthController {
   private readonly log = new Logger(AuthController.name);
 
-  constructor(private readonly tokens: TokenStore) {
+  constructor(
+    private readonly tokens: TokenStore,
+    private readonly db: Db,
+  ) {
+    for (const uri of [TOKEN_URI, USER_URI])
+      if (!uri.startsWith('https:')) this.log.warn(`${uri}: login data goes out unencrypted, use https (TOKEN_URI, USER_URI)`);
     if (DEV_LOGIN) this.log.warn('DEV_LOGIN=1: anyone can log in as any CID – test setups only');
   }
 
@@ -161,13 +169,16 @@ export class AuthController {
 
   /** New plugin token for the logged-in user; the old one stops working. */
   @Post('token')
-  createToken(@Req() req: Request) {
-    return { token: this.tokens.create(requireUser(req).cid) };
+  async createToken(@Req() req: Request) {
+    const token = this.tokens.create(requireUser(req).cid);
+    await this.db.saved();
+    return { token };
   }
 
   @Delete('token')
-  revokeToken(@Req() req: Request) {
+  async revokeToken(@Req() req: Request) {
     this.tokens.revoke(requireUser(req).cid);
+    await this.db.saved();
     return { ok: true };
   }
 }

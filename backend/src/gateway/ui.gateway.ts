@@ -33,7 +33,7 @@ export function sameOrigin(req: IncomingMessage): boolean {
  * every change (a few dozen flights). Everyone sees the list; only the controller whose plugin serves the
  * airport may act on it.
  */
-@WebSocketGateway({ path: '/ui' })
+@WebSocketGateway({ path: '/ui', maxPayload: 16 * 1024 })
 export class UiGateway implements OnGatewayConnection {
   private readonly log = new Logger(UiGateway.name);
 
@@ -57,7 +57,7 @@ export class UiGateway implements OnGatewayConnection {
       try {
         msg = this.state.view(airport);
       } catch (e) {
-        msg = { type: 'noAirport', airport, reason: (e as Error).message };
+        return { type: 'noAirport', airport, reason: (e as Error).message }; // not kept: any ?airport= ends up here
       }
       this.views.set(airport, msg);
     }

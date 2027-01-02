@@ -1,7 +1,7 @@
 import { execFileSync } from 'node:child_process';
 import { existsSync, readdirSync, readFileSync } from 'node:fs';
 import { join, resolve } from 'node:path';
-import { Logger } from '@nestjs/common';
+import { InternalServerErrorException, Logger } from '@nestjs/common';
 import { PrismaBetterSqlite3 } from '@prisma/adapter-better-sqlite3';
 import { PrismaClient } from './generated/client';
 
@@ -40,6 +40,7 @@ export class Db {
   readonly admins = new Map<string, AdminRow>();
   readonly tokens = new Map<string, TokenRow>();
   private queue: Promise<unknown> = Promise.resolve();
+  private last: Promise<unknown> = this.queue;
 
   constructor(private readonly prisma?: PrismaClient) {}
 
@@ -82,7 +83,17 @@ export class Db {
 
   private write(op: (p: PrismaClient) => Promise<unknown>) {
     if (!this.prisma) return;
-    this.queue = this.queue.then(() => op(this.prisma!)).catch((e) => this.log.error(`database write failed: ${(e as Error).message}`));
+    this.last = this.queue.then(() => op(this.prisma!));
+    this.queue = this.last.catch((e) => this.log.error(`database write failed: ${(e as Error).message}`));
+  }
+
+  /** Call right after a change, before any await: resolves once it is in the database, else throws what the user must know. */
+  async saved() {
+    try {
+      await this.last;
+    } catch {
+      throw new InternalServerErrorException('not written to the database: the change applies now but is lost with the next restart');
+    }
   }
 
   // --- configs: sid (icao, wef), apron (icao, wef ""), pdc (icao "", wef "")

@@ -131,9 +131,12 @@ function makeLookup(airport: Airport, s: Situation) {
 
 export function sidName(v: Pick<SidVariant, 'base' | 'designator' | 'number'>, knownSids?: string[]): string {
   if (v.number) return `${v.base}${v.number}${v.designator}`;
-  const pattern = new RegExp(`^${v.base}(\\d)${v.designator}$`);
-  const known = knownSids?.find((n) => pattern.test(n.toUpperCase()));
-  return known?.toUpperCase() ?? `${v.base}?${v.designator}`;
+  // no RegExp: base and designator come from a config file and may contain anything
+  const at = v.base.length;
+  const known = knownSids
+    ?.map((n) => n.toUpperCase())
+    .find((n) => n.startsWith(v.base) && /^\d$/.test(n.charAt(at)) && n.slice(at + 1) === v.designator);
+  return known ?? `${v.base}?${v.designator}`;
 }
 
 /** SID + runway suggestion for one departure. */

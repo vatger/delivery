@@ -12,7 +12,12 @@ export interface SessionUser {
 export const SESSION_COOKIE = 'delivery_session';
 export const SESSION_MS = 12 * 3600_000;
 
-const SECRET = process.env.SESSION_SECRET ?? randomBytes(32).toString('hex');
+const PLACEHOLDER = 'change-me-to-a-long-random-string'; // from the example files before 1.0, so publicly known
+if (process.env.NODE_ENV === 'production' && process.env.SESSION_SECRET)
+  if (process.env.SESSION_SECRET === PLACEHOLDER || process.env.SESSION_SECRET.length < 16)
+    throw new Error('SESSION_SECRET is the example value or too short: anyone could forge a login. Use e.g. `openssl rand -hex 32`');
+// || and not ??: an empty value must never become the key
+const SECRET = process.env.SESSION_SECRET || randomBytes(32).toString('hex');
 if (!process.env.SESSION_SECRET) new Logger('Session').warn('SESSION_SECRET not set: logins end with every backend restart');
 
 /** Local use only: everyone without a session is this CID, as admin – no VATSIM login. Never on a public server. */

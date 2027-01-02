@@ -12,6 +12,15 @@ const routeFilter = z.object({ allow: z.record(z.string()).optional(), deny: z.r
 const rwyList = z.object({ any: z.string().optional(), all: z.string().optional() }).strict();
 const rwyFilter = z.object({ allow: rwyList.optional(), deny: rwyList.optional() }).strict();
 
+const isTimeZone = (tz: string) => {
+  try {
+    new Intl.DateTimeFormat('en', { timeZone: tz });
+    return true;
+  } catch {
+    return false;
+  }
+};
+
 export const conditionsSchema = z.object({
   rwy: z.string().optional(),
   prio: z.number().optional(),
@@ -67,7 +76,7 @@ export const airportSchema = z
     /** vSID 0.16: runways that share one request queue, e.g. {"25": ["25L", "25C"]} */
     combinedRwys: z.record(z.array(z.string())).default({}),
     timeMode: z.boolean().default(false),
-    timezone: z.string().default('UTC'),
+    timezone: z.string().refine(isTimeZone, 'unknown time zone, use e.g. Europe/Berlin').default('UTC'),
     appSI: z.string().optional(),
     autoHandoff: z.boolean().optional(),
     sids: conditionsSchema.catchall(sidSchema),

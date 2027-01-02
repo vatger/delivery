@@ -24,7 +24,7 @@ is in [`frontend/src/manual/`](frontend/src/manual/).
 - **CDM**: TOBT, TSAT, ASRT, CTOT and every CDM plugin function, routed to the CDM master's EuroScope.
 - **vSID requests** (clearance, start-up, pushback, taxi, runway) in both directions, with queue position.
 - **Apron frequencies** from the Ground Radar plugin stand, with fallbacks when an apron is not staffed.
-- **One controller per airport**; everybody else, and observers, see the same list read-only.
+- **Only the airport's controllers act**: its own stations, plus approach and centre of the same country; everybody else, and observers, see the same list read-only.
 - **Audit log** of everything done in the UI, sent to EuroScope or exchanged by DCL.
 
 | Clearance dialog | SID picker |
@@ -93,8 +93,8 @@ Settings (all as environment variables, see `docker-compose.yml` and [`backend/.
 
 | Variable | Meaning |
 |---|---|
-| `SESSION_SECRET` | Long random string; without it every restart logs everyone out. |
-| `ADMIN_CIDS` | CIDs added as admins at start (needed once for the first admin; then edit on `/admin`). |
+| `SESSION_SECRET` | Long random string (`openssl rand -hex 32`); without it every restart logs everyone out. Under 16 characters is refused. |
+| `ADMIN_CIDS` | CIDs of the first admins; only used while the admin list is empty, then edit on `/admin`. |
 | `AUTH_PROVIDER` | `vatger` (default) or `vatsim`; `AUTH_DEV=1` uses auth-dev.vatsim.net. |
 | `CLIENT_ID`, `CLIENT_SECRET`, `REDIRECT_URI` | OAuth client registered at the login provider (`…/auth/callback`). |
 | `VATSIM_FEED_CHECK` | `on` in production; `off` for sweatbox, otherwise everything stays read-only. |

@@ -8,6 +8,10 @@ export const COMMANDS: { cmd: string; text: string }[] = [
     cmd: '.vdel connect <ws(s)://host[:port]> <token>',
     text: 'Backend and plugin token at once. The key icon in the top bar creates the token and shows this command ready to copy.',
   },
+  {
+    cmd: '.vdel connect',
+    text: 'Connects again with the stored backend and token, e.g. after another EuroScope of yours took over the connection.',
+  },
   { cmd: '.vdel token <token>', text: 'Only the plugin token, which ties the plugin to your login.' },
   { cmd: '.vdel server <ws(s)://host[:port]>', text: 'Only the backend to connect to. Default ws://localhost:8080 (local test).' },
   {
