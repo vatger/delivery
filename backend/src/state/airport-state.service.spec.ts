@@ -1068,6 +1068,55 @@ describe('AirportStateService owner', () => {
     expect(closed).toMatch(/replaced/); // its plugin reconnects and joins as co-controller
   });
 
+  it('tells a replaced connection whether the newer one is the same controller (no reconnect then)', () => {
+    const closed: boolean[] = [];
+    const first: PluginLink = { send: () => undefined, close: (_, same) => closed.push(same) };
+    state.pluginConnected('EDDF', first, { cid: '111', callsign: 'EDDF_DEL' });
+    const second: PluginLink = { send: () => undefined, close: (_, same) => closed.push(same) };
+    state.pluginConnected('EDDF', second, { cid: '111', callsign: 'EDDF_DEL' });
+    expect(closed).toEqual([true]);
+    feed.setControllers(new Map([['222', 'EDDF_GND']])); // 111 went offline
+    const other = link();
+    state.pluginConnected('EDDF', other, { cid: '222', callsign: 'EDDF_GND' });
+    state.handlePluginMessage('EDDF', { type: 'snapshot', airport: 'EDDF', runways: { dep: [], arr: [] }, flights: [] }, other);
+    expect(closed).toEqual([true, false]);
+  });
+
+  it('lets nobody change an airport without a plugin, and forgets one that only its plugin knew', () => {
+    expect(state.viewerBlocked('EDDF', '999')).toBe('read-only: no plugin is connected for EDDF');
+    const airports = (state as unknown as { airports: Map<string, unknown> }).airports;
+    expect(() => state.view('XXXX')).toThrow('no config');
+    expect(airports.has('XXXX')).toBe(false);
+    const cdm = (state as unknown as { cdm: { airports: Set<string> } }).cdm;
+    const l = link();
+    state.pluginConnected('XXXX', l, { cid: '111', callsign: 'EDDF_DEL' });
+    expect(cdm.airports.has('XXXX')).toBe(true);
+    state.pluginDisconnected('XXXX', l);
+    expect(airports.has('XXXX')).toBe(false);
+    expect(cdm.airports.size).toBe(0);
+  });
+
+  it('stores a TopSky text only from a plugin that may write', () => {
+    const texts = new DclConfigService(new Db());
+    state = new AirportStateService(new RulesService(testConfigs()), new CdmServerService(), feed, undefined, texts);
+    state.setAutomation('EDDF', { sid: false });
+    const dcl = { type: 'dcl' as const, path: 'x', content: 'DCL:EDDF:x:CLRD TO <ades> VIA <sid>', error: '' };
+    const snapshot = { type: 'snapshot' as const, airport: 'EDDF', runways: { dep: [], arr: [] }, flights: [] };
+    const stranger = link();
+    state.pluginConnected('EDDF', stranger, { cid: '999', callsign: 'EDDF_DEL' }); // not online on VATSIM
+    for (const m of [dcl, snapshot, dcl]) state.handlePluginMessage('EDDF', m, stranger);
+    expect(state.view('EDDF').dcl.source).toBe('topsky'); // proves the line was read
+    expect(texts.meta().config.texts).toEqual([]);
+    state.pluginDisconnected('EDDF', stranger);
+
+    const own = link();
+    state.pluginConnected('EDDF', own, { cid: '111', callsign: 'EDDF_DEL' });
+    state.handlePluginMessage('EDDF', dcl, own);
+    expect(texts.meta().config.texts).toEqual([]); // not before its snapshot says that it may write
+    state.handlePluginMessage('EDDF', snapshot, own);
+    expect(texts.meta().config.texts).toHaveLength(1);
+  });
+
   it('keeps the master when the newcomer may not write either (two observers do not take turns)', () => {
     let closed = '';
     feed.setControllers(new Map());

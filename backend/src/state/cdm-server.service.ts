@@ -168,6 +168,12 @@ export class CdmServerService implements OnModuleInit, OnModuleDestroy {
     if (this.timer) this.fetch(icao);
   }
 
+  /** Stops polling an airport nobody serves any more; its last times age out on their own (a quick reconnect keeps them). */
+  untrack(icao: string) {
+    this.airports.delete(icao);
+    for (const m of [this.lastFetch, this.refreshes, this.boosts]) m.delete(icao);
+  }
+
   /** The stations that are CDM master of the airport (upper case, [] = none); undefined while unknown or too old. */
   masterOf(icao: string): string[] | undefined {
     if (!this.masters || (!FIXED_MASTERS && Date.now() - this.masters.at > MAX_AGE_MS)) return undefined;

@@ -43,6 +43,18 @@ describe('Db (SQLite)', () => {
     await again.close();
   });
 
+  it('tells the caller when a change did not reach the database', async () => {
+    const db = await Db.open(dir());
+    db.putAdmin('111', { name: '', addedBy: 'env', addedAt: '' });
+    await expect(db.saved()).resolves.toBeUndefined();
+    await (db as unknown as { prisma: { $executeRawUnsafe(q: string): Promise<unknown> } }).prisma.$executeRawUnsafe('DROP TABLE "Admin"');
+    db.deleteAdmin('111');
+    await expect(db.saved()).rejects.toThrow('not written to the database');
+    db.putToken('222', { hash: 'h', createdAt: '' }); // later changes are still written
+    await expect(db.saved()).resolves.toBeUndefined();
+    await db.close();
+  });
+
   it('imports the old JSON files once, on the first start with an empty database', async () => {
     const d = dir();
     mkdirSync(join(d, 'configs', 'EDDF'), { recursive: true });

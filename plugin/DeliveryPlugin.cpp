@@ -24,7 +24,7 @@ using namespace EuroScopePlugIn;
 
 // Backend URL, changed with ".vdel server <url>" (saved in the ES settings).
 static const char* DEFAULT_SERVER = "ws://localhost:8080";
-static const char* VERSION = "0.31";
+static const char* VERSION = "0.32";
 // Departures beyond this are no longer sent to the backend (see GoneReason).
 static const int MAX_GROUND_SPEED_KT = 50;
 static const double MAX_DISTANCE_NM = 5.0;
@@ -298,6 +298,8 @@ class CDeliveryPlugin : public CPlugIn {
     std::string airport;        // the airport served, "" until known (see DetectAirport)
     std::string airportSetting; // ".vdel airport <ICAO>": fixed airport, overrides the detection
     bool authFailed = false;    // backend refused the token: no reconnects until a new token is entered
+    bool replaced = false;      // another EuroScope with our token took over: no reconnects, or the two throw each other out forever
+    DWORD nextConnect = GetTickCount(); // of the next automatic connect; not 0, which counts as future after 24 days of uptime
     bool forceReadOnly = false; // ".vdel readonly on"
     bool gndDebug = false;      // ".vdel gnd"
     struct GrpState { std::string state; DWORD at; };
@@ -352,6 +354,8 @@ class CDeliveryPlugin : public CPlugIn {
         if (!hConn) hConn = WinHttpConnect(hSession, host.c_str(), port, 0);
         HINTERNET req = WinHttpOpenRequest(hConn, L"GET", L"/plugin", 0, 0, 0, secure ? WINHTTP_FLAG_SECURE : 0);
         WinHttpSetOption(req, WINHTTP_OPTION_UPGRADE_TO_WEB_SOCKET, 0, 0);
+        // this runs on ES' thread: an unreachable server must not freeze ES for WinHTTP's default of up to a minute
+        WinHttpSetTimeouts(req, 3000, 3000, 3000, 3000);
         std::wstring auth = L"Authorization: Bearer " + std::wstring(token.begin(), token.end());
         if (!WinHttpSendRequest(req, auth.c_str(), (DWORD)-1L, 0, 0, 0, 0) || !WinHttpReceiveResponse(req, 0)) {
             Log("connect error " + std::to_string(GetLastError()) + " (is the backend running?)");
@@ -359,6 +363,7 @@ class CDeliveryPlugin : public CPlugIn {
         }
         DWORD status = 0, len = sizeof status;
         WinHttpQueryHeaders(req, WINHTTP_QUERY_STATUS_CODE | WINHTTP_QUERY_FLAG_NUMBER, 0, &status, &len, 0);
+        WinHttpSetTimeouts(req, 0, 60000, 30000, 30000); // the WebSocket keeps WinHTTP's defaults
         hWs = status == 101 ? WinHttpWebSocketCompleteUpgrade(req, 0) : 0;
         WinHttpCloseHandle(req);
         if (!hWs) { Log("upgrade failed, HTTP " + std::to_string(status)); return false; }
@@ -1084,6 +1089,12 @@ public:
             else Log("not connected; the stands are sent when the backend connection is up");
             return true;
         }
+        if (_stricmp(s.c_str(), ".delivery connect") == 0) {
+            Disconnect();
+            authFailed = replaced = false;
+            Connect();
+            return true;
+        }
         bool isToken = _strnicmp(s.c_str(), ".delivery token ", 16) == 0;
         bool isConnect = _strnicmp(s.c_str(), ".delivery connect ", 18) == 0;
         if (isToken || isConnect || _strnicmp(s.c_str(), ".delivery server ", 17) == 0) {
@@ -1103,7 +1114,7 @@ public:
                 + " stored (save the settings to keep it), reconnecting");
             Disconnect();
             if (hConn) { WinHttpCloseHandle(hConn); hConn = 0; }
-            authFailed = false;
+            authFailed = replaced = false;
             Connect();
             return true;
         }
@@ -1158,9 +1169,11 @@ public:
         if (hWs && !alive) {
             DWORD e = rxErr;
             if (e == 100000 + 4401) { Log("backend refused the plugin token: create a new one in the web UI, then .vdel token <token>"); authFailed = true; }
-            else if (e == 100000 + 4409) Log("backend closed the connection: the airport is worked by another controller, or a newer connection of yours took over");
+            else if (e == 100000 + 4410) { Log("another EuroScope with your token took over, this one stays disconnected: .vdel connect takes it back"); replaced = true; }
+            else if (e == 100000 + 4409) Log("backend closed the connection: another controller took over the airport");
             else Log(e >= 100000 ? "closed by server " + std::to_string(e - 100000) : "connection lost, error " + std::to_string(e));
             Disconnect();
+            nextConnect = GetTickCount() + 5000;
         }
         CheckAirport();
         // vSID unloaded or loaded since: once unloaded, a vSID loaded again comes after us; the backend hears it
@@ -1174,7 +1187,12 @@ public:
             cdmPresent = present;
             if (alive) SendCdmConfig();
         }
-        if (!hWs && !authFailed && counter % 10 == 0 && !airport.empty()) Connect();
+        if (!hWs && !authFailed && !replaced && !airport.empty() && (int)(GetTickCount() - nextConnect) >= 0) {
+            DWORD start = GetTickCount();
+            bool ok = Connect();
+            // a server that does not answer blocks ES until the timeout: try that only once a minute
+            nextConnect = GetTickCount() + (!ok && GetTickCount() - start > 1000 ? 60000 : 10000);
+        }
         if (alive && MyCallsign() != helloCallsign) SendHello();
         std::vector<std::string> hoppieFrames;
         {

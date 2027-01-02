@@ -2,8 +2,8 @@ import { Injectable, Optional } from '@nestjs/common';
 import { Db } from '../db/db';
 
 /**
- * Admin CIDs. ADMIN_CIDS from the environment is only a seed: CIDs missing from the list are added at start
- * (addedBy "env"), after that the list on the admin page is what counts.
+ * Admin CIDs. ADMIN_CIDS from the environment only fills an empty list (addedBy "env"), after that the list on the
+ * admin page is what counts: a removed admin must not come back with the next restart.
  */
 @Injectable()
 export class AdminStore {
@@ -11,8 +11,8 @@ export class AdminStore {
     private readonly db: Db,
     @Optional() seed = process.env.ADMIN_CIDS ?? '',
   ) {
-    for (const cid of seed.split(',').map((c) => c.trim()))
-      if (/^\d+$/.test(cid) && !this.has(cid)) this.db.putAdmin(cid, { name: '', addedBy: 'env', addedAt: new Date().toISOString() });
+    const cids = this.db.admins.size ? [] : seed.split(',').map((c) => c.trim());
+    for (const cid of cids) if (/^\d+$/.test(cid)) this.db.putAdmin(cid, { name: '', addedBy: 'env', addedAt: new Date().toISOString() });
     setAdminStore(this);
   }
 

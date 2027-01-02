@@ -72,6 +72,21 @@ describe('PluginGateway', () => {
     expect(state.handlePluginMessage).toHaveBeenCalledWith('EDDF', expect.objectContaining({ type: 'hello' }), expect.anything());
   });
 
+  it('survives a message handler that throws, and refuses an airport that is no ICAO code', () => {
+    const { tokens, state, connect } = setup();
+    const ws = connect(tokens.create('111'));
+    ws.receive({ type: 'hello', airport: '../x', version: PLUGIN_VERSION });
+    expect(state.pluginConnected).not.toHaveBeenCalled();
+    state.pluginConnected.mockImplementation(() => {
+      throw new Error('bad config');
+    });
+    state.pluginDisconnected.mockImplementation(() => {
+      throw new Error('bad config');
+    });
+    expect(() => ws.receive({ type: 'hello', airport: 'EDDF', version: PLUGIN_VERSION })).not.toThrow();
+    expect(() => ws.close(1000)).not.toThrow();
+  });
+
   it('closes the open connection when its token is replaced or revoked', () => {
     const { tokens, state, connect } = setup();
     const ws = connect(tokens.create('111'));

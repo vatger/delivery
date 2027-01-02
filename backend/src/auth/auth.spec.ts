@@ -2,7 +2,7 @@ import { Db } from '../db/db';
 import { PROVIDERS } from './auth.controller';
 import { cookies, SESSION_MS, sessionOf, signSession, verifySession } from './session';
 import { TokenStore } from './token-store';
-import { depAtis, parseAtis, parseControllers, VatsimFeedService } from './vatsim-feed.service';
+import { depAtis, parseAtis, parseControllers, stationCovers, VatsimFeedService } from './vatsim-feed.service';
 
 describe('login providers', () => {
   it('read the CID, name and rating out of each userinfo format', () => {
@@ -21,6 +21,35 @@ describe('login providers', () => {
       rating: 'C1',
     });
     expect(PROVIDERS.vatsim.profile({})).toEqual({ id: undefined, name: undefined, rating: undefined });
+  });
+});
+
+it('talks to the login providers over https only', () => {
+  for (const p of Object.values(PROVIDERS)) for (const uri of [p.authorize, p.token, p.user]) expect(uri).toMatch(/^https:/);
+});
+
+describe('SESSION_SECRET', () => {
+  const load = (secret: string, env: string): typeof import('./session') => {
+    const { SESSION_SECRET, NODE_ENV } = process.env;
+    Object.assign(process.env, { SESSION_SECRET: secret, NODE_ENV: env });
+    try {
+      let mod!: typeof import('./session');
+      jest.isolateModules(() => {
+        mod = require('./session');
+      });
+      return mod;
+    } finally {
+      process.env.NODE_ENV = NODE_ENV;
+      if (SESSION_SECRET === undefined) delete process.env.SESSION_SECRET;
+      else process.env.SESSION_SECRET = SESSION_SECRET;
+    }
+  };
+
+  it('never signs with an empty key, and refuses the example value or a short one in production', () => {
+    const forged = signSession({ cid: '1', name: 'x' }, 0, '');
+    expect(load('', 'production').verifySession(forged, 0)).toBeUndefined();
+    for (const bad of ['change-me-to-a-long-random-string', 'short']) expect(() => load(bad, 'production')).toThrow('SESSION_SECRET');
+    expect(() => load('a'.repeat(32), 'production')).not.toThrow();
   });
 });
 
@@ -119,14 +148,22 @@ describe('VATSIM feed check', () => {
   );
 
   it('confirms only the matching controller callsign', () => {
-    expect(feed.blockReason('111', 'EDDF_DEL')).toBeUndefined();
-    expect(feed.blockReason('111', 'EDDF_GND')).toMatch(/not online as controller EDDF_GND/);
-    expect(feed.blockReason('222', 'EDDF_OBS')).toMatch(/not online/);
-    expect(feed.blockReason('111', undefined)).toMatch(/no callsign/);
+    expect(feed.blockReason('111', 'EDDF_DEL', 'EDDF')).toBeUndefined();
+    expect(feed.blockReason('111', 'EDDF_GND', 'EDDF')).toMatch(/not online as controller EDDF_GND/);
+    expect(feed.blockReason('222', 'EDDF_OBS', 'EDDF')).toMatch(/not online/);
+    expect(feed.blockReason('111', undefined, 'EDDF')).toMatch(/no callsign/);
+  });
+
+  it('lets a station work its own airport, approach and centre those of their country', () => {
+    expect(feed.blockReason('111', 'EDDF_DEL', 'EDDM')).toBe('read-only: EDDF_DEL does not cover EDDM');
+    const covers = (cs: string, icao: string) => stationCovers(cs, icao);
+    expect(['EDDF__DEL', 'EDGG_CTR', 'EDGG_K_CTR', 'EDDF_N_APP'].every((cs) => covers(cs, 'EDDF'))).toBe(true);
+    expect(covers('EDWW_CTR', 'ETNL')).toBe(true);
+    expect(['LFFF_CTR', 'LFPG_DEL', 'EDDM_TWR', 'EDDM_GND'].some((cs) => covers(cs, 'EDDF'))).toBe(false);
   });
 
   it('lets writes through when the feed is stale', () => {
-    expect(feed.blockReason('999', 'EDDF_DEL', Date.now() + 6 * 60_000)).toBeUndefined();
+    expect(feed.blockReason('999', 'EDDF_DEL', 'EDDF', Date.now() + 6 * 60_000)).toBeUndefined();
   });
 });
 

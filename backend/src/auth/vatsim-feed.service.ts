@@ -58,6 +58,17 @@ export function depAtis(list: AtisInfo[]): string | undefined {
 }
 
 /**
+ * Whether a station may work the airport: its own stations (EDDF_DEL, EDDF_N_GND), and approach or centre of the same
+ * country (EDGG_CTR), which cover airports top-down. ET (German military) counts as ED.
+ * shortcut: the country is the two-letter ICAO prefix, no list of who covers what; add one if a centre outside must work an airport
+ */
+export function stationCovers(callsign: string, icao: string): boolean {
+  const [station] = callsign.toUpperCase().split('_');
+  const country = (s: string) => s.slice(0, 2).replace('ET', 'ED');
+  return station === icao || (/_(APP|DEP|CTR|FSS)$/i.test(callsign) && country(station) === country(icao));
+}
+
+/**
  * Cross-check of a plugin's owner against the VATSIM data feed: the CID behind the plugin token must be online
  * as controller with the callsign the plugin reports. A leaked token alone is then not enough to take over an
  * airport. VATSIM_FEED_CHECK=off for sweatbox/scenario tests, which the feed does not list.
@@ -96,9 +107,10 @@ export class VatsimFeedService implements OnModuleInit, OnModuleDestroy {
     }
   }
 
-  /** Why cid may not write as callsign, or undefined when the feed confirms it (or the check is off). */
-  blockReason(cid: string, callsign: string | undefined, now = Date.now()): string | undefined {
+  /** Why cid may not write at icao as callsign, or undefined when the feed confirms it (or the check is off). */
+  blockReason(cid: string, callsign: string | undefined, icao: string, now = Date.now()): string | undefined {
     if (!this.enabled) return undefined;
+    if (callsign && !stationCovers(callsign, icao)) return `read-only: ${callsign} does not cover ${icao}`;
     if (!this.controllers) return 'read-only: waiting for the VATSIM data feed';
     if (now - this.controllers.at > MAX_AGE_MS) return undefined;
     if (!callsign) return 'read-only: EuroScope reports no callsign (not connected, or plugin older than 0.12)';

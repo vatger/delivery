@@ -11,7 +11,7 @@ describe('AdminStore', () => {
     ]);
     s.remove('1000002');
     expect(new AdminStore(db, '1000001').has('1000002')).toBe(false);
-    expect(new AdminStore(db, '1000001,1000002').has('1000002')).toBe(true); // a changed seed adds, never removes
+    expect(new AdminStore(db, '1000001,1000002').has('1000002')).toBe(false); // removed stays removed over a restart
   });
 
   it('adds, validates and keeps the last admin', () => {

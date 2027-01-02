@@ -12,7 +12,7 @@ interface Admin {
   addedAt: string;
 }
 
-/** Admin list: add and remove CIDs. ADMIN_CIDS in the backend environment only seeds it at start. */
+/** Admin list: add and remove CIDs. ADMIN_CIDS in the backend environment only fills it while it is empty. */
 export function AdminsPanel({ me }: { me: string }) {
   const [admins, setAdmins] = useState<Admin[]>([]);
   const [cid, setCid] = useState('');
@@ -106,7 +106,7 @@ export function AdminsPanel({ me }: { me: string }) {
             {shown.length === 0 && <p className="p-2 text-sm text-muted-foreground">No admin matches.</p>}
           </div>
           <p className="border-t p-3 text-xs text-muted-foreground">
-            The last admin cannot be removed. ADMIN_CIDS in the backend .env only seeds this list at start.
+            The last admin cannot be removed. ADMIN_CIDS in the backend .env only fills this list while it is empty.
           </p>
         </>
       }

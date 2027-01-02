@@ -75,7 +75,7 @@ export const FLIGHT_PLAN_FIELDS = {
 export type FlightPlanField = keyof typeof FLIGHT_PLAN_FIELDS;
 
 /** The plugin version this backend speaks to; keep equal to VERSION in plugin/DeliveryPlugin.cpp (checked by a test). */
-export const PLUGIN_VERSION = '0.31';
+export const PLUGIN_VERSION = '0.32';
 
 /** Local paths reach every UI client; the Windows user folder would show the controller's (often real) name (#64). */
 export const hideUserDir = (s: string) => s.replace(/[a-z]:[\\/]users[\\/][^\\/]+/gi, '%USERPROFILE%');
@@ -84,12 +84,12 @@ const localPath = z.string().transform(hideUserDir);
 export const pluginMessageSchema = z.discriminatedUnion('type', [
   z.object({
     type: z.literal('hello'),
-    airport: z.string(),
-    version: z.string(),
+    airport: z.string().regex(/^[A-Za-z]{4}$/, 'not an ICAO code'),
+    version: z.string().max(20),
     /** loaded plugins that can assign squawks ("ccams", "topsky"); missing before plugin 0.5 */
     squawkProviders: z.array(z.string()).default([]),
     /** controller's ES callsign, e.g. "EDDF_DEL", checked against the VATSIM feed; missing before plugin 0.12 */
-    callsign: z.string().optional(),
+    callsign: z.string().max(20).optional(),
   }),
   z.object({
     type: z.literal('sids'),
@@ -255,33 +255,36 @@ export const VSID_REQUESTS = ['Clearance', 'Startup', 'Pushback', 'Taxi', 'RWY D
 /** cleared altitude / initial climb in feet, the range the UI accepts (1000 ft – FL600) */
 const altitude = z.number().int().min(1000).max(60000);
 
+/** everything a browser sends ends up in the audit log, so every text has a limit */
+const callsign = z.string().max(20);
+
 export const uiMessageSchema = z.discriminatedUnion('type', [
   z.object({
     type: z.literal('assign'),
-    callsign: z.string(),
-    sid: z.string(),
-    rwy: z.string(),
+    callsign,
+    sid: z.string().max(20),
+    rwy: z.string().max(5),
     initial: altitude.optional(),
   }),
-  z.object({ type: z.literal('setSquawk'), callsign: z.string(), squawk: z.string().regex(/^[0-7]{4}$/) }),
-  z.object({ type: z.literal('setClearedAlt'), callsign: z.string(), altitude }),
+  z.object({ type: z.literal('setSquawk'), callsign, squawk: z.string().regex(/^[0-7]{4}$/) }),
+  z.object({ type: z.literal('setClearedAlt'), callsign, altitude }),
   /** startup: with the clearance, also approve start-up (ground state ST-UP) */
-  z.object({ type: z.literal('setCleared'), callsign: z.string(), cleared: z.boolean().default(true), startup: z.boolean().optional() }),
+  z.object({ type: z.literal('setCleared'), callsign, cleared: z.boolean().default(true), startup: z.boolean().optional() }),
   /** start-up approved (ground state ST-UP) for a flight that already has its clearance */
   z.object({
     type: z.literal('startup'),
-    callsign: z.string(),
+    callsign,
     /** for a silent VDGS request: the frequency the pilot gets, one of the CDMconfig.xml start-up frequencies */
-    frequency: z.string().optional(),
+    frequency: z.string().max(10).optional(),
     /** only ST-UP in ES, not through the CDM plugin (override) */
     manual: z.boolean().optional(),
   }),
   /** any ground state by hand, as a Ground Radar plugin broadcast code; NSTS clears it */
-  z.object({ type: z.literal('setGroundState'), callsign: z.string(), state: z.enum(GROUND_STATES) }),
+  z.object({ type: z.literal('setGroundState'), callsign, state: z.enum(GROUND_STATES) }),
   /** internal note of the Delivery controllers: stays in vDEL, never written to ES; "" removes it */
   z.object({
     type: z.literal('setNote'),
-    callsign: z.string(),
+    callsign,
     text: z
       .string()
       .max(200)
@@ -290,27 +293,27 @@ export const uiMessageSchema = z.discriminatedUnion('type', [
   /** scratchpad / TopSky RMK; printable ASCII only, ES stores ANSI */
   z.object({
     type: z.literal('setScratchpad'),
-    callsign: z.string(),
+    callsign,
     text: z
       .string()
       .max(100)
       .regex(/^[\x20-\x7E]*$/),
   }),
   /** vSID request (vSID's request menu); "No Req" ends it */
-  z.object({ type: z.literal('vsidRequest'), callsign: z.string(), request: z.enum(VSID_REQUESTS) }),
+  z.object({ type: z.literal('vsidRequest'), callsign, request: z.enum(VSID_REQUESTS) }),
   /** new code from CCAMS / TopSky */
-  z.object({ type: z.literal('assignSquawk'), callsign: z.string() }),
+  z.object({ type: z.literal('assignSquawk'), callsign }),
   /** answers a DCL request; sid/rwy as just assigned, ES may not report them yet */
   z.object({
     type: z.literal('sendDcl'),
-    callsign: z.string(),
-    sid: z.string(),
-    rwy: z.string(),
+    callsign,
+    sid: z.string().max(20),
+    rwy: z.string().max(5),
     startup: z.boolean(),
     remarks: z.string().max(100).optional(),
   }),
   /** DCL request answered with "revert to voice" */
-  z.object({ type: z.literal('rejectDcl'), callsign: z.string() }),
+  z.object({ type: z.literal('rejectDcl'), callsign }),
   /** the master plugin's Hoppie DCL station on / off (plugin 0.28) */
   z.object({ type: z.literal('setDcl'), on: z.boolean() }),
   /** Hoppie logon code for the master plugin (plugin 0.28); passed on, never stored or logged */
@@ -318,7 +321,7 @@ export const uiMessageSchema = z.discriminatedUnion('type', [
   /** one flight plan field from the flight plan dialog (plugin 0.24), format per FLIGHT_PLAN_FIELDS */
   z.object({
     type: z.literal('setFlightPlan'),
-    callsign: z.string(),
+    callsign,
     field: z.enum(Object.keys(FLIGHT_PLAN_FIELDS) as [FlightPlanField, ...FlightPlanField[]]),
     value: z.string().max(1000),
   }),
@@ -328,7 +331,7 @@ export const uiMessageSchema = z.discriminatedUnion('type', [
    */
   z.object({
     type: z.literal('cdm'),
-    callsign: z.string(),
+    callsign,
     action: z.enum(CDM_ACTIONS),
     time: z
       .string()
@@ -338,8 +341,8 @@ export const uiMessageSchema = z.discriminatedUnion('type', [
   z.object({
     type: z.literal('settings'),
     lvp: z.boolean().optional(),
-    areas: z.record(z.boolean()).optional(),
-    customRules: z.record(z.boolean()).optional(),
+    areas: z.record(z.string().max(100), z.boolean()).optional(),
+    customRules: z.record(z.string().max(100), z.boolean()).optional(),
     /** apron on/off by frequency; null drops the override, the apron then follows ES again */
     aprons: z.record(z.string().regex(/^1[1-3]\d\.\d{3}$/), z.boolean().nullable()).optional(),
   }),
