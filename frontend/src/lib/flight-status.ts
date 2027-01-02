@@ -160,6 +160,13 @@ export function sortRows(rows: Row[], now: Date, sort?: Sort): Row[] {
     .map((x) => x.r);
 }
 
+/** Flights with an unanswered DCL request, the longest waiting first. */
+export function openDcl(rows: Row[]): Row[] {
+  return rows
+    .filter((r) => r.flight.dcl?.status === 'RCD')
+    .sort((a, b) => a.flight.dcl!.receivedAt.localeCompare(b.flight.dcl!.receivedAt));
+}
+
 /** Flights whose pilot asked for clearance (vSID request) on top, the oldest request first; the rest keep their order. */
 function clearanceRequestsFirst(rows: Row[]): Row[] {
   const asked = (r: Row) => r.flight.request?.type === 'clearance';

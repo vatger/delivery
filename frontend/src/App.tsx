@@ -362,6 +362,17 @@ export default function App({ user, onUserChanged }: { user: User; onUserChanged
     [editCell, blocked],
   );
 
+  /** Selects the flight and brings it into view, also when it already was selected or sits in the folded section. */
+  const showFlight = useCallback(
+    (cs: string) => {
+      if (!showCleared && cleared.some((r) => r.flight.callsign === cs)) toggleCleared();
+      setSelected(cs);
+      setCol(undefined);
+      document.querySelector(`[data-callsign="${CSS.escape(cs)}"]`)?.scrollIntoView({ block: 'nearest' });
+    },
+    [showCleared, cleared, toggleCleared, setSelected, setCol],
+  );
+
   /** Writes whatever is still missing (route, climb), then the clearance flag. */
   const confirmClearance = useCallback(
     async (row: Row, startup: boolean, dcl: boolean, remarks?: string) => {
@@ -605,6 +616,8 @@ export default function App({ user, onUserChanged }: { user: User; onUserChanged
         state={state}
         connected={connected}
         rows={allRows}
+        now={now}
+        onShowFlight={showFlight}
         user={user}
         dclSound={dclSound}
         onDclSound={setDclSound}

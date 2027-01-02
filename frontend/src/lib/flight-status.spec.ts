@@ -4,6 +4,7 @@ import {
   explicitSid,
   minutesUntil,
   noSquawk,
+  openDcl,
   parseAltitude,
   runwayCounts,
   sidOptions,
@@ -61,6 +62,20 @@ describe('explicitSid', () => {
   it('ignores routes without one', () => {
     expect(explicitSid('MARUN Y163')).toBeUndefined();
     expect(explicitSid('')).toBeUndefined();
+  });
+});
+
+describe('openDcl', () => {
+  it('lists unanswered requests, the oldest first', () => {
+    const row = (callsign: string, status: string, receivedAt: string) =>
+      toRow(flight({ callsign, dcl: { status, receivedAt } as FlightView['dcl'] }));
+    const rows = [
+      row('NEW', 'RCD', '2027-01-02T12:03:00Z'),
+      row('SENT', 'SENT', '2027-01-02T12:00:00Z'),
+      toRow(flight()),
+      row('OLD', 'RCD', '2027-01-02T12:01:00Z'),
+    ];
+    expect(openDcl(rows).map((r) => r.flight.callsign)).toEqual(['OLD', 'NEW']);
   });
 });
 

@@ -136,11 +136,12 @@ export function minutesUntil(hhmm: string, now: Date): number {
 const STARTUP_TSAT_WINDOW_MIN = 5;
 
 /**
- * Whether the clearance comes with start-up approved by default; the controller can always switch it.
+ * Whether the clearance comes with start-up approved by default: only inside the TSAT window, so never without a TSAT.
+ * The controller can always switch it.
  * shortcut: only the TSAT window counts so far; stand, de-icing, traffic and CTOT rules are still to be defined.
  */
 export function startupDefault(cdm: CdmTimes | undefined, now: Date): { approved: boolean; reason: string } {
-  if (!cdm?.tsat) return { approved: true, reason: 'no TSAT' };
+  if (!cdm?.tsat) return { approved: false, reason: 'no TSAT' };
   const inMin = minutesUntil(cdm.tsat, now);
   if (inMin < -STARTUP_TSAT_WINDOW_MIN) return { approved: false, reason: `TSAT ${cdm.tsat}Z expired` };
   if (inMin <= STARTUP_TSAT_WINDOW_MIN) return { approved: true, reason: `TSAT ${cdm.tsat}Z` };

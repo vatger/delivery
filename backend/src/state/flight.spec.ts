@@ -98,8 +98,12 @@ describe('canStartUp', () => {
 describe('startupDefault', () => {
   const now = new Date('2026-10-25T23:58:00Z');
 
-  it('approves without TSAT and inside the TSAT window', () => {
-    expect(startupDefault(undefined, now).approved).toBe(true);
+  it('holds start-up without a TSAT', () => {
+    expect(startupDefault(undefined, now)).toEqual({ approved: false, reason: 'no TSAT' });
+    expect(startupDefault({ tobt: '2358' }, now)).toEqual({ approved: false, reason: 'no TSAT' });
+  });
+
+  it('approves inside the TSAT window', () => {
     expect(startupDefault({ tsat: '0003' }, now).approved).toBe(true); // 5 min, across midnight
     expect(startupDefault({ tsat: '2353' }, now).approved).toBe(true); // 5 min ago
   });

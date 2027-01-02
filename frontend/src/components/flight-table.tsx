@@ -1,4 +1,4 @@
-import { Check, ChevronRight, CircleAlert, Loader2, MessageSquare } from 'lucide-react';
+import { Check, ChevronRight, CircleAlert, Loader2 } from 'lucide-react';
 import { type ReactNode, useEffect, useRef, useState } from 'react';
 import { Button } from '@/components/ui/button';
 import { Kbd } from '@/components/ui/kbd';
@@ -301,14 +301,6 @@ const WTC_COLOR: Record<string, string> = {
   J: 'text-fuchsia-300',
 };
 
-/**
- * ES private message asking the pilot for a TOBT, as an ES command line. ES has no plugin call that sends a chat
- * message (the CDM plugin types it as keystrokes into the focused window, which would be this browser), so it is copied
- * for pasting into the ES command line.
- */
-export const tobtRequestPm = (callsign: string) =>
-  `.msg ${callsign} PLEASE SET YOUR TOBT (TARGET OFF-BLOCK TIME) ON https://vats.im/vdgs OR TELL ME WHEN YOU ARE READY`;
-
 /** Inline loading mark next to a value that CDM (or CCAMS/TopSky for a squawk) has not delivered yet. */
 function Spinner({ label = 'waiting for CDM' }: { label?: string }) {
   return <Loader2 aria-label={label} className="ml-1 inline size-3 animate-spin align-[-2px] text-muted-foreground" />;
@@ -346,7 +338,6 @@ function FlightRow({
   const timesLive = !done || awaitsStartup(row);
   const editingHere = editing?.callsign === f.callsign ? editing : undefined;
   const deIce = deIceLabel(f.cdm);
-  const [pmCopied, setPmCopied] = useState(false);
   const GRID = showCtot ? GRID_CTOT : GRID_NO_CTOT;
 
   useEffect(() => {
@@ -390,12 +381,13 @@ function FlightRow({
   return (
     <div
       ref={ref}
+      data-callsign={f.callsign}
       role="row"
       aria-selected={isSelected}
       onClick={() => onFocusCell(f.callsign, undefined)}
       className={cn(
         GRID,
-        'group relative h-10 cursor-default border-b border-border/50 px-3 transition-colors hover:bg-accent/40',
+        'group scroll-mt-10 relative h-10 cursor-default border-b border-border/50 px-3 transition-colors hover:bg-accent/40',
         isSelected && 'bg-accent/70 hover:bg-accent/70',
         isSelected && !col && 'outline outline-2 -outline-offset-2 outline-primary/70',
         done && !isSelected && 'text-muted-foreground',
@@ -422,51 +414,30 @@ function FlightRow({
           onCancel={onCancelEdit}
         />
       ) : (
-        <span className="flex min-w-0 items-center">
-          {cell(
-            'tobt',
-            <span
-              className={cn(
-                !tobt
-                  ? 'text-muted-foreground italic'
-                  : tobtExpired
-                    ? 'font-semibold text-red-400'
-                    : f.cdm?.tobtSetBy
-                      ? 'text-foreground'
-                      : 'text-muted-foreground',
-              )}
-            >
-              {tobt ?? (f.eobt || '–')}
-              {waitTobt && <Spinner />}
-            </span>,
-            {
-              title: waitTobt
-                ? `${cdmWait.label} – waiting for CDM`
-                : !tobt
-                  ? 'EOBT (UTC) – no CDM data; Enter/B: set TOBT'
-                  : `TOBT (UTC), ${tobtSource(f.cdm)}${tobtExpired ? ', expired' : ''} – T: TOBT now, Enter/B: edit`,
-            },
-          )}
-          {/* nobody reported a TOBT: also when CDM took the EOBT */}
-          {!f.cdm?.tobtSetBy && timesLive && status !== 'vfr' && (
-            <button
-              type="button"
-              tabIndex={-1}
-              aria-label="Copy TOBT request for the pilot"
-              title={`Copy a private message asking for a TOBT – paste it into the ES command line: ${tobtRequestPm(f.callsign)}`}
-              className="ml-0.5 shrink-0 rounded p-0.5 text-muted-foreground hover:bg-accent hover:text-foreground"
-              onClick={(e) => {
-                e.stopPropagation();
-                navigator.clipboard.writeText(tobtRequestPm(f.callsign)).then(() => {
-                  setPmCopied(true);
-                  setTimeout(() => setPmCopied(false), 1500);
-                });
-              }}
-            >
-              {pmCopied ? <Check className="size-3 text-emerald-300" /> : <MessageSquare className="size-3" />}
-            </button>
-          )}
-        </span>
+        cell(
+          'tobt',
+          <span
+            className={cn(
+              !tobt
+                ? 'text-muted-foreground italic'
+                : tobtExpired
+                  ? 'font-semibold text-red-400'
+                  : f.cdm?.tobtSetBy
+                    ? 'text-foreground'
+                    : 'text-muted-foreground',
+            )}
+          >
+            {tobt ?? (f.eobt || '–')}
+            {waitTobt && <Spinner />}
+          </span>,
+          {
+            title: waitTobt
+              ? `${cdmWait.label} – waiting for CDM`
+              : !tobt
+                ? 'EOBT (UTC) – no CDM data; Enter/B: set TOBT'
+                : `TOBT (UTC), ${tobtSource(f.cdm)}${tobtExpired ? ', expired' : ''} – T: TOBT now, Enter/B: edit`,
+          },
+        )
       )}
       <span
         className={cn('justify-self-start whitespace-nowrap', timesLive && tsatColor(tsatIn))}
