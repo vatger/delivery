@@ -8,6 +8,7 @@ import { AppModule } from './app.module';
 
 async function bootstrap() {
   const app = await NestFactory.create<NestExpressApplication>(AppModule);
+  app.enableShutdownHooks(); // flushes the database writes on SIGTERM
   app.useWebSocketAdapter(new WsAdapter(app));
   // airport configs are posted whole by the admin page; the 100 kb default is too tight for big airports
   app.useBodyParser('json', { limit: '2mb' });

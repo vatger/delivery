@@ -1,7 +1,5 @@
-import { mkdtempSync } from 'node:fs';
-import { tmpdir } from 'node:os';
-import { join } from 'node:path';
-import { apronFor, parseStands, standAt } from './apron';
+import { Db } from '../db/db';
+import { apronFor, apronFrequencies, parseStands, standAt } from './apron';
 import { ApronConfigService, validateApron } from './apron-config.service';
 
 const STANDS = `// A1
@@ -34,6 +32,23 @@ describe('apron', () => {
     expect(stands[2]).toMatchObject({ polygon: expect.arrayContaining([]) });
   });
 
+  it('parses polygon stands with decimal coordinates (EDDM)', () => {
+    const eddm = `STAND:EDDM:103
+COORD:48.356429130116716:11.781248495497964
+COORD:48.35571455294632:11.781360212583627
+COORD:48.35569300205695:11.781074982056134
+COORD:48.35640679712926:11.780958379911397
+COORD:48.356429130116716:11.781248495497964
+CALLSIGN:BAW
+USE:A
+MANUAL
+BLOCKS:103A,103B`;
+    const stands = parseStands(eddm, 'EDDM');
+    expect(stands.map((s) => s.name)).toEqual(['103']);
+    expect(standAt(stands, { lat: 48.35606, lon: 11.78116 })).toBe('103');
+    expect(standAt(stands, { lat: 48.3565, lon: 11.7815 })).toBeUndefined();
+  });
+
   it('finds the stand whose radius contains the aircraft', () => {
     const stands = parseStands(STANDS, 'EDDF');
     const a1 = (stands[0] as { pos: { lat: number; lon: number } }).pos;
@@ -53,22 +68,62 @@ describe('apron', () => {
   });
 
   it('falls back to the first apron while the stand apron is not staffed, else none', () => {
-    expect(apronFor(config, 'V107', (i) => i === 1)?.name).toBe('Apron South');
-    expect(apronFor(config, 'V107', (i) => i === 0)?.name).toBe('Apron North');
+    expect(apronFor(config, 'V107', (f) => f === '121.705')?.name).toBe('Apron South');
+    expect(apronFor(config, 'V107', (f) => f === '121.855')?.name).toBe('Apron North');
     expect(apronFor(config, 'V107', () => false)).toBeUndefined();
     expect(apronFor(config, 'B21', () => true)).toBeUndefined();
   });
 
-  it('validates and stores the config, keeping the old file in history', () => {
+  it('applies rules by the active DEP runways', () => {
+    const byRwy = {
+      rules: [
+        { name: 'Apron North', frequency: '121.855', stands: 'A*' },
+        { name: 'South 25', frequency: '121.705', stands: 'V*', actDepRwy: '25C,25L' },
+        { name: 'South 07', frequency: '121.955', stands: 'V*', actDepRwy: '07C' },
+      ],
+    };
+    expect(apronFor(byRwy, 'V107', () => true, ['25C', '18'])?.name).toBe('South 25');
+    expect(apronFor(byRwy, 'V107', () => true, ['07c'])?.name).toBe('South 07');
+    expect(apronFor(byRwy, 'V107', () => true, ['18'])).toBeUndefined();
+  });
+
+  it('hands over to the first staffed fallback frequency, also one without a rule', () => {
+    const fb = {
+      rules: [
+        { name: 'Apron North', frequency: '121.855', stands: 'A*' },
+        { name: 'Apron South', frequency: '121.705', stands: 'V*', fallback: '121.955, 121.855' },
+        { name: 'Apron Center', frequency: '121.955', stands: 'C*' },
+      ],
+    };
+    expect(apronFor(fb, 'V107', (f) => f !== '121.705')?.name).toBe('Apron Center');
+    expect(apronFor(fb, 'V107', (f) => f === '121.855')?.name).toBe('Apron North');
+    const only955 = { rules: [fb.rules[0], { ...fb.rules[1], fallback: '121.955' }] };
+    expect(apronFor(only955, 'V107', (f) => f === '121.855')).toBeUndefined(); // no first-rule takeover with a fallback list
+    const tower = { rules: [{ name: 'Apron', frequency: '121.705', stands: 'V*', fallback: '119.900' }] };
+    expect(apronFor(tower, 'V1', (f) => f === '119.900')).toEqual({ name: 'Takeover', frequency: '119.900' });
+    expect(apronFrequencies(fb).map((a) => a.frequency)).toEqual(['121.855', '121.705', '121.955']);
+    expect(apronFrequencies(tower).map((a) => a.name)).toEqual(['Apron', 'Takeover']);
+  });
+
+  it('validates and stores the config, and loads it again', () => {
     expect(validateApron(config)).toEqual([]);
     expect(validateApron({ rules: [{ name: 'X', frequency: '121.8', stands: 'A*' }] })[0]).toMatch(/^rules\.0\.frequency/);
     expect(validateApron({ rules: [{ name: 'X', frequency: '121.800', stands: 'A*', color: '#12abEF' }] })).toEqual([]);
     expect(validateApron({ rules: [{ name: 'X', frequency: '121.800', stands: 'A*', color: 'red' }] })[0]).toMatch(/^rules\.0\.color/);
-    const dir = mkdtempSync(join(tmpdir(), 'delivery-apron-'));
-    const store = new ApronConfigService(dir);
+    expect(
+      validateApron({ rules: [{ name: 'X', frequency: '121.800', stands: 'A*', actDepRwy: '25C, 07', fallback: '121.955,119.900' }] }),
+    ).toEqual([]);
+    expect(validateApron({ rules: [{ name: 'X', frequency: '121.800', stands: 'A*', actDepRwy: 'north' }] })[0]).toMatch(
+      /^rules\.0\.actDepRwy/,
+    );
+    expect(validateApron({ rules: [{ name: 'X', frequency: '121.800', stands: 'A*', fallback: '121.9' }] })[0]).toMatch(
+      /^rules\.0\.fallback/,
+    );
+    const db = new Db();
+    const store = new ApronConfigService(db);
     store.save('EDDF', config, '1');
     store.save('EDDF', { rules: [] }, '2');
-    expect(new ApronConfigService(dir).get('EDDF')).toEqual({ rules: [] });
-    expect(new ApronConfigService(dir).meta('EDDF')?.updatedBy).toBe('2');
+    expect(new ApronConfigService(db).get('EDDF')).toEqual({ rules: [] });
+    expect(new ApronConfigService(db).meta('EDDF')?.updatedBy).toBe('2');
   });
 });

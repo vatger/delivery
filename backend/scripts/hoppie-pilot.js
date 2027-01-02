@@ -2,7 +2,7 @@
 // request to the station, waits for the clearance (CLD) and answers it.
 //
 //   HOPPIE_LOGON=<your logon code> node scripts/hoppie-pilot.js <callsign> [options]
-//     --station DLVT       station the plugin runs (".delivery dcl station DLVT"); default DLVT, not EDDF,
+//     --station DLVT       station the plugin runs (".vdel dcl station DLVT"); default DLVT, not EDDF,
 //                          so a real EDDF delivery online on VATSIM keeps its messages
 //     --format classic     classic request (CPDLC replies, WILCO) or arinc (telex replies, CDA readback)
 //     --answer wilco       wilco or unable (unable is sent as UNABLE for classic, no readback for arinc)

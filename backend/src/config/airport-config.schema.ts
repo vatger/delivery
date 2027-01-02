@@ -12,6 +12,15 @@ const routeFilter = z.object({ allow: z.record(z.string()).optional(), deny: z.r
 const rwyList = z.object({ any: z.string().optional(), all: z.string().optional() }).strict();
 const rwyFilter = z.object({ allow: rwyList.optional(), deny: rwyList.optional() }).strict();
 
+const isTimeZone = (tz: string) => {
+  try {
+    new Intl.DateTimeFormat('en', { timeZone: tz });
+    return true;
+  } catch {
+    return false;
+  }
+};
+
 export const conditionsSchema = z.object({
   rwy: z.string().optional(),
   prio: z.number().optional(),
@@ -43,7 +52,7 @@ export const conditionsSchema = z.object({
   /** shortcut: accepted but not checked, the plugin sends no wing type (heli/fixed wing); add it if heli SIDs are needed */
   wingType: z.string().optional(),
   allowDiffNumbers: z.boolean().optional(),
-  /** vSID display options, no effect here */
+  /** vSID display options: the flight list underlines the SID / the climb */
   sidHighlight: z.boolean().optional(),
   clmbHighlight: z.boolean().optional(),
 });
@@ -64,8 +73,10 @@ export const airportSchema = z
     maxInitialClimb: z.number(),
     customRules: boolMap.default({}),
     intersections: z.record(z.string()).default({}),
+    /** vSID 0.16: runways that share one request queue, e.g. {"25": ["25L", "25C"]} */
+    combinedRwys: z.record(z.array(z.string())).default({}),
     timeMode: z.boolean().default(false),
-    timezone: z.string().default('UTC'),
+    timezone: z.string().refine(isTimeZone, 'unknown time zone, use e.g. Europe/Berlin').default('UTC'),
     appSI: z.string().optional(),
     autoHandoff: z.boolean().optional(),
     sids: conditionsSchema.catchall(sidSchema),

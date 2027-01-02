@@ -40,6 +40,7 @@ const ERROR_VISIBLE_MS = 6000;
 const SHOW_CLEARED_KEY = 'delivery.showCleared';
 
 const DCL_SOUND_KEY = 'delivery.dclSound';
+const SHOW_CTOT_KEY = 'delivery.showCtot';
 const SORT_KEY = 'delivery.sort';
 
 function loadSorts(): Partial<Record<Section, Sort>> {
@@ -66,20 +67,33 @@ function loadDclSound() {
   }
 }
 
-/** Ticks every 30 s so EOBT order and "overdue" colouring stay current between updates. */
+/** Ticks at every full minute so EOBT order and TSAT/TOBT colouring change exactly when the minute does. */
 function useNow() {
   const [now, setNow] = useState(() => new Date());
   useEffect(() => {
-    const t = setInterval(() => setNow(new Date()), 30_000);
-    return () => clearInterval(t);
+    let t: ReturnType<typeof setTimeout>;
+    const tick = () => {
+      setNow(new Date());
+      t = setTimeout(tick, 60_000 - (Date.now() % 60_000) + 50);
+    };
+    t = setTimeout(tick, 60_000 - (Date.now() % 60_000) + 50);
+    return () => clearTimeout(t);
   }, []);
   return now;
 }
 
-export default function App({ user, onUserChanged }: { user: User; onUserChanged(): void }) {
-  const { state, noAirport, connected, request } = useAirport(airport);
+interface Props {
+  /** missing in the tutorial: nothing there may touch the account or its plugin token */
+  user?: User;
+  onUserChanged?(): void;
+  /** where state and answers come from; the tutorial passes its simulation */
+  useSource?: typeof useAirport;
+}
+
+export default function App({ user, onUserChanged, useSource = useAirport }: Props) {
+  const { state, noAirport, connected, request } = useSource(airport);
   useEffect(() => {
-    document.title = `Delivery ${state?.airport ?? ''}`.trim();
+    document.title = `vDEL ${state?.airport ?? ''}`.trim();
   }, [state?.airport]);
   const now = useNow();
   const transAlt = state?.airportInfo.transAlt ?? 0;
@@ -165,6 +179,22 @@ export default function App({ user, onUserChanged }: { user: User; onUserChanged
     }
   }, []);
 
+  const [showCtot, setShowCtotState] = useState(() => {
+    try {
+      return localStorage.getItem(SHOW_CTOT_KEY) !== '0';
+    } catch {
+      return true;
+    }
+  });
+  const setShowCtot = useCallback((v: boolean) => {
+    setShowCtotState(v);
+    try {
+      localStorage.setItem(SHOW_CTOT_KEY, v ? '1' : '0');
+    } catch {
+      /* per-viewer convenience only */
+    }
+  }, []);
+
   // Chime once per update that brings a new DCL or silent start-up request (VDGS); those open on page load stay silent.
   const knownDcl = useRef<Set<string>>(undefined);
   const dclSoundRef = useRef(dclSound);
@@ -233,15 +263,19 @@ export default function App({ user, onUserChanged }: { user: User; onUserChanged
       const next = { ...cdmPending };
       for (const cs of callsigns) {
         const f = state?.flights.find((x) => x.callsign === cs);
-        const result = f ? cdmPendingState(cdmPending[cs], f.cdm, Date.now()) : 'done';
+        const result = f ? cdmPendingState(cdmPending[cs], f.cdm, Date.now(), f.squawk) : 'done';
         if (result === 'waiting') continue;
         delete next[cs];
         if (!f) continue;
-        const { label } = cdmPending[cs];
+        const { label, kind } = cdmPending[cs];
         setMessage(
-          result === 'done'
-            ? { text: `${cs}: ${label} – CDM updated ✓`, error: false }
-            : { text: `${cs}: ${label} – no change from CDM after 30 s (flight selected in ES? your CDM position?)`, error: true },
+          kind === 'sqk'
+            ? result === 'done'
+              ? { text: `${cs}: squawk ${f.squawk} ✓`, error: false }
+              : { text: `${cs}: ${label} – no code from CCAMS/TopSky after 30 s`, error: true }
+            : result === 'done'
+              ? { text: `${cs}: ${label} – CDM updated ✓`, error: false }
+              : { text: `${cs}: ${label} – no change from CDM after 30 s (flight selected in ES? your CDM position?)`, error: true },
         );
       }
       if (Object.keys(next).length !== callsigns.length) setCdmPending(next);
@@ -298,6 +332,11 @@ export default function App({ user, onUserChanged }: { user: User; onUserChanged
         const p = parseAltitude(value, transAlt);
         if ('error' in p) return p.error;
         run(cs, `CFL ${formatAltitude(p.ft, transAlt)}`, { type: 'setClearedAlt', callsign: cs, altitude: p.ft });
+      } else if (c === 'note') {
+        const v = value.trim();
+        if ([...v].some((ch) => ch.charCodeAt(0) < 32 || ch.charCodeAt(0) === 127)) return 'no control characters';
+        if (v.length > 200) return `at most 200 characters (${v.length})`; // backend limit
+        run(cs, v ? 'note' : 'note removed', { type: 'setNote', callsign: cs, text: v });
       } else if (c === 'rmk') {
         const v = value.trim();
         if (!/^[\x20-\x7E]*$/.test(v)) return 'letters, digits and punctuation only (no umlauts)';
@@ -306,8 +345,13 @@ export default function App({ user, onUserChanged }: { user: User; onUserChanged
       } else {
         const v = value.trim();
         // Empty means "give me a new code" from CCAMS / TopSky.
-        if (v === '') run(cs, 'new squawk', { type: 'assignSquawk', callsign: cs });
-        else if (!/^[0-7]{4}$/.test(v)) return 'four digits 0–7, or empty for a new code';
+        if (v === '') {
+          const before = row.flight.squawk;
+          // shortcut: shares the one pending slot per flight with TOBT/REA; a second wait replaces the first
+          run(cs, 'new squawk', { type: 'assignSquawk', callsign: cs }).then(
+            (ok) => ok && setCdmPending((p) => ({ ...p, [cs]: { kind: 'sqk', target: before, label: 'new squawk', since: Date.now() } })),
+          );
+        } else if (!/^[0-7]{4}$/.test(v)) return 'four digits 0–7, or empty for a new code';
         else run(cs, `squawk ${v}`, { type: 'setSquawk', callsign: cs, squawk: v });
       }
       setEditing(undefined);
@@ -326,7 +370,18 @@ export default function App({ user, onUserChanged }: { user: User; onUserChanged
     [editCell, blocked],
   );
 
-  /** Writes whatever is still missing (route, climb), then the clearance flag; selection moves on to the next open flight. */
+  /** Selects the flight and brings it into view, also when it already was selected or sits in the folded section. */
+  const showFlight = useCallback(
+    (cs: string) => {
+      if (!showCleared && cleared.some((r) => r.flight.callsign === cs)) toggleCleared();
+      setSelected(cs);
+      setCol(undefined);
+      document.querySelector(`[data-callsign="${CSS.escape(cs)}"]`)?.scrollIntoView({ block: 'nearest' });
+    },
+    [showCleared, cleared, toggleCleared, setSelected, setCol],
+  );
+
+  /** Writes whatever is still missing (route, climb), then the clearance flag. */
   const confirmClearance = useCallback(
     async (row: Row, startup: boolean, dcl: boolean, remarks?: string) => {
       setClearance(undefined);
@@ -338,9 +393,12 @@ export default function App({ user, onUserChanged }: { user: User; onUserChanged
       }
       const plan = row.plan;
       if (!plan) return;
-      const idx = open.indexOf(row);
-      const next = open[idx + 1] ?? open[idx - 1];
-      if (next && selectedRef.current === cs) setSelected(next.flight.callsign);
+      // the flight stays selected in its new section, unless start-up moves it into the collapsed "Start-up given"
+      if (startup && !dcl && !showCleared) {
+        const idx = open.indexOf(row);
+        const next = open[idx + 1] ?? open[idx - 1];
+        if (next && selectedRef.current === cs) setSelected(next.flight.callsign);
+      }
       setCol(undefined);
 
       const routeOk = row.explicit && row.current?.sid === plan.sid && row.current?.rwy === plan.rwy;
@@ -356,7 +414,7 @@ export default function App({ user, onUserChanged }: { user: User; onUserChanged
       if (dcl) run(cs, 'DCL sent', { type: 'sendDcl', callsign: cs, sid: plan.sid, rwy: plan.rwy, startup, remarks });
       else run(cs, startup ? 'clearance + start-up' : 'clearance', { type: 'setCleared', callsign: cs, cleared: true, startup });
     },
-    [assign, open, run, setSelected, setCol, transAlt],
+    [assign, open, run, setSelected, setCol, transAlt, showCleared],
   );
 
   /** Datalink request answered with "revert to voice"; the flight stays open for a voice clearance. */
@@ -419,6 +477,17 @@ export default function App({ user, onUserChanged }: { user: User; onUserChanged
       if (e.defaultPrevented || e.ctrlKey || e.metaKey || e.altKey) return;
       if (e.target instanceof HTMLInputElement || e.target instanceof HTMLTextAreaElement) return;
       const { visible, state } = keyState.current;
+      /** R: the pilot asked for what the flight's list waits for. */
+      const pilotRequest = (row: Row) => {
+        const { callsign, cdm } = row.flight;
+        if (row.status !== 'cleared') run(callsign, 'REQ Clearance', { type: 'vsidRequest', callsign, request: 'Clearance' });
+        else if (awaitsStartup(row))
+          // ASRT now unless the CDM plugin has one (toggleAsrt would clear it); one after the other, so the footer ends on the last step
+          run(callsign, 'REQ Startup', { type: 'vsidRequest', callsign, request: 'Startup' }).then(
+            (ok) => ok && !cdm?.asrt && run(callsign, 'REQ Startup + ASRT now', { type: 'cdm', callsign, action: 'toggleAsrt' }),
+          );
+        else setMessage({ text: `${callsign}: start-up already given – no request`, error: true });
+      };
       const col = colRef.current;
       const current = visible.find((r) => r.flight.callsign === selectedRef.current);
       const idx = current ? visible.indexOf(current) : -1;
@@ -448,7 +517,7 @@ export default function App({ user, onUserChanged }: { user: User; onUserChanged
           setCol(col ? COLUMNS[Math.min(COLUMNS.length - 1, COLUMNS.indexOf(col) + 1)] : COLUMNS[0]);
           break;
         case 'ArrowLeft':
-          setCol(col && COLUMNS.indexOf(col) > 0 ? COLUMNS[COLUMNS.indexOf(col) - 1] : undefined);
+          setCol(col ? COLUMNS[COLUMNS.indexOf(col) - 1] : COLUMNS.at(-1)); // left of the first field: no field
           break;
         case 'Home':
           move(0);
@@ -468,30 +537,15 @@ export default function App({ user, onUserChanged }: { user: User; onUserChanged
           else openClearance(current);
           break;
         case 'c':
-          if (e.repeat || !current) break;
-          // Shift+C: the pilot asked for clearance (vSID request, the flight moves to the top of Clearance)
-          if (e.shiftKey)
-            run(current.flight.callsign, 'REQ Clearance', { type: 'vsidRequest', callsign: current.flight.callsign, request: 'Clearance' });
-          else openClearance(current);
+          if (!e.repeat && current) openClearance(current);
           break;
         case 'r':
-          if (current) editCell(current, 'rwy');
+          if (!current) break;
+          if (e.shiftKey) editCell(current, 'rwy');
+          else if (!e.repeat) pilotRequest(current);
           break;
         case 's':
-          if (!current) break;
-          if (!e.shiftKey) {
-            editCell(current, 'sid');
-            break;
-          }
-          // Shift+S: the pilot asked for start-up: vSID request, and ASRT now unless the CDM plugin has one (toggleAsrt would clear it)
-          if (e.repeat) break;
-          {
-            // one after the other, so the footer ends on the result of the last step
-            const { callsign, cdm } = current.flight;
-            run(callsign, 'REQ Startup', { type: 'vsidRequest', callsign, request: 'Startup' }).then(
-              (ok) => ok && !cdm?.asrt && run(callsign, 'REQ Startup + ASRT now', { type: 'cdm', callsign, action: 'toggleAsrt' }),
-            );
-          }
+          if (current) editCell(current, 'sid');
           break;
         case 'a':
           if (current) editCell(current, 'cfl');
@@ -507,6 +561,9 @@ export default function App({ user, onUserChanged }: { user: User; onUserChanged
           break;
         case 'p':
           if (current) editCell(current, 'rmk');
+          break;
+        case 'i':
+          if (current) editCell(current, 'note');
           break;
         case 'b':
           if (current) editCell(current, 'tobt');
@@ -565,10 +622,13 @@ export default function App({ user, onUserChanged }: { user: User; onUserChanged
         user={user}
         dclSound={dclSound}
         onDclSound={setDclSound}
+        showCtot={showCtot}
+        onShowCtot={setShowCtot}
         onSettings={settings}
         onHelp={() => setHelp(true)}
         onToken={() => setTokenOpen(true)}
         onPluginHelp={() => setPluginHelp(true)}
+        onDatalink={request}
       />
 
       <main className="min-h-0 flex-1 overflow-auto">
@@ -578,16 +638,19 @@ export default function App({ user, onUserChanged }: { user: User; onUserChanged
             open={open}
             cleared={cleared}
             showCleared={showCleared}
+            showCtot={showCtot}
             sorts={sorts}
             onSort={sortBy}
             selected={selected}
             col={col}
             editing={editing}
+            allSids={state?.allSids ?? []}
             transAlt={transAlt}
             now={now}
             rowState={rowState}
             cdmPending={cdmPending}
             onToggleCleared={toggleCleared}
+            onShowFlight={showFlight}
             onFocusCell={(cs, c) => {
               setSelected(cs);
               setCol(c);
@@ -675,16 +738,21 @@ export default function App({ user, onUserChanged }: { user: User; onUserChanged
         onConfirm={confirmStartup}
       />
       <ClearanceDialog
-        row={clearance}
+        // live row: a TOBT set in the dialog shows up there
+        row={clearance && (allRows.find((r) => r.flight.callsign === clearance.flight.callsign) ?? clearance)}
+        allSids={state?.allSids ?? []}
         transAlt={transAlt}
         atis={depAtis(state?.atis)}
+        now={now}
         onClose={() => setClearance(undefined)}
         onConfirm={confirmClearance}
         onRejectDcl={rejectDcl}
         onRevokeStartup={revokeStartup}
+        onTobt={(row, v) => commit(row, 'tobt', v)}
       />
       <CdmMenu
         row={cdmMenu}
+        problem={state?.cdmMaster.problem}
         onClose={() => setCdmMenu(undefined)}
         onRun={(action, label, time) => {
           const cs = cdmMenu!.flight.callsign;
@@ -724,7 +792,7 @@ export default function App({ user, onUserChanged }: { user: User; onUserChanged
       />
       <HelpDialog open={help} onClose={() => setHelp(false)} />
       <PluginDialog open={pluginHelp} onClose={() => setPluginHelp(false)} />
-      <TokenDialog open={tokenOpen} user={user} onClose={() => setTokenOpen(false)} onChanged={onUserChanged} />
+      {user && <TokenDialog open={tokenOpen} user={user} onClose={() => setTokenOpen(false)} onChanged={() => onUserChanged?.()} />}
       <JumpDialog
         open={jump}
         rows={[...awaiting, ...open, ...cleared]}

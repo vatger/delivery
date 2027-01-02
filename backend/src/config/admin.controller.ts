@@ -3,6 +3,7 @@ import type { Request } from 'express';
 import { z } from 'zod';
 import { AuditLogService } from '../audit/audit-log.service';
 import { requireAdmin } from '../auth/session';
+import { Db } from '../db/db';
 import { DCL_FIELDS } from '../state/dcl';
 import { AirportConfigService, validateAirport } from './airport-config.service';
 import { ApronConfig } from './apron';
@@ -17,7 +18,7 @@ const icaoParam = (icao: string) => {
 
 const saveSchema = z.object({ wef: z.string().datetime(), comment: z.string().max(500).default(''), config: z.unknown() });
 
-/** Config versions for admins (ADMIN_CIDS): list, read, validate, save, delete. */
+/** Config versions for admins (admin list): list, read, validate, save, delete. */
 @Controller('api/admin/configs')
 export class AdminController {
   constructor(
@@ -25,6 +26,7 @@ export class AdminController {
     private readonly aprons: ApronConfigService,
     private readonly dcl: DclConfigService,
     private readonly audit: AuditLogService,
+    private readonly db: Db,
   ) {}
 
   private logged(user: { cid: string; name: string }, action: string, airport?: string, value?: string) {
@@ -70,13 +72,14 @@ export class AdminController {
   }
 
   @Post('apron/:icao')
-  saveApron(@Param('icao') icao: string, @Body() body: { config?: unknown; validateOnly?: boolean }, @Req() req: Request) {
+  async saveApron(@Param('icao') icao: string, @Body() body: { config?: unknown; validateOnly?: boolean }, @Req() req: Request) {
     const user = requireAdmin(req);
     const errors = validateApron(body.config);
     if (body.validateOnly) return { ok: errors.length === 0, errors };
     if (errors.length) throw new BadRequestException(errors);
     this.aprons.save(icaoParam(icao), body.config as ApronConfig, user.cid);
     this.logged(user, 'apron config saved', icao);
+    await this.db.saved();
     return { ok: true, errors: [] };
   }
 
@@ -90,7 +93,7 @@ export class AdminController {
 
   /** Validates (validateOnly) or saves the PDC texts; both answer with the filled previews. */
   @Post('dcl')
-  saveDcl(@Body() body: { config?: unknown; validateOnly?: boolean }, @Req() req: Request) {
+  async saveDcl(@Body() body: { config?: unknown; validateOnly?: boolean }, @Req() req: Request) {
     const user = requireAdmin(req);
     const errors = validateDcl(body.config);
     if (errors.length) return { ok: false, errors, previews: [] };
@@ -98,6 +101,7 @@ export class AdminController {
     if (!body.validateOnly) {
       this.dcl.save(config, user.cid);
       this.logged(user, 'PDC texts saved');
+      await this.db.saved();
     }
     return { ok: true, errors: [], previews: dclPreviews(config) };
   }
@@ -128,7 +132,7 @@ export class AdminController {
 
   /** Creates or replaces the version with this WEF. A WEF in the past makes it active right away. */
   @Post(':icao')
-  save(@Param('icao') icao: string, @Body() body: unknown, @Req() req: Request) {
+  async save(@Param('icao') icao: string, @Body() body: unknown, @Req() req: Request) {
     const user = requireAdmin(req);
     const parsed = saveSchema.safeParse(body);
     if (!parsed.success) throw new BadRequestException(parsed.error.issues.map((i) => `${i.path.join('.')}: ${i.message}`));
@@ -144,17 +148,19 @@ export class AdminController {
     });
     this.configs.reload(icao);
     this.logged(user, 'SID config saved', icao, `${id} WEF ${wef}${comment ? `: ${comment}` : ''}`);
+    await this.db.saved();
     return { id };
   }
 
   @Delete(':icao/:id')
-  remove(@Param('icao') icao: string, @Param('id') id: string, @Req() req: Request) {
+  async remove(@Param('icao') icao: string, @Param('id') id: string, @Req() req: Request) {
     const user = requireAdmin(req);
     if (this.configs.activeId(icaoParam(icao)) === id) throw new BadRequestException('the active version cannot be deleted');
     if (!this.configs.store.versions(icao).some((x) => x.id === id)) throw new NotFoundException();
     this.configs.store.delete(icao, id, user.cid);
     this.configs.reload(icao);
     this.logged(user, 'SID config deleted', icao, id);
+    await this.db.saved();
     return { ok: true };
   }
 }

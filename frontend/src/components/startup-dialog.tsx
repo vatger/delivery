@@ -4,7 +4,7 @@ import { Field } from '@/components/clearance-dialog';
 import { Button } from '@/components/ui/button';
 import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle } from '@/components/ui/dialog';
 import { Kbd } from '@/components/ui/kbd';
-import type { Row } from '@/lib/flight-status';
+import { noSquawk, type Row } from '@/lib/flight-status';
 import type { StateMessage } from '@/lib/protocol';
 
 interface Props {
@@ -93,12 +93,17 @@ export function StartupDialog({ row, frequencies, onClose, onConfirm }: Props) {
                 <dd className="font-mono text-lg font-semibold">{(silent ? frequency : f.apron?.frequency) ?? '–'}</dd>
               )}
             </div>
-            <Field label="TOBT" value={f.cdm?.tobt ? `${f.cdm.tobt}Z` : '–'} />
-            <Field label="TSAT" value={f.cdm?.tsat ? `${f.cdm.tsat}Z` : '–'} />
-            <Field label="CTOT" value={f.cdm?.ctot ? `${f.cdm.ctot}Z` : '–'} title={f.cdm?.regulation} />
+            <Field label="TOBT" value={f.cdm?.tobt || '–'} />
+            <Field label="TSAT" value={f.cdm?.tsat || '–'} />
+            <Field label="CTOT" value={f.cdm?.ctot || '–'} title={f.cdm?.regulation} />
           </dl>
         )}
 
+        {f && noSquawk(f.squawk) && (
+          <p className="flex items-center gap-2 text-sm text-amber-300">
+            <TriangleAlert className="size-4 shrink-0" /> No squawk assigned{f.squawk && ` (${f.squawk})`}.
+          </p>
+        )}
         {silent && !frequency && (
           <p className="flex items-center gap-2 text-sm text-red-300">
             <TriangleAlert className="size-4 shrink-0" /> No start-up frequency: {frequencies?.problem ?? 'CDMconfig.xml has none'}. Set

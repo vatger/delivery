@@ -1,4 +1,4 @@
-import type { Candidate, FlightView } from './protocol';
+import type { Candidate, FlightView, SidOption } from './protocol';
 
 /**
  * Where a departure stands in the delivery workflow. Drives row colour, list section and what Enter does.
@@ -53,6 +53,27 @@ export function toRow(flight: FlightView): Row {
   return { flight, status, best, current, explicit: !!fromRoute, manual: !!fromRoute && !matches, plan };
 }
 
+/** vSID display options (climb via SID, highlights) of a SID: the matching variant's, else (picked by hand) the config's. */
+export function sidOptions(f: FlightView, allSids: SidOption[], plan?: { sid: string; rwy: string }) {
+  if (!plan) return undefined;
+  return f.suggestion.candidates.find((c) => c.sid === plan.sid && c.rwy === plan.rwy) ?? allSids.find((s) => s.sid === plan.sid);
+}
+
+/** No usable code, as the backend's needsSquawk: empty, or a default code that counts as not assigned. */
+export function noSquawk(squawk: string): boolean {
+  return ['', '0000', '2000', '1234'].includes(squawk.trim());
+}
+
+/** Who set the TOBT, for tooltips and the clearance dialog. */
+export function tobtSource(cdm: FlightView['cdm']): string {
+  return cdm?.tobtSetBy === 'P' ? 'by pilot' : cdm?.tobtSetBy === 'A' ? 'by ATC' : 'from EOBT';
+}
+
+/** De-icing as the CDM plugin's DE-ICE tag item: what is selected, else REQ for an open request of the pilot. */
+export function deIceLabel(cdm: FlightView['cdm']): string | undefined {
+  return cdm?.deIce ?? (cdm?.deIceRequested ? 'REQ' : undefined);
+}
+
 /** Minutes from now until EOBT, with the day wrap handled (EOBTs are a few hours around now at most). */
 export function minutesUntil(eobt: string | undefined, now: Date): number | undefined {
   const m = /^(\d{2})(\d{2})$/.exec(eobt?.trim() ?? '');
@@ -74,12 +95,39 @@ export function sortByEobt(rows: Row[], now: Date): Row[] {
   return [...rows].sort((a, b) => key(a) - key(b) || a.flight.callsign.localeCompare(b.flight.callsign));
 }
 
+/**
+ * Text-only pilot: ES communication type T (any case), or, while ES knows no type (?, blank), "/T/" in the remarks
+ * as filed by the pilot. A type set to V or R by the controller wins over the remarks.
+ */
+export function textOnly(f: Pick<Row['flight'], 'commType' | 'remarks'>): boolean {
+  const t = f.commType?.trim().toUpperCase() ?? '';
+  if (t === 'T') return true;
+  return (t === '' || t === '?') && /\/T\//i.test(f.remarks ?? '');
+}
+
 /** Ground states before start-up (as backend canStartUp): a cleared flight here still waits for start-up. */
-const BEFORE_STARTUP = ['', 'ONFREQ', 'DE-ICE'];
+const BEFORE_STARTUP = ['', 'ONFREQ', 'DE-ICE', 'PARK'];
 
 /** Cleared, start-up can still be given. */
 export function awaitsStartup(r: Row): boolean {
   return r.status === 'cleared' && BEFORE_STARTUP.includes(r.flight.groundState);
+}
+
+/** Ground states from start-up until take-off. */
+const TOWARDS_RUNWAY = ['ST-UP', 'PUSH', 'TAXI', 'LINEUP'];
+
+/**
+ * The top bar's flights towards the runway: every IFR flight from start-up up to and including line-up, also one
+ * without the clearance flag (DCL before WILCO, start-up given elsewhere); at take-off (DEPA) it drops out.
+ * Active DEP runways always show, even at 0.
+ */
+export function runwayCounts(rows: Row[], depRwys: string[] = []): Record<string, number> {
+  const counts: Record<string, number> = Object.fromEntries(depRwys.map((r) => [r, 0]));
+  for (const r of rows) {
+    const rwy = r.current?.rwy || r.flight.rwy;
+    if (rwy && r.status !== 'vfr' && TOWARDS_RUNWAY.includes(r.flight.groundState)) counts[rwy] = (counts[rwy] ?? 0) + 1;
+  }
+  return counts;
 }
 
 export type Section = 'awaiting' | 'open' | 'cleared';
@@ -112,25 +160,37 @@ export function sortRows(rows: Row[], now: Date, sort?: Sort): Row[] {
     .map((x) => x.r);
 }
 
+/** Flights with an unanswered DCL request, the longest waiting first. */
+export function openDcl(rows: Row[]): Row[] {
+  return rows
+    .filter((r) => r.flight.dcl?.status === 'RCD')
+    .sort((a, b) => a.flight.dcl!.receivedAt.localeCompare(b.flight.dcl!.receivedAt));
+}
+
 /** Flights whose pilot asked for clearance (vSID request) on top, the oldest request first; the rest keep their order. */
 function clearanceRequestsFirst(rows: Row[]): Row[] {
   const asked = (r: Row) => r.flight.request?.type === 'clearance';
   return [...rows.filter(asked).sort((a, b) => a.flight.request!.since - b.flight.request!.since), ...rows.filter((r) => !asked(r))];
 }
 
-/** awaiting: cleared, no start-up yet (top); open: not cleared; cleared: cleared with start-up or later (bottom). */
+/** VFR has no clearance or start-up in the app: the flag or a ground state from ST-UP on finishes it. */
+function vfrDone(r: Row): boolean {
+  return r.status === 'vfr' && (r.flight.cleared || !BEFORE_STARTUP.includes(r.flight.groundState));
+}
+
+/** awaiting: cleared, no start-up yet (top); open: not cleared; cleared: start-up given or later, finished VFR (bottom). */
 export function splitRows(
   rows: Row[],
   now: Date,
   sorts: Partial<Record<Section, Sort>> = {},
 ): { awaiting: Row[]; open: Row[]; cleared: Row[] } {
-  const cleared = rows.filter((r) => r.status === 'cleared');
+  const cleared = rows.filter((r) => r.status === 'cleared' || vfrDone(r));
   const waits = awaitsStartup;
   return {
     awaiting: sortRows(cleared.filter(waits), now, sorts.awaiting),
     open: clearanceRequestsFirst(
       sortRows(
-        rows.filter((r) => r.status !== 'cleared'),
+        rows.filter((r) => !cleared.includes(r)),
         now,
         sorts.open,
       ),

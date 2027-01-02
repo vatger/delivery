@@ -82,6 +82,8 @@ export class DclDesk {
   /** clearance text from the owner's TopSkyCPDLC.txt, or why there is none */
   private topsky?: string;
   private topskyProblem?: string;
+  /** the line still waits to become the airport's server text (adoptTopsky) */
+  private adoptable = false;
 
   constructor(
     private readonly host: DclHost,
@@ -93,6 +95,7 @@ export class DclDesk {
   forgetTopsky() {
     this.topsky = undefined;
     this.topskyProblem = undefined;
+    this.adoptable = false;
   }
 
   /** The "DCL:" lines of the owner's TopSkyCPDLC.txt. */
@@ -100,7 +103,17 @@ export class DclDesk {
     const { icao } = this.host;
     this.topsky = dclTemplate(decodePluginFile(msg.content), icao);
     this.topskyProblem = this.topsky ? undefined : msg.error || `no DCL line for ${icao} in ${msg.path}`;
-    // the first TopSky line of an airport becomes its server text, edited in the admin area from then on
+    this.adoptable = !!this.topsky;
+  }
+
+  /**
+   * The first TopSky line of an airport becomes its server text, edited in the admin area from then on. It is stored for
+   * good, so the caller makes sure that the plugin may write: an observer's file must not get there.
+   */
+  adoptTopsky() {
+    if (!this.adoptable) return;
+    this.adoptable = false;
+    const { icao } = this.host;
     try {
       if (this.topsky && this.texts?.adopt(icao, this.topsky)) this.log.log(`${icao} DCL text taken from TopSky`);
     } catch (err) {

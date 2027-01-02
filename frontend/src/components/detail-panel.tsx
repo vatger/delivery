@@ -1,4 +1,4 @@
-import { formatAltitude, REASON_LABEL, type Row, STATUS_COLOR, STATUS_LABEL } from '@/lib/flight-status';
+import { deIceLabel, formatAltitude, REASON_LABEL, type Row, STATUS_COLOR, STATUS_LABEL } from '@/lib/flight-status';
 import type { Candidate } from '@/lib/protocol';
 import { cn } from '@/lib/utils';
 
@@ -15,25 +15,39 @@ export function DetailPanel({ row, transAlt, onPick }: { row?: Row; transAlt: nu
     <div className="grid grid-cols-[minmax(0,2fr)_minmax(0,3fr)] gap-x-8 gap-y-2 border-t px-4 py-3 text-sm">
       <div className="space-y-1.5">
         <div className="flex items-baseline gap-3">
-          <span className="font-mono text-base font-semibold">{f.callsign}</span>
+          <span className="font-mono text-base font-semibold" title={f.airline?.name}>
+            {f.callsign}
+          </span>
+          {f.airline?.telephony && <span className="text-xs font-medium">{f.airline.telephony}</span>}
           <span className={cn('text-xs font-medium', STATUS_COLOR[row.status].text)}>{STATUS_LABEL[row.status]}</span>
           <span className="text-muted-foreground">
-            {f.origin} → {f.dest} · FL{Math.round(f.rfl / 100)}
-            {f.eobt && ` · EOBT ${f.eobt}Z`}
+            {f.origin} → {f.dest}
+            {f.destName && ` (${f.destName})`} · FL{Math.round(f.rfl / 100)}
+            {f.eobt && ` · EOBT ${f.eobt}`}
             {f.cdm &&
               ` · ${(['tobt', 'tsat', 'ttot', 'asrt', 'ctot'] as const)
                 .filter((k) => f.cdm?.[k])
-                .map((k) => `${k.toUpperCase()} ${f.cdm![k]}Z`)
+                .map((k) => `${k.toUpperCase()} ${f.cdm![k]}`)
                 .join(' · ')}`}
             {f.cdm?.regulation && ` (${f.cdm.regulation})`}
+            {deIceLabel(f.cdm) && ` · DE-ICE ${deIceLabel(f.cdm)}`}
+            {f.cdm?.status && ` · CDM ${f.cdm.status}`}
           </span>
         </div>
         <p className="font-mono text-xs leading-relaxed break-words text-muted-foreground">{f.route || '–'}</p>
         <p className="text-xs text-muted-foreground">
           {f.acftInfo || f.acftType} · {f.engineCount}× {f.engineType} · {f.rnav ? 'RNAV' : 'non-RNAV'}
           {f.groundState && ` · ${f.groundState}`}
+          {f.stand && ` · stand ${f.stand}`}
+          {f.apron && ` · ${f.apron.name} ${f.apron.frequency}`}
+          {f.dcl && ` · DCL ${f.dcl.answer ?? f.dcl.status}`}
           {row.current && ` · ES: ${row.current.sid}/${row.current.rwy}`}
         </p>
+        {f.vfpc && (
+          <p className={cn('text-xs', f.vfpc.fails.length ? 'text-red-300' : 'text-emerald-300')}>
+            VFPC {f.vfpc.fails.length ? `${f.vfpc.fails.join(' ')}: ${f.vfpc.reasons.join('; ')}` : `OK (${f.vfpc.sid})`}
+          </p>
+        )}
       </div>
 
       <div className="space-y-1.5">

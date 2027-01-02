@@ -1,8 +1,7 @@
-import { copyFileSync, existsSync, mkdirSync, readFileSync, renameSync, writeFileSync } from 'node:fs';
-import { dirname, join, resolve } from 'node:path';
-import { Injectable, Optional } from '@nestjs/common';
+import { Injectable } from '@nestjs/common';
 import { Subject } from 'rxjs';
 import { z } from 'zod';
+import { Db } from '../db/db';
 import { clearanceText, DCL_FIELDS, type StartupTexts } from '../state/dcl';
 
 // PDC texts set up by admins: { "texts": [ { "name", "airports": ["EDDF"], "text": "CLRD TO <ades> ..." } ],
@@ -80,19 +79,19 @@ interface Stored {
   updatedAt: string;
 }
 
-/** {DATA_DIR}/dcl.json, one file for all airports; every save keeps the previous file in dcl-history/. */
+/** The PDC texts of all airports: one row (kind "pdc") in the database; every save keeps the previous one in the history. */
 @Injectable()
 export class DclConfigService {
-  private readonly file: string;
   private stored?: Stored;
   /** emits the ICAO codes whose text may have changed after a save */
   readonly changes = new Subject<string[]>();
 
-  constructor(@Optional() file?: string) {
-    this.file = file ?? resolve(process.env.DATA_DIR ?? resolve(__dirname, '../../data'), 'dcl.json');
-    if (!existsSync(this.file)) return;
-    const stored = JSON.parse(readFileSync(this.file, 'utf8'));
-    if (validateDcl(stored.config).length === 0) this.stored = { ...stored, config: dclConfigSchema.parse(stored.config) };
+  constructor(private readonly db: Db) {
+    const r = db.configsOf('pdc')[0];
+    if (!r) return;
+    const config = JSON.parse(r.config);
+    if (validateDcl(config).length === 0)
+      this.stored = { config: dclConfigSchema.parse(config), updatedBy: r.updatedBy, updatedAt: r.updatedAt };
   }
 
   meta(): Stored {
@@ -145,12 +144,19 @@ export class DclConfigService {
   /** Validated by the caller. */
   save(config: DclConfig, by: string) {
     const before = this.meta().config.texts.flatMap((t) => t.airports);
-    const history = join(dirname(this.file), 'dcl-history');
-    mkdirSync(history, { recursive: true });
-    if (existsSync(this.file)) copyFileSync(this.file, join(history, `dcl_${Date.now()}_${by}.json`));
     this.stored = { config: dclConfigSchema.parse(config), updatedBy: by, updatedAt: new Date().toISOString() };
-    writeFileSync(`${this.file}.tmp`, JSON.stringify(this.stored, null, 2));
-    renameSync(`${this.file}.tmp`, this.file);
+    this.db.putConfig(
+      {
+        kind: 'pdc',
+        icao: '',
+        wef: '',
+        config: JSON.stringify(this.stored.config),
+        comment: '',
+        updatedBy: by,
+        updatedAt: this.stored.updatedAt,
+      },
+      by,
+    );
     this.changes.next([...new Set([...before, ...config.texts.flatMap((t) => t.airports)])]);
   }
 }

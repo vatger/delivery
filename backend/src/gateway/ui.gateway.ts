@@ -33,7 +33,7 @@ export function sameOrigin(req: IncomingMessage): boolean {
  * every change (a few dozen flights). Everyone sees the list; only the controller whose plugin serves the
  * airport may act on it.
  */
-@WebSocketGateway({ path: '/ui' })
+@WebSocketGateway({ path: '/ui', maxPayload: 16 * 1024 })
 export class UiGateway implements OnGatewayConnection {
   private readonly log = new Logger(UiGateway.name);
 
@@ -57,7 +57,7 @@ export class UiGateway implements OnGatewayConnection {
       try {
         msg = this.state.view(airport);
       } catch (e) {
-        msg = { type: 'noAirport', airport, reason: (e as Error).message };
+        return { type: 'noAirport', airport, reason: (e as Error).message }; // not kept: any ?airport= ends up here
       }
       this.views.set(airport, msg);
     }
@@ -105,6 +105,11 @@ export class UiGateway implements OnGatewayConnection {
         parsed = undefined;
       }
       // The UI may tag requests with an id to match the cmdResult; it is echoed untouched.
+      // keep-alive of the UI's connection watchdog: answered, not logged
+      if ((raw as { type?: unknown } | undefined)?.type === 'ping') {
+        ws.send('{"type":"pong"}');
+        return;
+      }
       const rawId = (raw as { id?: unknown } | undefined)?.id;
       const id = typeof rawId === 'string' ? rawId : undefined;
       if (!parsed?.success) {
@@ -127,7 +132,8 @@ export class UiGateway implements OnGatewayConnection {
         }
       }
       const callsign = 'callsign' in msg ? msg.callsign : undefined;
-      const { type, callsign: _, ...details } = msg as typeof msg & { callsign?: string };
+      // the Hoppie logon code is a secret and stays out of the audit log
+      const { type, callsign: _, code: _code, ...details } = msg as typeof msg & { callsign?: string; code?: string };
       this.audit?.write({
         airport: airport ?? undefined,
         kind: 'ui',

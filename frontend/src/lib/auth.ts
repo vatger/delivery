@@ -12,18 +12,23 @@ export interface User {
 /** Logged-in user from the session cookie; null when logged out, undefined while loading. */
 export function useMe() {
   const [user, setUser] = useState<User | null>();
+  /** login provider shown on the login screen: VATGER or VATSIM */
+  const [provider, setProvider] = useState('VATSIM');
   const reload = useCallback(
     () =>
       fetch('/auth/me')
         .then((r) => r.json())
-        .then((d) => setUser(d.user))
+        .then((d) => {
+          setUser(d.user);
+          if (d.provider) setProvider(d.provider);
+        })
         .catch(() => setUser(null)),
     [],
   );
   useEffect(() => {
     reload();
   }, [reload]);
-  return { user, reload };
+  return { user, provider, reload };
 }
 
 export async function logout() {

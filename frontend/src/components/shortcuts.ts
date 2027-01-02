@@ -1,8 +1,8 @@
 /** Single source for the help dialog and the footer hints. */
 export const SHORTCUTS: { keys: string[]; label: string; footer?: string }[] = [
   { keys: ['↑', '↓'], label: 'Select flight (also J / K)', footer: 'Flight' },
-  { keys: ['←', '→'], label: 'Select field: REQ, TOBT, RWY, SID, CFL, SQK, GND, RMK', footer: 'Field' },
-  { keys: ['W'], label: 'vSID request (clearance, start-up, pushback, taxi, departure, none)' },
+  { keys: ['←', '→'], label: 'Select field: REQ, TOBT, RWY, SID, CFL, SQK, GND, RMK, note (← starts at the last)', footer: 'Field' },
+  { keys: ['W'], label: 'vSID request (clearance, start-up, pushback, taxi, runway departure, none)' },
   {
     keys: ['⏎', 'F2'],
     label: 'On a field: edit it. Otherwise: clearance; on a cleared flight start-up, once started up revoke',
@@ -10,15 +10,20 @@ export const SHORTCUTS: { keys: string[]; label: string; footer?: string }[] = [
   },
   { keys: ['Esc'], label: 'Leave field / close dialog', footer: 'Back' },
   { keys: ['0–9'], label: 'On CFL or SQK: start typing the value (CFL also with F or A, e.g. FL70, A50)' },
-  { keys: ['R'], label: 'Runway, then SID', footer: 'Runway' },
+  { keys: ['Shift+R'], label: 'Runway, then SID', footer: 'Runway' },
   { keys: ['S'], label: 'SID of the current runway (Tab: change runway)', footer: 'SID' },
   { keys: ['A'], label: 'Initial climb (5000, A50, FL70)', footer: 'Climb' },
   { keys: ['Q'], label: 'Squawk – type a code, or ⏎ on empty for a new one', footer: 'Squawk' },
   { keys: ['G'], label: 'Ground state (any state, also back to none)' },
   { keys: ['P'], label: 'RMK – scratchpad, TopSky OP-TEXT2 (empty removes it)' },
+  { keys: ['I'], label: 'Internal note – only in vDEL, all Delivery controllers see it, not in ES (empty removes it)' },
   { keys: ['C'], label: 'Clearance / revoke', footer: 'Clearance' },
-  { keys: ['Shift+C'], label: 'Pilot requests clearance: vSID request, flight goes to the top of Clearance' },
-  { keys: ['Shift+S'], label: 'Pilot requests start-up: vSID request + ASRT now (CDM)' },
+  {
+    keys: ['R'],
+    label:
+      'Pilot request, by the list the flight is in: Clearance → clearance request (top of Clearance); awaiting start-up → start-up request + ASRT now (CDM)',
+    footer: 'Request',
+  },
   {
     keys: ['U'],
     label:
@@ -28,7 +33,7 @@ export const SHORTCUTS: { keys: string[]; label: string; footer?: string }[] = [
   { keys: ['V'], label: 'In the clearance, on a DCL request: send the pilot back to voice (R/T)' },
   { keys: ['M'], label: 'CDM menu: all CDM plugin functions (TSAC, de-icing, CTOT, CTOC …)', footer: 'CDM' },
   { keys: ['T'], label: 'CDM: TOBT now (Ready TOBT)', footer: 'TOBT now' },
-  { keys: ['B'], label: 'CDM: edit TOBT (HHMM, empty removes it), also ⏎ on the TOBT field' },
+  { keys: ['B'], label: 'CDM: edit TOBT (HHMM, empty removes it), also ⏎ on the TOBT field and in the clearance' },
   { keys: ['E'], label: 'CDM: ASRT + REA on / off' },
   { keys: ['N'], label: 'CDM: set REA (Shift+N: remove REA)' },
   { keys: ['X'], label: 'Show / hide flights with start-up given', footer: 'Start-up given' },

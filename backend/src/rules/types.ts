@@ -50,9 +50,17 @@ export interface Candidate {
   prio: number;
   initial: number;
   climbVia: boolean;
+  /** vSID display options: the list underlines the SID / the climb */
+  sidHighlight: boolean;
+  clmbHighlight: boolean;
   /** false: aircraft equipment does not fit (e.g. RNAV SID for a non-RNAV aircraft); offered, never suggested */
   equipOk: boolean;
   variantId: string;
+}
+
+/** A SID of the airport for the manual pick, with every runway it has in the config. */
+export interface SidOption extends Pick<Candidate, 'sid' | 'initial' | 'climbVia' | 'sidHighlight' | 'clmbHighlight'> {
+  rwys: string[];
 }
 
 export interface Rejection {

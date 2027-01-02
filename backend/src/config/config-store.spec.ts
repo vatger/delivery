@@ -1,6 +1,6 @@
-import { mkdtempSync, readdirSync, readFileSync } from 'node:fs';
-import { tmpdir } from 'node:os';
-import { join, resolve } from 'node:path';
+import { readFileSync } from 'node:fs';
+import { resolve } from 'node:path';
+import { Db } from '../db/db';
 import { AirportConfigService, validateAirport } from './airport-config.service';
 import { airacAt, ConfigStore, nextAiracs, versionId } from './config-store';
 
@@ -25,14 +25,12 @@ describe('AIRAC', () => {
 });
 
 describe('config versions', () => {
-  let dir: string;
   let configs: AirportConfigService;
   const now = Date.now();
   const iso = (t: number) => new Date(t).toISOString();
 
   beforeEach(() => {
-    dir = mkdtempSync(join(tmpdir(), 'delivery-cfg-'));
-    const store = new ConfigStore(dir);
+    const store = new ConfigStore(new Db());
     store.save('EDDF', { wef: iso(0), updatedBy: 'test', updatedAt: iso(0), comment: '', config: eddf });
     configs = new AirportConfigService(store);
   });
@@ -54,12 +52,11 @@ describe('config versions', () => {
     expect(changed).toEqual(['EDDF']);
   });
 
-  it('keeps a copy in history when a version is overwritten or deleted', () => {
+  it('overwrites a version with the same WEF and deletes by id', () => {
     const v = { wef: iso(now + 86_400_000), updatedBy: '1', updatedAt: iso(now), comment: '', config: eddf };
     const id = configs.store.save('EDDF', v);
     configs.store.save('EDDF', { ...v, comment: 'fix' });
     configs.store.delete('EDDF', id, '2');
-    expect(readdirSync(join(dir, 'EDDF', 'history'))).toHaveLength(2);
     expect(configs.store.versions('EDDF')).toHaveLength(1);
   });
 

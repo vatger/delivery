@@ -1,7 +1,7 @@
 import { Airport, SidVariant, splitList } from '../config/airport';
 import { Conditions } from '../config/airport-config.schema';
 import { pointInPolygon } from './geo';
-import { Candidate, Flight, Rejection, Situation, Suggestion } from './types';
+import { Candidate, Flight, Rejection, SidOption, Situation, Suggestion } from './types';
 
 // Port of vSID's SID selection (github.com/Gameagle/vSID, VSIDPlugin::processSid), so its airport configs give the
 // same SIDs here. In short:
@@ -131,9 +131,12 @@ function makeLookup(airport: Airport, s: Situation) {
 
 export function sidName(v: Pick<SidVariant, 'base' | 'designator' | 'number'>, knownSids?: string[]): string {
   if (v.number) return `${v.base}${v.number}${v.designator}`;
-  const pattern = new RegExp(`^${v.base}(\\d)${v.designator}$`);
-  const known = knownSids?.find((n) => pattern.test(n.toUpperCase()));
-  return known?.toUpperCase() ?? `${v.base}?${v.designator}`;
+  // no RegExp: base and designator come from a config file and may contain anything
+  const at = v.base.length;
+  const known = knownSids
+    ?.map((n) => n.toUpperCase())
+    .find((n) => n.startsWith(v.base) && /^\d$/.test(n.charAt(at)) && n.slice(at + 1) === v.designator);
+  return known ?? `${v.base}?${v.designator}`;
 }
 
 /** SID + runway suggestion for one departure. */
@@ -224,6 +227,8 @@ export function suggest(airport: Airport, flight: Flight, s: Situation): Suggest
           prio: c.prio ?? DEFAULT_PRIO,
           initial: c.initial ?? airport.maxInitialClimb,
           climbVia: c.climbvia ?? false,
+          sidHighlight: c.sidHighlight ?? false,
+          clmbHighlight: c.clmbHighlight ?? false,
           equipOk: equipOk(c, flight),
           variantId: v.id,
         },
@@ -242,15 +247,21 @@ export function suggest(airport: Airport, flight: Flight, s: Situation): Suggest
 
 /**
  * Every SID/runway combination of the airport, for the manual override dropdown.
- * initial is the first variant's.
+ * initial, climbVia and the highlights are the first variant's, as vSID takes them for a SID set by hand.
  */
-export function allSids(airport: Airport, knownSids?: string[]): { sid: string; rwys: string[]; initial: number }[] {
-  const byName = new Map<string, { rwys: Set<string>; initial: number }>();
+export function allSids(airport: Airport, knownSids?: string[]): SidOption[] {
+  const byName = new Map<string, Omit<SidOption, 'sid' | 'rwys'> & { rwys: Set<string> }>();
   for (const v of airport.variants) {
     const name = sidName(v, knownSids);
-    const entry = byName.get(name) ?? { rwys: new Set<string>(), initial: v.cond.initial ?? airport.maxInitialClimb };
+    const entry = byName.get(name) ?? {
+      rwys: new Set<string>(),
+      initial: v.cond.initial ?? airport.maxInitialClimb,
+      climbVia: v.cond.climbvia ?? false,
+      sidHighlight: v.cond.sidHighlight ?? false,
+      clmbHighlight: v.cond.clmbHighlight ?? false,
+    };
     splitList(v.cond.rwy).forEach((r) => entry.rwys.add(r));
     byName.set(name, entry);
   }
-  return [...byName].map(([sid, e]) => ({ sid, rwys: [...e.rwys], initial: e.initial }));
+  return [...byName].map(([sid, e]) => ({ sid, ...e, rwys: [...e.rwys] }));
 }

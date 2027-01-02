@@ -8,8 +8,15 @@ export interface Candidate {
   prio: number;
   initial: number;
   climbVia: boolean;
+  /** vSID display options: the list underlines the SID / the climb */
+  sidHighlight: boolean;
+  clmbHighlight: boolean;
   equipOk: boolean;
   variantId: string;
+}
+
+export interface SidOption extends Pick<Candidate, 'sid' | 'initial' | 'climbVia' | 'sidHighlight' | 'clmbHighlight'> {
+  rwys: string[];
 }
 
 export interface Suggestion {
@@ -52,10 +59,18 @@ export interface FlightView {
   endurance?: string;
   /** open vSID request: queue label ("C2"), type and unix seconds it was made */
   request?: { label: string; type: string; since: number };
+  /** internal note of the Delivery controllers (not in ES): text, who wrote it, unix ms */
+  note?: { text: string; by: string; at: number };
+  /** VFPC check of the SID ES has (fails empty = OK); missing for VFR, without Sid.json or airport not in it */
+  vfpc?: { sid: string; fails: ('SID' | 'ENG' | 'E/O' | 'MIN' | 'MAX' | 'FLR' | 'NAV')[]; reasons: string[] };
   /** default for "start-up approved" with the clearance; missing once past start-up */
   startup?: { approved: boolean; reason: string };
   /** GRP stand from the aircraft position */
   stand?: string;
+  /** destination name from ES's ICAO_Airports.txt */
+  destName?: string;
+  /** airline of the callsign from ES's ICAO_Airlines.txt */
+  airline?: { telephony: string; name: string };
   /** apron frequency the flight is handed to, by its stand */
   apron?: { name: string; frequency: string; color?: string };
   /** datalink clearance (Hoppie DCL) request and its progress */
@@ -82,15 +97,18 @@ export interface FlightView {
     tsat?: string;
     ttot?: string;
     ctot?: string;
+    /** de-icing selected in CDM: "STND" or the name of the remote pad */
     deIce?: string;
+    /** the pilot asked for de-icing on the VDGS */
+    deIceRequested?: boolean;
     ecfmpId?: string;
     /** ATFCM regulation behind the CTOT */
     regulation?: string;
     /** CDM network status ("REA", "COMPLY", "FLS-CDM", ...) */
     status?: string;
-    /** TOBT confirmed by pilot or ATC; undefined without CDM server data */
-    tobtConfirmed?: boolean;
-    /** the TOBT just changed and the CDM server has not caught up: status and confirmation are old */
+    /** who set the TOBT: P pilot, A ATC; undefined = nobody reported one, CDM took the EOBT */
+    tobtSetBy?: 'P' | 'A';
+    /** the TOBT just changed and the CDM server has not caught up: the status is old */
     statusPending?: boolean;
     /** pilot's request from the vIFF VDGS: "STUP" = silent start-up request, "CLR-121.855" = given; also "PUSH", "TAXI" */
     request?: string;
@@ -122,26 +140,35 @@ export interface StateMessage {
     knownSids?: string[];
   };
   toggles: { areas: Record<string, boolean>; customRules: Record<string, boolean> };
-  /** loaded code providers ("ccams", "topsky") and whether new flights get a code automatically */
-  squawk: { providers: string[]; auto: boolean };
+  /** loaded code providers ("ccams", "topsky"); new flights always get a code automatically */
+  squawk: { providers: string[] };
   /** where the airport config comes from: the owner's vSID folder (live) or the stored server version */
   config: { source: 'vsid' | 'server'; detail: string; problem: string | null };
-  /** the best SID is written into ES automatically */
-  autoSid: boolean;
   /** Hoppie DCL station run by the plugin; null before plugin 0.10 */
-  datalink: { station: string; enabled: boolean; status: string } | null;
+  /** logon: the plugin has a Hoppie logon code (plugin 0.28) */
+  /** busy: while DCL is off, the station is online at Hoppie (someone else uses it) */
+  datalink: { station: string; enabled: boolean; status: string; logon: boolean; busy: boolean } | null;
   /** where the PDC text comes from (admin area or the TopSky file); source null: DCL cannot be switched on */
   dcl: { source: 'server' | 'topsky' | null; problem: string | null };
   /** GRP stands known (from the plugin), why none, and whether an apron config exists */
   stands: { count: number; problem: string | null; aprons: boolean };
-  /** every rule of the apron config (id = position): staffed in ES (online) and effectively on (override or online) */
-  aprons: { id: number; name: string; frequency: string; color?: string; online: boolean; on: boolean }[];
+  /** every frequency of the apron config (rules and fallbacks): staffed in ES (online) and effectively on (override or online) */
+  aprons: { name: string; frequency: string; color?: string; online: boolean; on: boolean }[];
+  /**
+   * CDM functions run only in the plugin of the CDM master (vIFF GET /airport): its stations (null while unknown), the
+   * connected controller CDM commands go to, and why they cannot run right now (null when they can)
+   */
+  cdmMaster: { stations: string[] | null; via: string | null; problem: string | null };
+  /** the owner's vSID plugin: version (null = none or not recognised) and why the request sync may fail (null = fine) */
+  vsid: { version: string | null; problem: string | null };
+  /** why the owner's VFPC Sid.json cannot be used (null when fine or there is none) */
+  vfpc: { problem: string | null };
   /** start-up frequencies of the CDM plugin (CDMconfig.xml) for silent requests, the controller's own, why there are none */
   startupFrequencies: { list: string[]; own: string; problem: string | null };
   /** ATIS stations from the VATSIM feed, DEP / combined first; kind null = combined ATIS */
   atis: Atis[];
   flights: FlightView[];
-  allSids: { sid: string; rwys: string[]; initial: number }[];
+  allSids: SidOption[];
 }
 
 export interface Atis {
@@ -191,8 +218,8 @@ export type CdmAction =
   | 'setCdt';
 
 /** Ground Radar plugin broadcast codes the backend accepts (backend GROUND_STATES); NSTS clears the state. */
-/** vSID's request menu without "RWY Startup" (backend VSID_REQUESTS) */
-export const VSID_REQUESTS = ['Clearance', 'Startup', 'Pushback', 'Taxi', 'Departure', 'No Req'] as const;
+/** vSID's request menu (0.16) without "RWY Startup" (backend VSID_REQUESTS) */
+export const VSID_REQUESTS = ['Clearance', 'Startup', 'Pushback', 'Taxi', 'RWY Departure', 'No Req'] as const;
 export type VsidRequest = (typeof VSID_REQUESTS)[number];
 
 export type GroundStateCode = 'NSTS' | 'ONFREQ' | 'DE-ICE' | 'ST-UP' | 'PUSH' | 'TAXI' | 'LINEUP' | 'DEPA';
@@ -219,9 +246,15 @@ export type UiRequest =
   | { type: 'assignSquawk'; callsign: string }
   | { type: 'setGroundState'; callsign: string; state: GroundStateCode }
   | { type: 'setScratchpad'; callsign: string; text: string }
+  /** internal note, only in vDEL (not written to ES); "" removes it */
+  | { type: 'setNote'; callsign: string; text: string }
   | { type: 'vsidRequest'; callsign: string; request: VsidRequest }
   | { type: 'sendDcl'; callsign: string; sid: string; rwy: string; startup: boolean; remarks?: string }
   | { type: 'rejectDcl'; callsign: string }
+  /** the master plugin's Hoppie DCL station on / off (plugin 0.28) */
+  | { type: 'setDcl'; on: boolean }
+  /** Hoppie logon code for the master plugin (plugin 0.28), letters and digits */
+  | { type: 'setHoppieLogon'; code: string }
   /** one flight plan field (plugin 0.24); the backend checks the format */
   | { type: 'setFlightPlan'; callsign: string; field: FlightPlanField; value: string }
   /** frequency: for a silent VDGS request, one of startupFrequencies; manual: only ST-UP in ES, not through CDM */
@@ -231,11 +264,9 @@ export type UiRequest =
   | {
       type: 'settings';
       lvp?: boolean;
-      autoSquawk?: boolean;
-      autoSid?: boolean;
       areas?: Record<string, boolean>;
       customRules?: Record<string, boolean>;
-      /** by apron id (rule position); null drops the override, the apron then follows ES again */
+      /** by apron frequency; null drops the override, the apron then follows ES again */
       aprons?: Record<string, boolean | null>;
     };
 

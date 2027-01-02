@@ -1,5 +1,18 @@
 import { describe, expect, it } from 'vitest';
-import { explicitSid, minutesUntil, parseAltitude, sortRows, splitRows, toRow } from './flight-status';
+import {
+  deIceLabel,
+  explicitSid,
+  minutesUntil,
+  noSquawk,
+  openDcl,
+  parseAltitude,
+  runwayCounts,
+  sidOptions,
+  sortRows,
+  splitRows,
+  textOnly,
+  toRow,
+} from './flight-status';
 import type { Candidate, FlightView } from './protocol';
 
 const best: Candidate = {
@@ -10,6 +23,8 @@ const best: Candidate = {
   prio: 20,
   initial: 5000,
   climbVia: false,
+  sidHighlight: false,
+  clmbHighlight: false,
   equipOk: true,
   variantId: 'MARUN-F-1',
 };
@@ -47,6 +62,52 @@ describe('explicitSid', () => {
   it('ignores routes without one', () => {
     expect(explicitSid('MARUN Y163')).toBeUndefined();
     expect(explicitSid('')).toBeUndefined();
+  });
+});
+
+describe('openDcl', () => {
+  it('lists unanswered requests, the oldest first', () => {
+    const row = (callsign: string, status: string, receivedAt: string) =>
+      toRow(flight({ callsign, dcl: { status, receivedAt } as FlightView['dcl'] }));
+    const rows = [
+      row('NEW', 'RCD', '2027-01-02T12:03:00Z'),
+      row('SENT', 'SENT', '2027-01-02T12:00:00Z'),
+      toRow(flight()),
+      row('OLD', 'RCD', '2027-01-02T12:01:00Z'),
+    ];
+    expect(openDcl(rows).map((r) => r.flight.callsign)).toEqual(['OLD', 'NEW']);
+  });
+});
+
+describe('sidOptions', () => {
+  const all = ['MARUN9F', 'OBOKA4M'].map((sid) => ({
+    sid,
+    rwys: ['25C'],
+    initial: 5000,
+    climbVia: true,
+    sidHighlight: false,
+    clmbHighlight: false,
+  }));
+  it('takes the matching variant, else the config entry of a SID picked by hand', () => {
+    expect(sidOptions(flight(), all, { sid: 'MARUN9F', rwy: '25C' })?.climbVia).toBe(false);
+    expect(sidOptions(flight(), all, { sid: 'OBOKA4M', rwy: '25C' })?.climbVia).toBe(true);
+    expect(sidOptions(flight(), all, { sid: 'XXX1A', rwy: '25C' })).toBeUndefined();
+    expect(sidOptions(flight(), all)).toBeUndefined();
+  });
+});
+
+describe('noSquawk', () => {
+  it('counts default codes as not assigned', () => {
+    expect(['', '0000', '2000', '1234'].every(noSquawk)).toBe(true);
+    expect(noSquawk('2551')).toBe(false);
+  });
+});
+
+describe('deIceLabel', () => {
+  it('shows the selection before the request', () => {
+    expect(deIceLabel({ deIceRequested: true })).toBe('REQ');
+    expect(deIceLabel({ deIceRequested: true, deIce: 'STND' })).toBe('STND');
+    expect(deIceLabel({})).toBeUndefined();
   });
 });
 
@@ -95,8 +156,45 @@ describe('sorting', () => {
   it('splits cleared flights by start-up', () => {
     const waiting = toRow(flight({ callsign: 'W', cleared: true, groundState: 'ONFREQ' }));
     const started = toRow(flight({ callsign: 'S', cleared: true, groundState: 'ST-UP' }));
-    const s = splitRows([waiting, started, a], now);
-    expect([s.awaiting, s.open, s.cleared].map((g) => g.map((r) => r.flight.callsign))).toEqual([['W'], ['A'], ['S']]);
+    const onBlock = toRow(flight({ callsign: 'X', cleared: true, groundState: 'PARK' }));
+    const s = splitRows([waiting, started, a, onBlock], now);
+    expect([s.awaiting, s.open, s.cleared].map((g) => g.map((r) => r.flight.callsign))).toEqual([['W', 'X'], ['A'], ['S']]);
+  });
+  it('moves VFR flights out of the open section by clearance flag or from start-up on', () => {
+    const vfr = (callsign: string, extra: Partial<FlightView>) => toRow(flight({ callsign, planType: 'V', ...extra }));
+    const rows = [
+      vfr('F', { cleared: true }),
+      vfr('S', { groundState: 'ST-UP' }),
+      vfr('T', { groundState: 'TAXI' }),
+      vfr('N', {}),
+      vfr('P', { groundState: 'PARK' }),
+    ];
+    const s = splitRows(rows, now);
+    expect([s.awaiting, s.open, s.cleared].map((g) => g.map((r) => r.flight.callsign))).toEqual([[], ['N', 'P'], ['F', 'S', 'T']]);
+  });
+  it('counts per runway every flight from start-up to line-up, with or without clearance flag', () => {
+    const rows = [
+      flight({ callsign: 'S', cleared: true, groundState: 'ST-UP', rwy: '18' }),
+      flight({ callsign: 'T', cleared: true, groundState: 'TAXI', rwy: '18' }),
+      flight({ callsign: 'L', cleared: true, groundState: 'LINEUP', rwy: '18' }),
+      flight({ callsign: 'U', cleared: false, groundState: 'ST-UP', rwy: '18' }),
+      flight({ callsign: 'D', cleared: true, groundState: 'DE-ICE', rwy: '18' }),
+      flight({ callsign: 'A', cleared: true, groundState: 'DEPA', rwy: '18' }),
+      flight({ callsign: 'V', planType: 'V', groundState: 'TAXI', rwy: '18' }),
+    ].map((f) => toRow(f));
+    expect(runwayCounts(rows, ['18', '07C'])).toEqual({ '18': 4, '07C': 0 });
+  });
+});
+
+describe('textOnly', () => {
+  it('takes T in any case, the remarks only while ES knows no type', () => {
+    expect(textOnly({ commType: 'T' })).toBe(true);
+    expect(textOnly({ commType: 't' })).toBe(true);
+    expect(textOnly({ commType: ' ', remarks: 'PBN/A1 /t/' })).toBe(true);
+    expect(textOnly({ commType: '?', remarks: '/T/ RMK/TCAS' })).toBe(true);
+    expect(textOnly({ commType: 'V', remarks: '/T/' })).toBe(false);
+    expect(textOnly({ commType: '?', remarks: '/V/' })).toBe(false);
+    expect(textOnly({})).toBe(false);
   });
 });
 

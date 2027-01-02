@@ -6,8 +6,10 @@ import { Tooltip, TooltipContent, TooltipTrigger } from '@/components/ui/tooltip
 import type { CdmPending } from '@/lib/cdm-pending';
 import {
   awaitsStartup,
+  deIceLabel,
   formatAltitude,
   minutesUntil,
+  openDcl,
   REASON_LABEL,
   type Row,
   type Section,
@@ -16,16 +18,35 @@ import {
   type SortKey,
   STATUS_COLOR,
   STATUS_LABEL,
+  sidOptions,
+  textOnly,
+  tobtSource,
 } from '@/lib/flight-status';
+import type { SidOption } from '@/lib/protocol';
 import { cn } from '@/lib/utils';
 
 /** Cells that can be focused with ←/→ and edited with Enter. */
-export const COLUMNS = ['req', 'tobt', 'rwy', 'sid', 'cfl', 'sqk', 'gnd', 'rmk'] as const;
+export const COLUMNS = ['req', 'tobt', 'rwy', 'sid', 'cfl', 'sqk', 'gnd', 'rmk', 'note'] as const;
 export type Column = (typeof COLUMNS)[number];
 
-// One grid for header and rows so every column lines up.
-const GRID =
-  'grid grid-cols-[4px_7.5rem_5rem_6.5rem_3.5rem_3.5rem_3.5rem_3.5rem_4.5rem_4.5rem_2rem_4rem_3.5rem_9rem_5.5rem_4.5rem_5.5rem_7rem_4.5rem_6rem_minmax(6rem,1fr)_8.5rem] items-center gap-x-3';
+// One grid for header and rows so every column lines up. Narrower screens drop columns whose data the detail
+// panel also shows: below 2048px ASRT, WTC (MID); below 1720px also CDM, Apron, DCL (COMPACT). The CTOT column
+// is the viewer's choice (top bar) at every width, so each width has a template with and one without it.
+const GRID_BASE = 'grid items-center gap-x-3 max-[2047px]:gap-x-2';
+const GRID_CTOT = cn(
+  GRID_BASE,
+  'grid-cols-[4px_7.5rem_5rem_6.5rem_3.5rem_3.5rem_3.5rem_3.5rem_4.5rem_4.5rem_2rem_4rem_3.5rem_9rem_5.5rem_4.5rem_5.5rem_7rem_4.5rem_6rem_minmax(6rem,1fr)_8.5rem]',
+  'max-[2047px]:grid-cols-[4px_6.5rem_5rem_6.5rem_3.5rem_3.5rem_3.5rem_4.5rem_4.5rem_4rem_3.5rem_8rem_5.5rem_4.5rem_5.5rem_6rem_4.5rem_6rem_minmax(0,1fr)_8.5rem]',
+  'max-[1719px]:grid-cols-[4px_6.5rem_4.5rem_4.5rem_3.5rem_3.5rem_3.5rem_4rem_4rem_3.5rem_minmax(5rem,8rem)_5rem_4.5rem_5rem_minmax(0,6rem)_minmax(0,1fr)_8.5rem]',
+);
+const GRID_NO_CTOT = cn(
+  GRID_BASE,
+  'grid-cols-[4px_7.5rem_5rem_6.5rem_3.5rem_3.5rem_3.5rem_4.5rem_4.5rem_2rem_4rem_3.5rem_9rem_5.5rem_4.5rem_5.5rem_7rem_4.5rem_6rem_minmax(6rem,1fr)_8.5rem]',
+  'max-[2047px]:grid-cols-[4px_6.5rem_5rem_6.5rem_3.5rem_3.5rem_4.5rem_4.5rem_4rem_3.5rem_8rem_5.5rem_4.5rem_5.5rem_6rem_4.5rem_6rem_minmax(0,1fr)_8.5rem]',
+  'max-[1719px]:grid-cols-[4px_6.5rem_4.5rem_4.5rem_3.5rem_3.5rem_4rem_4rem_3.5rem_minmax(5rem,8rem)_5rem_4.5rem_5rem_minmax(0,6rem)_minmax(0,1fr)_8.5rem]',
+);
+const MID = 'max-[2047px]:hidden';
+const COMPACT = 'max-[1719px]:hidden';
 
 export interface RowState {
   pending?: string;
@@ -34,7 +55,7 @@ export interface RowState {
 
 export interface Editing {
   callsign: string;
-  col: 'cfl' | 'sqk' | 'tobt' | 'rmk';
+  col: 'cfl' | 'sqk' | 'tobt' | 'rmk' | 'note';
   /** first typed character when editing started by typing */
   seed?: string;
 }
@@ -45,18 +66,24 @@ interface Props {
   open: Row[];
   cleared: Row[];
   showCleared: boolean;
+  /** CTOT column shown (viewer's choice); hidden, a CTOT shows as a hint in Notes */
+  showCtot: boolean;
   /** column sort per section, none = planned time */
   sorts: Partial<Record<Section, Sort>>;
   onSort(section: Section, key: SortKey): void;
   selected?: string;
   col?: Column;
   editing?: Editing;
+  /** for the display options of a SID picked by hand */
+  allSids: SidOption[];
   transAlt: number;
   now: Date;
   rowState: Record<string, RowState>;
   /** CDM functions still waiting for the CDM data: TOBT/TSAT or the network status show a spinner */
   cdmPending: Record<string, CdmPending>;
   onToggleCleared(): void;
+  /** selects the flight and scrolls to it */
+  onShowFlight(callsign: string): void;
   onFocusCell(callsign: string, col?: Column): void;
   onEditCell(row: Row, col: Column): void;
   /** returns an error message to keep the editor open */
@@ -67,10 +94,16 @@ interface Props {
 }
 
 export function FlightTable(props: Props) {
-  const { awaiting, open, cleared, showCleared, onToggleCleared, sorts, onSort } = props;
+  const { awaiting, open, cleared, showCleared, showCtot, onToggleCleared, sorts, onSort, now, onShowFlight } = props;
+  const dcl = openDcl([...awaiting, ...open, ...cleared]);
+  const GRID = showCtot ? GRID_CTOT : GRID_NO_CTOT;
   const sortButtons = (section: Section) => <SortButtons sort={sorts[section]} onSort={(k) => onSort(section, k)} />;
   return (
-    <div role="grid" aria-label="Departures" className="min-w-[118rem] font-mono text-sm">
+    <div
+      role="grid"
+      aria-label="Departures"
+      className="min-w-[118rem] font-mono text-sm max-[2047px]:min-w-[106rem] max-[1719px]:min-w-[71rem]"
+    >
       <div
         role="row"
         className={cn(
@@ -95,18 +128,22 @@ export function FlightTable(props: Props) {
         <span role="columnheader" title="CDM TSAT">
           TSAT
         </span>
-        <span role="columnheader" title="CDM ASRT – pilot reported ready">
+        <span role="columnheader" className={MID} title="CDM ASRT – pilot reported ready">
           ASRT
         </span>
-        <span role="columnheader" title="CTOT – slot from CDM/ECFMP">
+        <span role="columnheader" className={cn(!showCtot && 'hidden')} title="CTOT – slot from CDM/ECFMP (on/off in the top bar)">
           CTOT
         </span>
-        <span role="columnheader" title="CDM network status (REA, COMPLY, FLS-CDM, ...)">
+        <span role="columnheader" className={COMPACT} title="CDM network status (REA, COMPLY, FLS-CDM, ...)">
           CDM
         </span>
         <span role="columnheader">Type</span>
-        <span role="columnheader">WTC</span>
-        <span role="columnheader">Dest</span>
+        <span role="columnheader" className={MID}>
+          WTC
+        </span>
+        <span role="columnheader" title="Aerodrome of destination">
+          ADES
+        </span>
         <span role="columnheader">RWY</span>
         <span role="columnheader">SID</span>
         <span role="columnheader">CFL</span>
@@ -114,16 +151,22 @@ export function FlightTable(props: Props) {
         <span role="columnheader" title="Ground state (EuroScope / Ground Radar plugin)">
           GND
         </span>
-        <span role="columnheader" title="Apron frequency the flight goes to, by its GRP stand (apron config on the admin page)">
+        <span
+          role="columnheader"
+          className={COMPACT}
+          title="Apron frequency the flight goes to, by its GRP stand (apron config on the admin page)"
+        >
           Apron
         </span>
-        <span role="columnheader" title="Datalink clearance (Hoppie DCL)">
+        <span role="columnheader" className={COMPACT} title="Datalink clearance (Hoppie DCL)">
           DCL
         </span>
         <span role="columnheader" title="Remarks: ES scratchpad, TopSky RMK (OP-TEXT2)">
           RMK
         </span>
-        <span role="columnheader">Notes</span>
+        <span role="columnheader" title="Internal note (I) – only in vDEL, every Delivery controller sees it, not sent to ES; then hints">
+          Notes
+        </span>
         <span role="columnheader" className="text-right">
           Action
         </span>
@@ -137,13 +180,31 @@ export function FlightTable(props: Props) {
           ))}
         </>
       )}
-      <SectionHeader sort={sortButtons('open')}>Clearance ({open.length})</SectionHeader>
+      {/* pinned while a DCL request waits, above or below the visible rows, so the badge is always in sight */}
+      <SectionHeader sort={sortButtons('open')} pinned={dcl.length > 0} tour="clearance">
+        Clearance ({open.length})
+        {dcl.length > 0 && (
+          <button
+            type="button"
+            tabIndex={-1}
+            onClick={() => onShowFlight(dcl[0].flight.callsign)}
+            title={`Open DCL requests: ${dcl.map((r) => r.flight.callsign).join(', ')} – click to go to the oldest`}
+            className="ml-3 rounded bg-amber-400/20 px-2 py-0.5 font-mono font-semibold normal-case tracking-normal text-amber-200 ring-1 ring-amber-400/60 ring-inset hover:bg-amber-400/30 motion-safe:animate-pulse"
+          >
+            DCL {dcl.length} · {dcl[0].flight.callsign}{' '}
+            {Math.max(0, Math.floor((now.getTime() - Date.parse(dcl[0].flight.dcl!.receivedAt)) / 60_000))} min
+          </button>
+        )}
+      </SectionHeader>
       {open.map((row) => (
         <FlightRow key={row.flight.callsign} row={row} {...props} />
       ))}
       {open.length === 0 && <p className="px-6 py-6 font-sans text-muted-foreground">No departures waiting for clearance.</p>}
 
-      <div className="flex h-9 items-center border-y bg-muted/30 pr-3 font-sans text-xs font-medium uppercase tracking-wide text-muted-foreground">
+      <div
+        data-tour="started"
+        className="flex h-9 items-center border-y bg-muted/30 pr-3 font-sans text-xs font-medium uppercase tracking-wide text-muted-foreground"
+      >
         <button
           type="button"
           tabIndex={-1}
@@ -160,11 +221,15 @@ export function FlightTable(props: Props) {
   );
 }
 
-function SectionHeader({ children, sort }: { children: ReactNode; sort?: ReactNode }) {
+function SectionHeader({ children, sort, pinned, tour }: { children: ReactNode; sort?: ReactNode; pinned?: boolean; tour?: string }) {
   return (
     <div
       role="row"
-      className="flex h-8 items-center justify-between border-b bg-muted/30 px-3 font-sans text-xs font-medium uppercase tracking-wide text-muted-foreground"
+      data-tour={tour}
+      className={cn(
+        'flex h-8 items-center justify-between border-b px-3 font-sans text-xs font-medium uppercase tracking-wide text-muted-foreground',
+        pinned ? 'sticky top-8 bottom-0 z-10 bg-muted' : 'bg-muted/30',
+      )}
     >
       <span>{children}</span>
       {sort}
@@ -195,6 +260,7 @@ function SortButtons({ sort, onSort }: { sort?: Sort; onSort(key: SortKey): void
             }
             className={cn(
               'rounded px-1.5 py-0.5 font-mono uppercase hover:bg-muted',
+              k === 'asrt' && !active && MID,
               active && 'bg-muted text-foreground ring-1 ring-border ring-inset',
             )}
           >
@@ -211,7 +277,7 @@ function SortButtons({ sort, onSort }: { sort?: Sort; onSort(key: SortKey): void
  * TSAT relative to now: inside the start-up window (−5…+5 min) a green box that pulses in its last two minutes,
  * overdue red, far ahead muted.
  */
-function tsatColor(minutes: number | undefined): string {
+export function tsatColor(minutes: number | undefined): string {
   if (minutes === undefined) return 'text-muted-foreground';
   if (minutes < -5) return 'text-red-400';
   if (minutes <= 5)
@@ -258,9 +324,9 @@ const WTC_COLOR: Record<string, string> = {
   J: 'text-fuchsia-300',
 };
 
-/** Inline loading mark next to a value that CDM has not confirmed yet. */
-function Spinner() {
-  return <Loader2 aria-label="waiting for CDM" className="ml-1 inline size-3 animate-spin align-[-2px] text-muted-foreground" />;
+/** Inline loading mark next to a value that CDM (or CCAMS/TopSky for a squawk) has not delivered yet. */
+function Spinner({ label = 'waiting for CDM' }: { label?: string }) {
+  return <Loader2 aria-label={label} className="ml-1 inline size-3 animate-spin align-[-2px] text-muted-foreground" />;
 }
 
 function FlightRow({
@@ -268,10 +334,12 @@ function FlightRow({
   selected,
   col,
   editing,
+  allSids,
   transAlt,
   now,
   rowState,
   cdmPending,
+  showCtot,
   onFocusCell,
   onEditCell,
   onCommit,
@@ -286,11 +354,14 @@ function FlightRow({
   const cdmWait = cdmPending[f.callsign];
   const waitTobt = cdmWait?.kind === 'tobt';
   const waitRea = cdmWait?.kind === 'rea';
+  const waitSqk = cdmWait?.kind === 'sqk';
   const color = STATUS_COLOR[status];
   const done = status === 'cleared' || status === 'vfr';
   // CDM times stay coloured until start-up is given, also for cleared flights
   const timesLive = !done || awaitsStartup(row);
   const editingHere = editing?.callsign === f.callsign ? editing : undefined;
+  const deIce = deIceLabel(f.cdm);
+  const GRID = showCtot ? GRID_CTOT : GRID_NO_CTOT;
 
   useEffect(() => {
     if (isSelected) ref.current?.scrollIntoView({ block: 'nearest' });
@@ -301,6 +372,14 @@ function FlightRow({
   const shown = decided ? current : (best ?? current);
   const pending = !decided && !!best;
   const sidChanges = pending && current?.sid !== best.sid;
+  const variant = sidOptions(f, allSids, shown);
+  const sidMark = variant?.sidHighlight && 'underline decoration-2 underline-offset-4';
+  const climbMark = variant?.clmbHighlight && 'underline decoration-2 underline-offset-4';
+  const climbVia = variant?.climbVia && (
+    <span className="mr-1 text-sky-300" title="Climb via SID">
+      ●
+    </span>
+  );
   const rwyChanges = pending && current?.rwy !== best.rwy;
   const tobt = f.cdm?.tobt;
   const tobtIn = minutesUntil(tobt ?? f.eobt, now);
@@ -325,12 +404,13 @@ function FlightRow({
   return (
     <div
       ref={ref}
+      data-callsign={f.callsign}
       role="row"
       aria-selected={isSelected}
       onClick={() => onFocusCell(f.callsign, undefined)}
       className={cn(
         GRID,
-        'group relative h-10 cursor-default border-b border-border/50 px-3 transition-colors hover:bg-accent/40',
+        'group scroll-mt-18 scroll-mb-10 relative h-10 cursor-default border-b border-border/50 px-3 transition-colors hover:bg-accent/40',
         isSelected && 'bg-accent/70 hover:bg-accent/70',
         isSelected && !col && 'outline outline-2 -outline-offset-2 outline-primary/70',
         done && !isSelected && 'text-muted-foreground',
@@ -339,7 +419,12 @@ function FlightRow({
     >
       <span role="img" className={cn('h-7 w-1 rounded-full', color.stripe)} aria-label={STATUS_LABEL[status]} />
 
-      <span className={cn('font-semibold tracking-wide', !done && 'text-foreground')}>{f.callsign}</span>
+      <span
+        className={cn('font-semibold tracking-wide', !done && 'text-foreground')}
+        title={f.airline && `${f.airline.telephony} – ${f.airline.name}`}
+      >
+        {f.callsign}
+      </span>
       {cell('req', <RequestCell request={f.request} now={now} />, { title: 'vSID request (W)' })}
       <VdgsCell request={f.cdm?.request} unconfirmed={f.cdm?.requestUnconfirmed} />
       {/* TOBT from CDM; without CDM data the filed EOBT, dimmed */}
@@ -360,9 +445,9 @@ function FlightRow({
                 ? 'text-muted-foreground italic'
                 : tobtExpired
                   ? 'font-semibold text-red-400'
-                  : f.cdm?.tobtConfirmed === false
-                    ? 'text-muted-foreground'
-                    : 'text-foreground',
+                  : f.cdm?.tobtSetBy
+                    ? 'text-foreground'
+                    : 'text-muted-foreground',
             )}
           >
             {tobt ?? (f.eobt || '–')}
@@ -373,23 +458,23 @@ function FlightRow({
               ? `${cdmWait.label} – waiting for CDM`
               : !tobt
                 ? 'EOBT (UTC) – no CDM data; Enter/B: set TOBT'
-                : `TOBT (UTC)${f.cdm?.tobtConfirmed === false ? ', not confirmed' : f.cdm?.tobtConfirmed ? ', confirmed' : ''}${tobtExpired ? ', expired' : ''} – T: TOBT now, Enter/B: edit`,
+                : `TOBT (UTC), ${tobtSource(f.cdm)}${tobtExpired ? ', expired' : ''} – T: TOBT now, Enter/B: edit`,
           },
         )
       )}
       <span
-        className={cn('justify-self-start', timesLive && tsatColor(tsatIn))}
+        className={cn('justify-self-start whitespace-nowrap', timesLive && tsatColor(tsatIn))}
         title={waitTobt ? 'TSAT (UTC) – waiting for CDM after the TOBT change' : 'TSAT (UTC), start-up window ±5 min'}
       >
         {f.cdm?.tsat ?? '–'}
         {waitTobt && <Spinner />}
       </span>
       {/* ASRT: the pilot called ready – highlighted while the flight is still waiting */}
-      <span className={cn(f.cdm?.asrt ? timesLive && 'font-semibold text-sky-300' : 'text-muted-foreground')} title="ASRT (UTC)">
+      <span className={cn(MID, f.cdm?.asrt ? timesLive && 'font-semibold text-sky-300' : 'text-muted-foreground')} title="ASRT (UTC)">
         {f.cdm?.asrt ?? '–'}
       </span>
       <span
-        className={cn(f.cdm?.ctot ? timesLive && 'font-semibold text-fuchsia-300' : 'text-muted-foreground')}
+        className={cn(!showCtot && 'hidden', f.cdm?.ctot ? timesLive && 'font-semibold text-fuchsia-300' : 'text-muted-foreground')}
         title={f.cdm?.regulation ? `CTOT (UTC) – regulation ${f.cdm.regulation}` : 'CTOT (UTC)'}
       >
         {f.cdm?.ctot ?? '–'}
@@ -397,6 +482,7 @@ function FlightRow({
       <span
         className={cn(
           'truncate text-xs',
+          COMPACT,
           f.cdm?.status === 'REA' && timesLive ? 'font-semibold text-sky-300' : 'text-muted-foreground',
           f.cdm?.statusPending && 'italic opacity-50',
         )}
@@ -412,12 +498,12 @@ function FlightRow({
         {waitRea && <Spinner />}
       </span>
       <span>{f.acftType}</span>
-      <span className={WTC_COLOR[f.wtc] ?? ''}>{f.wtc}</span>
-      <span>{f.dest}</span>
+      <span className={cn(MID, WTC_COLOR[f.wtc])}>{f.wtc}</span>
+      <span title={f.destName}>{f.dest}</span>
 
       {cell('rwy', <span className={cn(rwyChanges && 'text-amber-300')}>{shown?.rwy ?? '–'}</span>, {
         disabled: status === 'vfr',
-        title: 'Runway (R)',
+        title: 'Runway (Shift+R)',
       })}
 
       {cell(
@@ -428,8 +514,9 @@ function FlightRow({
           <NoSidReason row={row} />
         ) : (
           <span className="flex min-w-0 items-center gap-1.5">
-            <span className={cn('truncate', sidChanges && 'text-amber-300')}>{shown?.sid ?? '–'}</span>
+            <span className={cn('shrink-0', sidChanges && 'text-amber-300', sidMark)}>{shown?.sid ?? '–'}</span>
             {row.manual && <span className="rounded bg-sky-400/15 px-1 font-sans text-[10px] uppercase text-sky-300">manual</span>}
+            <VfpcBadge vfpc={f.vfpc} />
           </span>
         ),
         { disabled: status === 'vfr', title: 'SID (S)' },
@@ -447,13 +534,19 @@ function FlightRow({
         cell(
           'cfl',
           f.clearedAlt > 0 ? (
-            formatAltitude(f.clearedAlt, transAlt)
+            <span>
+              {climbVia}
+              <span className={cn(climbMark)}>{formatAltitude(f.clearedAlt, transAlt)}</span>
+            </span>
           ) : best ? (
-            <span className="text-amber-300/80">{formatAltitude(best.initial, transAlt)}</span>
+            <span>
+              {climbVia}
+              <span className={cn('text-amber-300/80', climbMark)}>{formatAltitude(best.initial, transAlt)}</span>
+            </span>
           ) : (
             '–'
           ),
-          { disabled: status === 'vfr', title: 'Initial climb (A)' },
+          { disabled: status === 'vfr', title: variant?.climbVia ? 'Initial climb (A) – climb via SID' : 'Initial climb (A)' },
         )
       )}
 
@@ -472,9 +565,10 @@ function FlightRow({
             <>
               {f.squawk}
               {f.transponder !== undefined && f.transponder !== f.squawk && <span className="text-amber-300">!</span>}
+              {waitSqk && <Spinner label="waiting for the new squawk" />}
             </>
           ) : (
-            <span className="text-muted-foreground">····</span>
+            <span className="text-muted-foreground">····{waitSqk && <Spinner label="waiting for the new squawk" />}</span>
           ),
           {
             title:
@@ -494,7 +588,7 @@ function FlightRow({
       )}
 
       <span
-        className="flex min-w-0 gap-1.5 truncate text-xs"
+        className={cn('flex min-w-0 gap-1.5 truncate text-xs', COMPACT)}
         title={
           f.apron
             ? `${f.apron.name} ${f.apron.frequency} – stand ${f.stand}`
@@ -514,6 +608,7 @@ function FlightRow({
       <span
         className={cn(
           'truncate font-sans text-xs',
+          COMPACT,
           f.dcl ? DCL_COLOR[f.dcl.status] : 'text-muted-foreground',
           f.dcl?.answer?.startsWith('UNABLE') && 'font-semibold text-red-300',
         )}
@@ -542,6 +637,26 @@ function FlightRow({
       )}
 
       <span className="flex min-w-0 items-center gap-1.5 font-sans text-xs">
+        {editingHere?.col === 'note' ? (
+          <InlineEditor
+            initial={editingHere.seed ?? f.note?.text ?? ''}
+            seeded={editingHere.seed !== undefined}
+            placeholder="internal note"
+            onCommit={(v) => onCommit(row, 'note', v)}
+            onCancel={onCancelEdit}
+          />
+        ) : (
+          (f.note || (isSelected && col === 'note')) &&
+          cell(
+            'note',
+            <span className="truncate text-amber-100">{f.note ? f.note.text : <span className="text-muted-foreground">note</span>}</span>,
+            {
+              title: f.note
+                ? `Note by ${f.note.by} at ${new Date(f.note.at).toISOString().slice(11, 16)}Z: ${f.note.text} (I) – only in vDEL`
+                : 'Internal note (I) – only in vDEL, not sent to ES',
+            },
+          )
+        )}
         {state?.error ? (
           <span className="flex items-center gap-1 truncate text-red-300">
             <CircleAlert className="size-3.5 shrink-0" />
@@ -552,6 +667,42 @@ function FlightRow({
             {!f.rnav && status !== 'vfr' && <Hint className="bg-amber-400/15 text-amber-200">non-RNAV</Hint>}
             {best && !best.equipOk && <Hint className="bg-red-500/15 text-red-300">equipment</Hint>}
             {status === 'vfr' && <Hint className="bg-zinc-500/20 text-zinc-300">VFR</Hint>}
+            {textOnly(f) && (
+              <Hint
+                className="bg-violet-500/20 text-violet-200"
+                title="Text-only pilot (/T/): the clearance dialog offers the clearance as text to copy"
+              >
+                TEXT
+              </Hint>
+            )}
+            {!showCtot && f.cdm?.ctot && (
+              <Hint
+                className="bg-fuchsia-500/15 text-fuchsia-300"
+                title={f.cdm.regulation ? `CTOT – regulation ${f.cdm.regulation}` : 'CTOT'}
+              >
+                CTOT {f.cdm.ctot}
+              </Hint>
+            )}
+            {deIce && (
+              <Hint
+                className={deIce === 'REQ' ? 'bg-amber-400/15 text-amber-200' : 'bg-cyan-500/15 text-cyan-300'}
+                title={deIce === 'REQ' ? 'The pilot asks for de-icing (VDGS) – M: pick it in the CDM menu' : 'De-icing selected in CDM'}
+              >
+                DE-ICE {deIce}
+              </Hint>
+            )}
+            {/* the DCL column is hidden in the compact layout: a waiting request or an UNABLE still shows here */}
+            {f.dcl?.answer?.startsWith('UNABLE') ? (
+              <Hint className="bg-red-500/15 text-red-300 min-[1720px]:hidden" title={`DCL: pilot ${f.dcl.answer}`}>
+                DCL {f.dcl.answer}
+              </Hint>
+            ) : (
+              f.dcl?.status === 'RCD' && (
+                <Hint className="bg-amber-400/15 text-amber-200 min-[1720px]:hidden" title="DCL request waiting – C to answer">
+                  DCL RCD
+                </Hint>
+              )
+            )}
           </>
         )}
       </span>
@@ -707,7 +858,7 @@ function RequestCell({ request, now }: { request?: { label: string; type: string
   const minutes = Math.max(0, Math.floor((now.getTime() / 1000 - request.since) / 60));
   const at = new Date(request.since * 1000).toISOString().slice(11, 16).replace(':', '');
   return (
-    <span title={`vSID request: ${request.type}, since ${at}Z`} className="whitespace-nowrap">
+    <span title={`vSID request: ${request.type}, since ${at}`} className="whitespace-nowrap">
       {request.label}{' '}
       <span className={cn(minutes >= 5 ? 'text-red-400' : minutes >= 2 ? 'text-amber-300' : 'text-muted-foreground')}>{minutes}m</span>
     </span>
@@ -742,6 +893,23 @@ function Hint({ className, title, children }: { className?: string; title?: stri
   return (
     <span title={title} className={cn('rounded px-1.5 py-0.5 font-medium whitespace-nowrap', className)}>
       {children}
+    </span>
+  );
+}
+
+/** Failed VFPC check of the ES SID; amber when only a forbidden level fails, like the VFPC tag item. */
+function VfpcBadge({ vfpc }: { vfpc: Row['flight']['vfpc'] }) {
+  if (!vfpc?.fails.length) return null;
+  const onlyLevel = vfpc.fails.every((c) => c === 'FLR');
+  return (
+    <span
+      title={`VFPC: ${vfpc.reasons.join('; ')}`}
+      className={cn(
+        'min-w-0 truncate rounded px-1 font-sans text-[10px] uppercase',
+        onlyLevel ? 'bg-amber-400/15 text-amber-300' : 'bg-red-500/20 text-red-300',
+      )}
+    >
+      {vfpc.fails.join(' ')}
     </span>
   );
 }

@@ -1,14 +1,12 @@
 import { EventEmitter } from 'node:events';
-import { mkdtempSync } from 'node:fs';
 import { IncomingMessage } from 'node:http';
-import { tmpdir } from 'node:os';
-import { join } from 'node:path';
 import { WebSocket } from 'ws';
 import { SESSION_COOKIE, signSession } from '../auth/session';
 import { TokenStore } from '../auth/token-store';
+import { Db } from '../db/db';
 import { AirportStateService } from '../state/airport-state.service';
 import { CLOSE_UNAUTHORIZED, PluginGateway } from './plugin.gateway';
-import { PLUGIN_VERSION } from './protocol';
+import { PLUGIN_VERSION, pluginMessageSchema } from './protocol';
 import { CLOSE_FOREIGN_ORIGIN, sameOrigin, UiGateway } from './ui.gateway';
 
 /** Enough of a ws socket for the gateways: messages in, sent frames and the close code out. */
@@ -46,7 +44,7 @@ describe('sameOrigin', () => {
 
 describe('PluginGateway', () => {
   const setup = () => {
-    const tokens = new TokenStore(join(mkdtempSync(join(tmpdir(), 'delivery-gw-')), 'tokens.json'));
+    const tokens = new TokenStore(new Db());
     const state = { pluginConnected: jest.fn(), pluginDisconnected: jest.fn(), handlePluginMessage: jest.fn() };
     const gateway = new PluginGateway(state as unknown as AirportStateService, tokens);
     const connect = (token?: string) => {
@@ -72,6 +70,21 @@ describe('PluginGateway', () => {
     ws.receive({ type: 'hello', airport: 'eddf', version: PLUGIN_VERSION, callsign: 'eddf_del' });
     expect(state.pluginConnected).toHaveBeenCalledWith('EDDF', expect.anything(), { cid: '111', callsign: 'EDDF_DEL' });
     expect(state.handlePluginMessage).toHaveBeenCalledWith('EDDF', expect.objectContaining({ type: 'hello' }), expect.anything());
+  });
+
+  it('survives a message handler that throws, and refuses an airport that is no ICAO code', () => {
+    const { tokens, state, connect } = setup();
+    const ws = connect(tokens.create('111'));
+    ws.receive({ type: 'hello', airport: '../x', version: PLUGIN_VERSION });
+    expect(state.pluginConnected).not.toHaveBeenCalled();
+    state.pluginConnected.mockImplementation(() => {
+      throw new Error('bad config');
+    });
+    state.pluginDisconnected.mockImplementation(() => {
+      throw new Error('bad config');
+    });
+    expect(() => ws.receive({ type: 'hello', airport: 'EDDF', version: PLUGIN_VERSION })).not.toThrow();
+    expect(() => ws.close(1000)).not.toThrow();
   });
 
   it('closes the open connection when its token is replaced or revoked', () => {
@@ -121,5 +134,20 @@ describe('UiGateway', () => {
     state.changes.next('EDDF');
     expect(view).toHaveBeenCalledTimes(1);
     for (const ws of tabs) expect(ws.sent.at(-1)).toEqual({ type: 'state', airport: 'EDDF', readOnly: null });
+  });
+});
+
+describe('plugin paths', () => {
+  it('hides the Windows user folder in paths and errors (#64)', () => {
+    const msg = pluginMessageSchema.parse({
+      type: 'stands',
+      path: String.raw`C:\Users\Jane Doe\AppData\Roaming\EuroScope\GRpluginStands.txt`,
+      content: '',
+      error: 'no GRpluginStands.txt (nothing in c:/users/jane/ES)',
+    });
+    expect(msg).toMatchObject({
+      path: String.raw`%USERPROFILE%\AppData\Roaming\EuroScope\GRpluginStands.txt`,
+      error: 'no GRpluginStands.txt (nothing in %USERPROFILE%/ES)',
+    });
   });
 });

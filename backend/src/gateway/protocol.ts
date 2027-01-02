@@ -59,7 +59,7 @@ export const pluginFlightSchema = z.object({
 
 /** Flight plan fields the flight plan dialog may write (CFlightPlanData setters), with the format each needs. */
 export const FLIGHT_PLAN_FIELDS = {
-  planType: { re: /^[IVYZ]$/, hint: 'I, V, Y or Z' },
+  planType: { re: /^[IV]$/, hint: 'I or V' },
   acftInfo: { re: /^[\x21-\x7E]{1,60}$/, hint: 'e.g. A320/M-SDE2E3FGHIJ1RWXY/LB1, no spaces' },
   tas: { re: /^\d{1,4}$/, hint: 'knots' },
   origin: { re: /^[A-Z0-9]{4}$/, hint: 'ICAO' },
@@ -75,17 +75,21 @@ export const FLIGHT_PLAN_FIELDS = {
 export type FlightPlanField = keyof typeof FLIGHT_PLAN_FIELDS;
 
 /** The plugin version this backend speaks to; keep equal to VERSION in plugin/DeliveryPlugin.cpp (checked by a test). */
-export const PLUGIN_VERSION = '0.25';
+export const PLUGIN_VERSION = '1.0';
+
+/** Local paths reach every UI client; the Windows user folder would show the controller's (often real) name (#64). */
+export const hideUserDir = (s: string) => s.replace(/[a-z]:[\\/]users[\\/][^\\/]+/gi, '%USERPROFILE%');
+const localPath = z.string().transform(hideUserDir);
 
 export const pluginMessageSchema = z.discriminatedUnion('type', [
   z.object({
     type: z.literal('hello'),
-    airport: z.string(),
-    version: z.string(),
+    airport: z.string().regex(/^[A-Za-z]{4}$/, 'not an ICAO code'),
+    version: z.string().max(20),
     /** loaded plugins that can assign squawks ("ccams", "topsky"); missing before plugin 0.5 */
     squawkProviders: z.array(z.string()).default([]),
     /** controller's ES callsign, e.g. "EDDF_DEL", checked against the VATSIM feed; missing before plugin 0.12 */
-    callsign: z.string().optional(),
+    callsign: z.string().max(20).optional(),
   }),
   z.object({
     type: z.literal('sids'),
@@ -96,15 +100,24 @@ export const pluginMessageSchema = z.discriminatedUnion('type', [
     type: z.literal('snapshot'),
     airport: z.string(),
     runways: z.object({ dep: z.array(z.string()), arr: z.array(z.string()) }),
-    /** plugin refuses writes (observer, playback or ".delivery readonly on"); missing before plugin 0.7 */
+    /** plugin refuses writes (observer, playback or ".vdel readonly on"); missing before plugin 0.7 */
     readOnly: z.boolean().optional(),
     readOnlyReason: z.string().optional(),
     /** controller's primary frequency, e.g. "121.900"; "" when none (plugin 0.10) */
     frequency: z.string().optional(),
     /** primary frequencies of all controllers ES sees (plugin 0.19), to tell which aprons are staffed */
     online: z.array(z.string()).optional(),
-    /** Hoppie DCL station as run by the plugin (plugin 0.10) */
-    datalink: z.object({ station: z.string(), enabled: z.boolean(), status: z.string() }).optional(),
+    /** Hoppie DCL station as run by the plugin (plugin 0.10); logon: the plugin has a Hoppie logon code (0.28) */
+    datalink: z
+      .object({
+        station: z.string(),
+        enabled: z.boolean(),
+        status: z.string(),
+        logon: z.boolean().default(false),
+        /** while DCL is off: the station is online at Hoppie, someone else uses it */
+        busy: z.boolean().default(false),
+      })
+      .optional(),
     flights: z.array(pluginFlightSchema),
   }),
   z.object({ type: z.literal('result'), id: z.string(), ok: z.boolean(), error: z.string().optional() }),
@@ -119,20 +132,44 @@ export const pluginMessageSchema = z.discriminatedUnion('type', [
    * The STAND lines for this airport from GRP's GRpluginStands.txt (plugin 0.14), sent after hello; content "" and
    * error set when the file was not found.
    */
-  z.object({ type: z.literal('stands'), path: z.string(), content: z.string(), error: z.string().default('') }),
+  z.object({ type: z.literal('stands'), path: localPath, content: z.string(), error: localPath.default('') }),
   /** The "DCL:" lines of the TopSkyCPDLC.txt next to the loaded TopSky.dll (plugin 0.23), sent after hello. */
-  z.object({ type: z.literal('dcl'), path: z.string(), content: z.string(), error: z.string().default('') }),
+  z.object({ type: z.literal('dcl'), path: localPath, content: z.string(), error: localPath.default('') }),
   /** The CDMconfig.xml next to the loaded CDM.dll (plugin 0.25): its <StartupFrequencies> for silent start-up requests. */
-  z.object({ type: z.literal('cdmConfig'), path: z.string(), content: z.string(), error: z.string().default('') }),
+  z.object({
+    type: z.literal('cdmConfig'),
+    path: localPath,
+    content: z.string(),
+    error: localPath.default(''),
+    /** the CDM plugin's own version, e.g. "2.32b" (plugin 0.27); "" when not loaded or not recognised */
+    version: z.string().max(20).default(''),
+  }),
+  /**
+   * ES's ICAO_Airlines.txt and ICAO_Airports.txt from the package folder ICAO (plugin 0.26), sent after hello: names for
+   * the callsign (radiotelephony) and the destination. Missing files are "" with error set.
+   */
+  z.object({
+    type: z.literal('icao'),
+    path: localPath,
+    airlines: z.string().max(5_000_000),
+    airports: z.string().max(5_000_000),
+    error: localPath.default(''),
+  }),
+  /** VFPC's Sid.json (plugin 0.29): Plugins\VFPC next to vDEL, else next to a loaded VFPC.dll; path "" with error if none */
+  z.object({ type: z.literal('vfpc'), path: localPath, content: z.string().max(5_000_000), error: localPath.default('') }),
   z.object({
     type: z.literal('vsid'),
-    path: z.string(),
+    path: localPath,
     files: z.array(z.object({ name: z.string(), content: z.string() })),
     aircraft: z.string().default(''),
     /** vSID's RNAV_List.json, "" if not found */
     rnavList: z.string().default(''),
     /** why no folder was found, "" when path is set */
-    error: z.string().default(''),
+    error: localPath.default(''),
+    /** the vSID plugin in ES (plugin 0.27): loaded, its version ("" = not recognised), loaded before vDEL */
+    loaded: z.boolean().default(false),
+    version: z.string().max(20).default(''),
+    loadedFirst: z.boolean().default(false),
   }),
 ]);
 
@@ -147,7 +184,9 @@ export type PluginMessage = z.infer<typeof pluginMessageSchema>;
  * cdm: value is a CDM plugin function, "setTobt:HHMM" with the time (plugin 0.11). The CDM plugin gives no
  * feedback; "ok" means the function was started, not that CDM accepted it.
  * dclAllowed: value "" allows DCL for the airport, otherwise it is the reason why not (plugin 0.23); the plugin
- * switches DCL off and refuses ".delivery dcl on". Sent without waiting for a result.
+ * switches DCL off and refuses ".vdel dcl on". Sent without waiting for a result.
+ * dcl: value "on" / "off", the DCL switch of the web UI (plugin 0.28). hoppieLogon: value is the Hoppie logon code the
+ * plugin stores like ".vdel hoppie" (0.28); a secret, never logged.
  */
 export type PluginAction =
   | 'setRoute'
@@ -160,6 +199,8 @@ export type PluginAction =
   | 'hoppieSend'
   | 'cdm'
   | 'dclAllowed'
+  | 'dcl'
+  | 'hoppieLogon'
   | 'setFlightPlan';
 
 /** Kept flat with a string value so the plugin can parse it without a JSON library. */
@@ -208,63 +249,79 @@ export const CDM_ACTIONS = [
 /** Ground states a departure can be set to by hand (plugin GROUND_STATE_CODES). */
 export const GROUND_STATES = ['NSTS', 'ONFREQ', 'DE-ICE', 'ST-UP', 'PUSH', 'TAXI', 'LINEUP', 'DEPA'] as const;
 
-/** vSID's request menu entries without "RWY Startup", which vSID drops without a runway in the route. */
-export const VSID_REQUESTS = ['Clearance', 'Startup', 'Pushback', 'Taxi', 'Departure', 'No Req'] as const;
+/** vSID's request menu entries (0.16) without "RWY Startup"; vSID drops runway requests without a runway in the flight plan. */
+export const VSID_REQUESTS = ['Clearance', 'Startup', 'Pushback', 'Taxi', 'RWY Departure', 'No Req'] as const;
 
 /** cleared altitude / initial climb in feet, the range the UI accepts (1000 ft – FL600) */
 const altitude = z.number().int().min(1000).max(60000);
 
+/** everything a browser sends ends up in the audit log, so every text has a limit */
+const callsign = z.string().max(20);
+
 export const uiMessageSchema = z.discriminatedUnion('type', [
   z.object({
     type: z.literal('assign'),
-    callsign: z.string(),
-    sid: z.string(),
-    rwy: z.string(),
+    callsign,
+    sid: z.string().max(20),
+    rwy: z.string().max(5),
     initial: altitude.optional(),
   }),
-  z.object({ type: z.literal('setSquawk'), callsign: z.string(), squawk: z.string().regex(/^[0-7]{4}$/) }),
-  z.object({ type: z.literal('setClearedAlt'), callsign: z.string(), altitude }),
+  z.object({ type: z.literal('setSquawk'), callsign, squawk: z.string().regex(/^[0-7]{4}$/) }),
+  z.object({ type: z.literal('setClearedAlt'), callsign, altitude }),
   /** startup: with the clearance, also approve start-up (ground state ST-UP) */
-  z.object({ type: z.literal('setCleared'), callsign: z.string(), cleared: z.boolean().default(true), startup: z.boolean().optional() }),
+  z.object({ type: z.literal('setCleared'), callsign, cleared: z.boolean().default(true), startup: z.boolean().optional() }),
   /** start-up approved (ground state ST-UP) for a flight that already has its clearance */
   z.object({
     type: z.literal('startup'),
-    callsign: z.string(),
+    callsign,
     /** for a silent VDGS request: the frequency the pilot gets, one of the CDMconfig.xml start-up frequencies */
-    frequency: z.string().optional(),
+    frequency: z.string().max(10).optional(),
     /** only ST-UP in ES, not through the CDM plugin (override) */
     manual: z.boolean().optional(),
   }),
   /** any ground state by hand, as a Ground Radar plugin broadcast code; NSTS clears it */
-  z.object({ type: z.literal('setGroundState'), callsign: z.string(), state: z.enum(GROUND_STATES) }),
+  z.object({ type: z.literal('setGroundState'), callsign, state: z.enum(GROUND_STATES) }),
+  /** internal note of the Delivery controllers: stays in vDEL, never written to ES; "" removes it */
+  z.object({
+    type: z.literal('setNote'),
+    callsign,
+    text: z
+      .string()
+      .max(200)
+      .refine((t) => ![...t].some((c) => c.charCodeAt(0) < 32 || c.charCodeAt(0) === 127), 'no control characters'),
+  }),
   /** scratchpad / TopSky RMK; printable ASCII only, ES stores ANSI */
   z.object({
     type: z.literal('setScratchpad'),
-    callsign: z.string(),
+    callsign,
     text: z
       .string()
       .max(100)
       .regex(/^[\x20-\x7E]*$/),
   }),
   /** vSID request (vSID's request menu); "No Req" ends it */
-  z.object({ type: z.literal('vsidRequest'), callsign: z.string(), request: z.enum(VSID_REQUESTS) }),
+  z.object({ type: z.literal('vsidRequest'), callsign, request: z.enum(VSID_REQUESTS) }),
   /** new code from CCAMS / TopSky */
-  z.object({ type: z.literal('assignSquawk'), callsign: z.string() }),
+  z.object({ type: z.literal('assignSquawk'), callsign }),
   /** answers a DCL request; sid/rwy as just assigned, ES may not report them yet */
   z.object({
     type: z.literal('sendDcl'),
-    callsign: z.string(),
-    sid: z.string(),
-    rwy: z.string(),
+    callsign,
+    sid: z.string().max(20),
+    rwy: z.string().max(5),
     startup: z.boolean(),
     remarks: z.string().max(100).optional(),
   }),
   /** DCL request answered with "revert to voice" */
-  z.object({ type: z.literal('rejectDcl'), callsign: z.string() }),
+  z.object({ type: z.literal('rejectDcl'), callsign }),
+  /** the master plugin's Hoppie DCL station on / off (plugin 0.28) */
+  z.object({ type: z.literal('setDcl'), on: z.boolean() }),
+  /** Hoppie logon code for the master plugin (plugin 0.28); passed on, never stored or logged */
+  z.object({ type: z.literal('setHoppieLogon'), code: z.string().regex(/^[A-Za-z0-9]{4,32}$/) }),
   /** one flight plan field from the flight plan dialog (plugin 0.24), format per FLIGHT_PLAN_FIELDS */
   z.object({
     type: z.literal('setFlightPlan'),
-    callsign: z.string(),
+    callsign,
     field: z.enum(Object.keys(FLIGHT_PLAN_FIELDS) as [FlightPlanField, ...FlightPlanField[]]),
     value: z.string().max(1000),
   }),
@@ -274,7 +331,7 @@ export const uiMessageSchema = z.discriminatedUnion('type', [
    */
   z.object({
     type: z.literal('cdm'),
-    callsign: z.string(),
+    callsign,
     action: z.enum(CDM_ACTIONS),
     time: z
       .string()
@@ -284,12 +341,10 @@ export const uiMessageSchema = z.discriminatedUnion('type', [
   z.object({
     type: z.literal('settings'),
     lvp: z.boolean().optional(),
-    autoSquawk: z.boolean().optional(),
-    autoSid: z.boolean().optional(),
-    areas: z.record(z.boolean()).optional(),
-    customRules: z.record(z.boolean()).optional(),
-    /** apron on/off by name; null drops the override, the apron then follows ES again */
-    aprons: z.record(z.boolean().nullable()).optional(),
+    areas: z.record(z.string().max(100), z.boolean()).optional(),
+    customRules: z.record(z.string().max(100), z.boolean()).optional(),
+    /** apron on/off by frequency; null drops the override, the apron then follows ES again */
+    aprons: z.record(z.string().regex(/^1[1-3]\d\.\d{3}$/), z.boolean().nullable()).optional(),
   }),
 ]);
 

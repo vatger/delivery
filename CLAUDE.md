@@ -1,4 +1,4 @@
-# Delivery
+# vDEL
 
 Browser departure list for VATSIM clearance delivery (EDDF first, airport-agnostic). The backend suggests SID,
 initial climb and squawk per flight plan from vSID-style rules; one click writes them into EuroScope (ES).
@@ -14,10 +14,19 @@ EuroScope + plugin/ (C++ DLL)  <-WS /plugin->  backend/ (NestJS)  <-WS /ui->  fr
 - `backend/src/gateway/protocol.ts` – zod schemas for both sockets. The single source of truth for the wire format;
   `frontend/src/lib/protocol.ts` mirrors it by hand, so change both together.
 - `backend/src/rules/` – rule engine (SID choice, initial climb). `backend/src/config/` – airport/apron/DCL config
-  schemas and versioned storage. `backend/src/state/` – per-airport state, auto SID/squawk, DCL, CDM feed.
+  schemas and versioned storage. `backend/src/db/` + `backend/prisma/schema.prisma`: SQLite via Prisma (`delivery.db` in
+  DATA_DIR). `Db` keeps an in-memory copy so services stay synchronous and writes through in order; migrations are
+  applied at start by the prisma CLI. After a schema change: `npx prisma migrate dev --name <x>` (the generated client in
+  `src/db/generated` is not committed; `npm test`/`build` regenerate it). `backend/src/state/` – per-airport state, auto SID/squawk, DCL, CDM feed.
   `backend/src/auth/` – VATGER OAuth, sessions, plugin tokens.
-- `frontend/src/components/` – UI; `shortcuts.ts` lists every key binding, `plugin-dialog.tsx` lists every
-  `.delivery` command (keep it in sync with the plugin).
+- `frontend/src/components/` – UI; `shortcuts.ts` lists every key binding, `frontend/src/lib/help.ts` every
+  `.vdel` command (keep it in sync with the plugin), setup steps and the status legend.
+- `frontend/src/manual/` – the public docs at `/docs` (MDX, no login). They import the lists above through
+  `components/help-content.tsx`; update the pages when a feature changes.
+
+- `frontend/src/tutorial/` – the guided tutorial at `/tutorial` (no login): the real `App` on a simulated airport
+  (`frontend/src/lib/demo.ts`), cards and their "done" checks in `frontend/src/lib/tutorial.ts`. Update them when a
+  workflow, a dialog text they look for or the UI protocol changes.
 
 ## Commands
 
@@ -75,7 +84,7 @@ say so instead of claiming it works.
 
 Win32 DLL, MSVC 2019 Build Tools with their bundled CMake. `.\plugin\build.ps1` compile-checks into
 `%TEMP%\delivery-plugin-check` (safe while ES has the DLL loaded); `.\plugin\build.ps1 -Real` builds
-`plugin/build/Release/DeliveryPlugin.dll` and is only allowed once the user says the plugin is unloaded. The SDK header
+`plugin/build/Release/vDEL.dll` and is only allowed once the user says the plugin is unloaded. The SDK header
 and lib live in the local-only `docs/`, so CI cannot build the plugin. ES API limits worth knowing: SID only via `SetRoute` (`SID/RWY` in front of the route); the
 clearance flag, squawk via CCAMS/TopSky and CDM functions only via `StartTagFunction`, which needs a radar screen
 (the plugin must be allowed to draw on the Ground Radar display and loaded before the ASR opens).
@@ -95,24 +104,18 @@ clearance flag, squawk via CCAMS/TopSky and CDM functions only via `StartTagFunc
 - Initial climb: variant > letter > SID > `maxInitialClimb`.
 - Deliberate differences from vSID are commented in `engine.ts`; keep them unless the user decides otherwise.
 
-## Notes for Claude
-
-- `PLAN.md` (local, German) is the running status log: read its last sections when resuming bigger work, and append a
-  dated entry after finishing a feature (what changed, plugin version, what still needs testing in real ES).
-
 ## Workflow
 
 - **Backlog = GitHub Issues** of `vatger/delivery` (template `.github/ISSUE_TEMPLATE/observation.yml`: type, where,
   expected, prio must/should/nice). New items go straight into issues. `OBSERVATIONS.md` and `FINDINGS.md` (local)
   are history from before the switch: do not migrate them.
-- **Branches:** `main` = released (every push publishes the image as `:latest` and `:main`), `dev` = integration
-  (every push publishes `:dev` for testing before a release). One branch
+- **Branches:** `main` = released (every push publishes the image as `:latest` and `:main`), `dev` = integration and
+  GitHub default branch (every push publishes `:dev` for testing before a release). One branch
   per issue, cut from `dev`: `feat/<issue>-<slug>`, `fix/<issue>-<slug>` or `chore/<slug>`. Never commit to `main`
   or `dev` directly. Open the PR against `dev` with `Closes #<issue>`, fill the PR template (what was tested, what
   still needs real ES) and leave merging to the user (squash). `dev` → `main` only when the user releases.
   Do not push or open a PR unless the user asks.
-- `Closes #<issue>` only closes the issue automatically when the PR lands on `main`; on `dev` close it by hand or
-  with the release PR.
+- `dev` is the default branch, so `Closes #<issue>` closes the issue when its PR is merged into `dev`.
 - Before the PR: backend + frontend lint and tests, frontend build, plugin compile check if `plugin/` changed. CI must
   be green.
 - Commit only when asked. Commit messages: short imperative English summary of the user-visible change.

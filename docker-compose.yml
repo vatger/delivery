@@ -8,16 +8,18 @@ services:
     ports:
       - "8080:8080"
     environment:
-      # any long random string, e.g. `openssl rand -hex 32`; without it every restart logs everyone out
-      SESSION_SECRET: change-me-to-a-long-random-string
-      # CIDs that may edit airport configs on /admin, comma separated
+      # set this: long random string from `openssl rand -hex 32`; while empty every restart logs everyone out
+      SESSION_SECRET: ""
+      # first admins (CIDs, comma separated); only used while the admin list on /admin is empty
       ADMIN_CIDS: ""
       # days the audit log (/admin → Log) is kept
       LOG_RETENTION_DAYS: "30"
-      # VATGER OAuth; AUTHORIZE_URI, TOKEN_URI and USER_URI default to the vatsim-germany.org endpoints
+      # Login: AUTH_PROVIDER=vatger (default, VATGER OAuth) or vatsim (VATSIM Connect; AUTH_DEV=1 = auth-dev.vatsim.net).
+      # AUTHORIZE_URI, TOKEN_URI and USER_URI default to the provider's endpoints.
+      AUTH_PROVIDER: vatger
       CLIENT_ID: ""
       CLIENT_SECRET: ""
-      # must match the redirect URL registered at VATGER
+      # must match the redirect URL registered at the login provider; https also makes the login cookie https-only
       REDIRECT_URI: https://delivery.example.com/auth/callback
       # off for sweatbox/scenario connections, otherwise everything stays read-only
       VATSIM_FEED_CHECK: "on"

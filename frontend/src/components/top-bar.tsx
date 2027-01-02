@@ -1,4 +1,4 @@
-import { CircleHelp, KeyRound, LogOut, Plug, RadioTower, Settings, SlidersHorizontal } from 'lucide-react';
+import { CircleHelp, KeyRound, LogOut, Plug, RadioTower, Settings, SlidersHorizontal, Volume2, VolumeX } from 'lucide-react';
 import { Popover } from 'radix-ui';
 import { type ReactNode, useEffect, useRef, useState } from 'react';
 import { Button } from '@/components/ui/button';
@@ -6,48 +6,54 @@ import { Kbd } from '@/components/ui/kbd';
 import { Switch } from '@/components/ui/switch';
 import { Tooltip, TooltipContent, TooltipTrigger } from '@/components/ui/tooltip';
 import { logout, type User } from '@/lib/auth';
-import type { Row } from '@/lib/flight-status';
-import type { Atis, StateMessage, UiRequest } from '@/lib/protocol';
+import { type Row, runwayCounts } from '@/lib/flight-status';
+import type { Atis, CmdResult, StateMessage, UiRequest } from '@/lib/protocol';
 import { cn } from '@/lib/utils';
+import { input } from './admin/parts';
 
 interface Props {
   state?: StateMessage;
   connected: boolean;
   rows: Row[];
-  user: User;
+  /** missing in the tutorial: no token, admin and logout buttons */
+  user?: User;
   dclSound: boolean;
   onDclSound(v: boolean): void;
+  showCtot: boolean;
+  onShowCtot(v: boolean): void;
   onSettings(patch: Omit<Extract<UiRequest, { type: 'settings' }>, 'type'>): void;
   onHelp(): void;
   onToken(): void;
   onPluginHelp(): void;
+  onDatalink(req: Extract<UiRequest, { type: 'setDcl' | 'setHoppieLogon' }>): Promise<CmdResult>;
 }
 
-// from start-up until line-up, i.e. on the way to the holding point
-const TOWARDS_HOLDING: string[] = ['ST-UP', 'PUSH', 'TAXI', 'DE-ICE'];
-
-/** flights towards the holding point per runway; active DEP runways always show, even at 0 */
-function perRunway(rows: Row[], depRwys: string[] = []) {
-  const counts: Record<string, number> = Object.fromEntries(depRwys.map((r) => [r, 0]));
-  for (const r of rows) {
-    const rwy = r.current?.rwy || r.flight.rwy;
-    if (rwy && TOWARDS_HOLDING.includes(r.flight.groundState)) counts[rwy] = (counts[rwy] ?? 0) + 1;
-  }
-  return counts;
-}
-
-export function TopBar({ state, connected, rows, user, dclSound, onDclSound, onSettings, onHelp, onToken, onPluginHelp }: Props) {
+export function TopBar({
+  state,
+  connected,
+  rows,
+  user,
+  dclSound,
+  onDclSound,
+  showCtot,
+  onShowCtot,
+  onSettings,
+  onHelp,
+  onToken,
+  onPluginHelp,
+  onDatalink,
+}: Props) {
   const s = state?.settings;
   return (
     <header className="flex flex-wrap items-center gap-x-6 gap-y-2 border-b px-4 py-2.5">
-      <div className="flex items-baseline gap-2">
+      <div data-tour="airport" className="flex items-baseline gap-2">
         <h1 className="font-mono text-lg font-semibold tracking-wider">{state?.airport ?? '····'}</h1>
-        <span className="text-sm text-muted-foreground">Delivery</span>
+        <span className="text-sm text-muted-foreground">vDEL</span>
         <UtcClock />
         <AtisCodes atis={state?.atis} />
       </div>
 
-      <div className="flex items-center gap-3 text-xs">
+      <div data-tour="links" className="flex items-center gap-3 text-xs">
         <Link ok={connected} label="Backend" />
         <Link ok={!!state?.pluginConnected} label="EuroScope" />
         {state?.controllers.map((c) => (
@@ -68,6 +74,28 @@ export function TopBar({ state, connected, rows, user, dclSound, onDclSound, onS
             className="rounded-md bg-red-500/15 px-2 py-0.5 font-semibold tracking-wide text-red-300 ring-1 ring-red-500/40 ring-inset"
           >
             UPDATE PLUGIN {state.plugin.version} → {state.plugin.required}
+          </span>
+        )}
+        {state?.pluginConnected && (
+          <span
+            title={
+              state.cdmMaster.problem
+                ? `${state.cdmMaster.problem}. CDM functions run only in the CDM master's EuroScope.`
+                : `CDM master: CDM functions run in the EuroScope of ${state.cdmMaster.via}`
+            }
+            className={cn('font-mono', state.cdmMaster.problem ? 'font-medium text-amber-300' : 'text-muted-foreground')}
+          >
+            CDM {state.cdmMaster.via ?? (state.cdmMaster.stations?.length ? state.cdmMaster.stations.join(' ') : '—')}
+          </span>
+        )}
+        {state?.pluginConnected && state.vsid.problem && (
+          <span title={state.vsid.problem} className="font-mono font-medium text-amber-300">
+            vSID {state.vsid.version ?? '?'} ⚠
+          </span>
+        )}
+        {state?.pluginConnected && state.vfpc.problem && (
+          <span title={`No VFPC check: ${state.vfpc.problem}`} className="font-mono font-medium text-amber-300">
+            VFPC ⚠
           </span>
         )}
         {state?.pluginConnected && state.readOnly && (
@@ -102,22 +130,12 @@ export function TopBar({ state, connected, rows, user, dclSound, onDclSound, onS
             DCL off – no PDC text
           </span>
         )}
-        {state?.pluginConnected && state.datalink?.enabled && state.dcl?.source && (
-          <span
-            title={`Hoppie DCL station ${state.datalink.station}: ${state.datalink.status}. PDC text from ${state.dcl.source === 'server' ? 'the admin area' : 'TopSkyCPDLC.txt'}. Switch with .delivery dcl on/off`}
-            className={cn(
-              'flex items-center gap-1.5',
-              state.datalink.status === 'online' ? 'text-muted-foreground' : 'font-medium text-amber-300',
-            )}
-          >
-            <span className={cn('size-2 rounded-full', state.datalink.status === 'online' ? 'bg-emerald-500' : 'bg-amber-400')} />
-            DCL {state.datalink.station}
-            {state.datalink.status !== 'online' && ` – ${state.datalink.status}`}
-          </span>
+        {state?.pluginConnected && state.datalink && state.dcl?.source && (
+          <DclSwitch datalink={state.datalink} source={state.dcl.source} disabled={!!state.readOnly} onDatalink={onDatalink} />
         )}
       </div>
 
-      <div className="flex items-center gap-4 font-mono text-sm">
+      <div data-tour="runways" className="flex items-center gap-4 font-mono text-sm">
         <Runways label="DEP" rwys={s?.depRwys} className="text-foreground" />
         <Runways label="ARR" rwys={s?.arrRwys} className="text-muted-foreground" />
       </div>
@@ -126,9 +144,9 @@ export function TopBar({ state, connected, rows, user, dclSound, onDclSound, onS
         role="group"
         className="flex items-center gap-2"
         aria-label="Departures per runway"
-        title="Start-up given until line-up, per runway"
+        title="Flights from start-up up to and including line-up, per runway (also without clearance flag)"
       >
-        {Object.entries(perRunway(rows, s?.depRwys)).map(([rwy, n]) => (
+        {Object.entries(runwayCounts(rows, s?.depRwys)).map(([rwy, n]) => (
           <span
             key={rwy}
             className={cn(
@@ -141,7 +159,7 @@ export function TopBar({ state, connected, rows, user, dclSound, onDclSound, onS
         ))}
       </div>
 
-      <div className="ml-auto flex flex-wrap items-center gap-x-5 gap-y-2 text-sm">
+      <div data-tour="switches" className="ml-auto flex flex-wrap items-center gap-x-5 gap-y-2 text-sm">
         <Toggle
           label="LVP"
           hint="L"
@@ -150,29 +168,34 @@ export function TopBar({ state, connected, rows, user, dclSound, onDclSound, onS
           className="data-[state=checked]:bg-amber-400"
           disabled={!!state?.readOnly}
         />
-        {state && (
-          <span title="The best SID, runway and initial climb are written into EuroScope; SIDs picked by hand stay">
-            <Toggle label="Auto SID" checked={state.autoSid} onChange={(v) => onSettings({ autoSid: v })} disabled={!!state.readOnly} />
+        {state && !state.squawk.providers.length && (
+          <span
+            className="text-xs text-amber-300"
+            title="New flights get their squawk from CCAMS or TopSky in EuroScope; neither is loaded"
+          >
+            no CCAMS/TopSky
           </span>
         )}
-        {state && (
-          <span className="flex items-center gap-1.5" title="New flights get a code from CCAMS or TopSky in EuroScope">
-            <Toggle
-              label="Auto squawk"
-              checked={state.squawk.auto}
-              onChange={(v) => onSettings({ autoSquawk: v })}
-              disabled={!!state.readOnly}
-            />
-            <span className={cn('text-xs', state.squawk.providers.length ? 'text-muted-foreground' : 'text-amber-300')}>
-              {state.squawk.providers.length
-                ? state.squawk.providers.map((p) => (p === 'ccams' ? 'CCAMS' : 'TopSky')).join(' / ')
-                : 'no CCAMS/TopSky'}
-            </span>
-          </span>
-        )}
-        <span title="Chime on a new DCL request or silent start-up request from the VDGS (this browser only)">
-          <Toggle label="Request sound" checked={dclSound} onChange={onDclSound} />
-        </span>
+        <Button
+          variant="ghost"
+          size="icon"
+          onClick={() => onDclSound(!dclSound)}
+          aria-pressed={dclSound}
+          aria-label="Request sound"
+          title={`Request sound ${dclSound ? 'on' : 'off'}: chime on a new DCL request or silent start-up request from the VDGS (this browser only)`}
+        >
+          {dclSound ? <Volume2 className="size-4" /> : <VolumeX className="size-4 text-muted-foreground" />}
+        </Button>
+        <Button
+          variant="ghost"
+          size="sm"
+          onClick={() => onShowCtot(!showCtot)}
+          aria-pressed={showCtot}
+          className={cn('font-mono text-xs', !showCtot && 'text-muted-foreground line-through')}
+          title={`CTOT column ${showCtot ? 'shown' : 'hidden: a flight with a CTOT gets a hint in Notes'} (this browser only)`}
+        >
+          CTOT
+        </Button>
         {state && <SidToggles toggles={state.toggles} onSettings={onSettings} disabled={!!state.readOnly} />}
         {state && <ApronToggles aprons={state.aprons} onSettings={onSettings} disabled={!!state.readOnly} />}
         <Button variant="ghost" size="sm" onClick={onHelp} className="gap-2">
@@ -181,29 +204,33 @@ export function TopBar({ state, connected, rows, user, dclSound, onDclSound, onS
         <Button variant="ghost" size="sm" onClick={onPluginHelp} className="gap-2" title="EuroScope plugin: setup and commands">
           <Plug className="size-4" /> Plugin
         </Button>
-        <span className="flex items-center gap-1 border-l pl-4 text-xs text-muted-foreground">
-          <span title={`CID ${user.cid}`}>{user.name}</span>
-          <Button
-            variant="ghost"
-            size="icon"
-            onClick={onToken}
-            title={
-              user.tokenCreatedAt ? 'Plugin token' : `Plugin token – none yet${state?.pluginConnected ? '' : ', the plugin cannot connect'}`
-            }
-          >
-            <KeyRound className={cn('size-4', !user.tokenCreatedAt && 'text-amber-300')} />
-          </Button>
-          {user.admin && (
-            <Button variant="ghost" size="icon" asChild title="Admin: airport configs">
-              <a href="/admin">
-                <Settings className="size-4" />
-              </a>
+        {user && (
+          <span className="flex items-center gap-1 border-l pl-4 text-xs text-muted-foreground">
+            <span title={`CID ${user.cid}`}>{user.name}</span>
+            <Button
+              variant="ghost"
+              size="icon"
+              onClick={onToken}
+              title={
+                user.tokenCreatedAt
+                  ? 'Plugin token'
+                  : `Plugin token – none yet${state?.pluginConnected ? '' : ', the plugin cannot connect'}`
+              }
+            >
+              <KeyRound className={cn('size-4', !user.tokenCreatedAt && 'text-amber-300')} />
             </Button>
-          )}
-          <Button variant="ghost" size="icon" onClick={logout} title="Log out">
-            <LogOut className="size-4" />
-          </Button>
-        </span>
+            {user.admin && (
+              <Button variant="ghost" size="icon" asChild title="Admin: airport configs">
+                <a href="/admin">
+                  <Settings className="size-4" />
+                </a>
+              </Button>
+            )}
+            <Button variant="ghost" size="icon" onClick={logout} title="Log out">
+              <LogOut className="size-4" />
+            </Button>
+          </span>
+        )}
       </div>
     </header>
   );
@@ -218,7 +245,7 @@ function UtcClock() {
   }, []);
   return (
     <time className="ml-2 font-mono text-lg tabular-nums" dateTime={now.toISOString()} title="UTC">
-      {now.toISOString().slice(11, 19)}Z
+      {now.toISOString().slice(11, 19)}z
     </time>
   );
 }
@@ -400,15 +427,132 @@ function ApronToggles({
           <Group label="Aprons (from EuroScope, switch to override)">
             {aprons.map((a) => (
               <Toggle
-                key={a.id}
+                key={a.frequency}
                 label={`${a.name} ${a.frequency}${a.on !== a.online ? ' (manual)' : a.online ? ' (online)' : ''}`}
                 checked={a.on}
                 // switching back to what ES says drops the override
-                onChange={(c) => onSettings({ aprons: { [a.id]: c === a.online ? null : c } })}
+                onChange={(c) => onSettings({ aprons: { [a.frequency]: c === a.online ? null : c } })}
                 disabled={disabled}
               />
             ))}
           </Group>
+        </Popover.Content>
+      </Popover.Portal>
+    </Popover.Root>
+  );
+}
+
+/** The plugin's Hoppie DCL station: on / off, and the logon code while the plugin has none (or to change it). */
+function DclSwitch({
+  datalink,
+  source,
+  disabled,
+  onDatalink,
+}: {
+  datalink: NonNullable<StateMessage['datalink']>;
+  source: 'server' | 'topsky';
+  disabled: boolean;
+  onDatalink: Props['onDatalink'];
+}) {
+  const [code, setCode] = useState('');
+  const [editing, setEditing] = useState(false);
+  const [note, setNote] = useState<{ text: string; error?: boolean }>();
+  const online = datalink.enabled && datalink.status === 'online';
+  const busy = !datalink.enabled && datalink.busy;
+  const run = (req: Parameters<Props['onDatalink']>[0], done: string) =>
+    onDatalink(req).then((r) => {
+      setNote(r.ok ? { text: done } : { text: r.error ?? 'failed', error: true });
+      return r.ok;
+    });
+  const saveCode = async () => {
+    if (!(await run({ type: 'setHoppieLogon', code: code.trim() }, 'Stored in EuroScope – save the EuroScope settings to keep it.')))
+      return;
+    setCode('');
+    setEditing(false);
+  };
+  return (
+    <Popover.Root
+      onOpenChange={(o) => {
+        if (o) return;
+        setNote(undefined);
+        setEditing(false);
+      }}
+    >
+      <Popover.Trigger asChild>
+        <button
+          type="button"
+          title={
+            busy
+              ? `Hoppie DCL station ${datalink.station} is online elsewhere (TopSky or another controller)`
+              : `Hoppie DCL station ${datalink.station}: ${datalink.status}`
+          }
+          className={cn(
+            'flex items-center gap-1.5 rounded px-1 hover:bg-accent',
+            (datalink.enabled && !online) || busy ? 'font-medium text-amber-300' : 'text-muted-foreground',
+          )}
+        >
+          <span
+            className={cn('size-2 rounded-full', !datalink.enabled ? 'bg-muted-foreground/50' : online ? 'bg-emerald-500' : 'bg-amber-400')}
+          />
+          DCL {datalink.enabled ? datalink.station : 'off'}
+          {datalink.enabled && !online && ` – ${datalink.status}`}
+          {busy && ` – ${datalink.station} in use`}
+        </button>
+      </Popover.Trigger>
+      <Popover.Portal>
+        <Popover.Content
+          align="start"
+          sideOffset={6}
+          className="z-50 w-80 space-y-3 rounded-md border bg-popover p-3 text-sm text-popover-foreground shadow-md"
+        >
+          <Toggle
+            label={`DCL station ${datalink.station}`}
+            checked={datalink.enabled}
+            onChange={(on) => run({ type: 'setDcl', on }, on ? 'DCL on' : 'DCL off')}
+            disabled={disabled || !datalink.logon}
+          />
+          {busy && (
+            <p className="text-xs text-amber-300">
+              {datalink.station} is already online at Hoppie (TopSky or another controller). Switching on fails until it logs off.
+            </p>
+          )}
+          <p className="text-xs text-muted-foreground">
+            PDC text from {source === 'server' ? 'the admin area' : 'TopSkyCPDLC.txt'}. Do not switch on while TopSky’s DCL runs on the same
+            station: Hoppie hands each message to only one of them.
+          </p>
+          {!datalink.logon || editing ? (
+            <form
+              className="space-y-2"
+              onSubmit={(e) => {
+                e.preventDefault();
+                saveCode();
+              }}
+            >
+              <div className="text-xs text-muted-foreground">
+                {datalink.logon ? 'New Hoppie logon code' : 'The plugin has no Hoppie logon code yet'}
+              </div>
+              <div className="flex gap-2">
+                <input
+                  type="password"
+                  autoComplete="off"
+                  className={cn(input, 'min-w-0 flex-1 font-mono')}
+                  placeholder="Hoppie logon code"
+                  aria-label="Hoppie logon code"
+                  value={code}
+                  onChange={(e) => setCode(e.target.value)}
+                  disabled={disabled}
+                />
+                <Button type="submit" size="sm" disabled={disabled || !/^[A-Za-z0-9]{4,32}$/.test(code.trim())}>
+                  Save
+                </Button>
+              </div>
+            </form>
+          ) : (
+            <Button variant="ghost" size="sm" onClick={() => setEditing(true)} disabled={disabled}>
+              Change logon code
+            </Button>
+          )}
+          {note && <p className={cn('text-xs', note.error ? 'text-red-300' : 'text-muted-foreground')}>{note.text}</p>}
         </Popover.Content>
       </Popover.Portal>
     </Popover.Root>

@@ -27,6 +27,12 @@ describe('cdmPendingState', () => {
     expect(cdmPendingState(rea(''), cdm({ status: 'REA' }), 0)).toBe('waiting');
     expect(cdmPendingState(rea(''), undefined, 0)).toBe('done');
   });
+  it('new squawk: waits until the code differs from the one before', () => {
+    const sqk: CdmPending = { kind: 'sqk', target: '1234', label: 'new squawk', since: 0 };
+    expect(cdmPendingState(sqk, undefined, 0, '1234')).toBe('waiting');
+    expect(cdmPendingState(sqk, undefined, 0, '2514')).toBe('done');
+    expect(cdmPendingState(sqk, undefined, CDM_PENDING_MS + 1, '1234')).toBe('timeout');
+  });
   it('gives up after the timeout', () => {
     expect(cdmPendingState(tobt('1230'), cdm({ tobt: '1200' }), CDM_PENDING_MS + 1)).toBe('timeout');
   });

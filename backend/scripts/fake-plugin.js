@@ -1,7 +1,13 @@
 // Stands in for EuroScope + DeliveryPlugin: replays the EDDF scenario of 2026-10-24 and executes commands on it.
 // node scripts/fake-plugin.js [port]   TOKEN=<plugin token> (default dev-1000001, accepted with DEV_LOGIN=1), CALLSIGN=EDDF_DEL, VERSION=<plugin version> (default: the one in DeliveryPlugin.cpp)
 // VSID_DIR=<vSID airport config folder> [VSID_AIRCRAFT=<ICAO_Aircraft.json>] sends them like plugin 0.13
+// CDM_VERSION=<CDM plugin version> (default 2.32b, "" = CDM not recognised), VSID_VERSION=<vSID version> (default 0.16.0),
+// VSID_FIRST=1 reports vSID as loaded before the plugin
+// NO_HOPPIE=1 starts without a Hoppie logon code and with DCL off; HOPPIE_BUSY=1 starts with DCL off and the station
+// online elsewhere (plugin 0.30), it frees up once DCL is switched on here
 // GRP_STANDS=<GRpluginStands.txt> sends the EDDF stands like plugin 0.14 and parks every flight on one of them
+// TURNAROUND=<seconds> lets DLH77T file its next flight after landing that long after the start: on block, still with the
+// clearance flag of the previous flight (the backend takes it back, but only from 2 min after connecting on)
 const WebSocket = require('ws');
 const fs = require('node:fs');
 const path = require('node:path');
@@ -87,6 +93,7 @@ const flights = [
   f('DLH8EE', 'EDDM', 'A320', 'M', 2, 'J', 'CINDY Z74 HAREM T104 ROKIL ROKI1B', 'CINDY8S', '18', 50.05, 8.5741, {
     squawk: '1000',
     transponder: '1000',
+    groundState: 'PARK', // on block after a previous flight: still waits for start-up
     clearedAlt: 4000,
     cleared: true,
   }),
@@ -108,23 +115,35 @@ flights.forEach((fp, i) => {
 });
 
 // CDM plugin annotation 0 (ASRT/TSAC/TOBT/TSAT/TTOT/deIce/ecfmpId/manualCtot/CTOC/setBy) for all IFR flights but one:
-// TOBT = EOBT, TSAT a few minutes later; one flight ready (ASRT), one with a CTOT.
+// TOBT = EOBT, TSAT a few minutes later; one flight ready (ASRT), one with a CTOT, one with de-icing on stand,
+// one TSAT long expired; TOBT set by the pilot, ATC or nobody in turn.
 const hhmm = (t) => `${String(t.getUTCHours()).padStart(2, '0')}${String(t.getUTCMinutes()).padStart(2, '0')}`;
 flights.forEach((fp, i) => {
   if (fp.planType === 'V' || fp.callsign === 'NOR123') return;
-  const tobt = new Date(now.getTime() + (order[i] * 3 - 6) * 60_000);
+  const tobt = new Date(now.getTime() + (fp.callsign === 'DLH216' ? -20 : order[i] * 3 - 6) * 60_000);
+  const deIce = fp.callsign === 'DLH760' ? 'STND' : '';
   const tsat = new Date(tobt.getTime() + (i % 4) * 60_000);
   const ttot = new Date(tsat.getTime() + 15 * 60_000);
   const asrt = fp.callsign === 'BOX412' ? hhmm(now) : '';
   const ctot = fp.callsign === 'DLH492' ? hhmm(new Date(ttot.getTime() + 20 * 60_000)) : '';
-  fp.cdm = `${asrt}//${hhmm(tobt)}/${hhmm(tsat)}/${hhmm(ttot)}///${ctot}//`;
+  fp.cdm = `${asrt}//${hhmm(tobt)}/${hhmm(tsat)}/${hhmm(ttot)}/${deIce}//${ctot}//${['P', 'A', ''][i % 3]}`;
 });
 
 const runways = { dep: ['25C', '18'], arr: ['25R', '25L'] };
 // READONLY=1 plays an observer connection: the plugin refuses every command.
 const readOnly = process.env.READONLY === '1';
 const readOnlyReason = readOnly ? 'read-only: not connected as controller (observer)' : '';
-const datalink = { station: 'EDDF', enabled: true, status: 'online' };
+// NO_HOPPIE=1: no Hoppie logon code yet, DCL off (plugin 0.28 takes both from the web UI)
+const noHoppie = process.env.NO_HOPPIE === '1';
+const hoppieBusy = process.env.HOPPIE_BUSY === '1';
+const datalink = {
+  station: 'EDDF',
+  enabled: !noHoppie && !hoppieBusy,
+  status: noHoppie ? 'no logon code (.vdel hoppie <code>)' : hoppieBusy ? 'off' : 'online',
+  logon: !noHoppie,
+  busy: hoppieBusy,
+};
+let dclBlocked = '';
 // like plugin 0.19: primary frequencies of all controllers ES sees; ONLINE=121.855,121.705 to staff aprons
 const online = (process.env.ONLINE ?? '').split(',').filter(Boolean);
 const snapshot = () =>
@@ -155,6 +174,17 @@ function nextCode() {
   const used = new Set(flights.map((x) => x.squawk));
   while (used.has(code.toString(8))) code++;
   return (code++).toString(8);
+}
+
+// like plugin 0.28: the DCL switch and logon code of the web UI; the code is not printed
+function datalinkSetting(cmd) {
+  if (cmd.action === 'hoppieLogon') {
+    datalink.logon = true;
+    cmd.value = '***';
+  } else if (cmd.value === 'on' && dclBlocked) return `DCL not available: ${dclBlocked}`;
+  else datalink.enabled = cmd.value === 'on';
+  if (datalink.enabled) datalink.busy = false;
+  datalink.status = !datalink.logon ? 'no logon code (.vdel hoppie <code>)' : datalink.enabled ? 'online' : 'off';
 }
 
 function execute(cmd) {
@@ -221,6 +251,10 @@ function vsidMessage(dir, aircraft) {
     aircraft: aircraft ? asPluginText(aircraft) : '',
     rnavList: rnavList && fs.existsSync(rnavList) ? asPluginText(rnavList) : '',
     error: '',
+    // like plugin 0.27: the vSID plugin in ES (VSID_VERSION, VSID_FIRST=1 for a wrong load order)
+    loaded: true,
+    version: process.env.VSID_VERSION ?? '0.16.0',
+    loadedFirst: process.env.VSID_FIRST === '1',
   };
 }
 
@@ -275,10 +309,26 @@ function connect() {
     if (standLines.length)
       ws.send(JSON.stringify({ type: 'stands', path: process.env.GRP_STANDS, content: standLines.join('\n'), error: '' }));
     ws.send(JSON.stringify({ type: 'sids', airport: 'EDDF', sids }));
-    // like plugin 0.25: CDMconfig.xml of the CDM plugin, for silent start-up requests
+    // like plugin 0.27: CDMconfig.xml of the CDM plugin, for silent start-up requests, and the CDM plugin's version (CDM_VERSION)
     const cdmXml =
       '<CDM><StartupFrequencies><Airport icao="EDDF"><Frequency value="121.855" /><Frequency value="121.955" /></Airport></StartupFrequencies></CDM>';
-    ws.send(JSON.stringify({ type: 'cdmConfig', path: 'CDMconfig.xml', content: cdmXml, error: '' }));
+    ws.send(
+      JSON.stringify({ type: 'cdmConfig', path: 'CDMconfig.xml', content: cdmXml, error: '', version: process.env.CDM_VERSION ?? '2.32b' }),
+    );
+    // like plugin 0.29: VFPC's Sid.json (VFPC=<file>, default the test fixture)
+    const vfpcFile = process.env.VFPC ?? path.join(__dirname, '../fixtures/vfpc-sid.json');
+    ws.send(JSON.stringify({ type: 'vfpc', path: vfpcFile, content: fs.readFileSync(vfpcFile, 'latin1'), error: '' }));
+    // like plugin 0.26: ES's ICAO_Airlines.txt / ICAO_Airports.txt (Windows-1252, one char per byte)
+    ws.send(
+      JSON.stringify({
+        type: 'icao',
+        path: 'ICAO',
+        airlines:
+          'DLH\tLufthansa - Germany\tLUFTHANSA\r\nBAW\tBritish Airways - United Kingdom\tSPEEDBIRD\r\nKAL\tKorean Air - Korea\tKOREANAIR\r\n',
+        airports: 'EDDM\tMünchen\tGermany\r\nEGLL\tLondon Heathrow\tUnited Kingdom\r\nKJFK\tNew York John F. Kennedy Inter\t USA - NY\r\n',
+        error: '',
+      }),
+    );
     ws.send(snapshot());
     timer = setInterval(() => ws.send(snapshot()), 5000);
     DCL_REQUESTS.forEach(([cs, packet], i) =>
@@ -288,8 +338,12 @@ function connect() {
   ws.on('message', (m) => {
     const cmd = JSON.parse(m.toString());
     // like plugin 0.23: no result, only the log line
-    if (cmd.action === 'dclAllowed') return console.log(cmd.value ? `DCL not available: ${cmd.value}` : 'DCL available');
-    const error = execute(cmd);
+    if (cmd.action === 'dclAllowed') {
+      dclBlocked = cmd.value;
+      if (dclBlocked) datalink.enabled = false;
+      return console.log(cmd.value ? `DCL not available: ${cmd.value}` : 'DCL available');
+    }
+    const error = ['dcl', 'hoppieLogon'].includes(cmd.action) ? datalinkSetting(cmd) : execute(cmd);
     if (!error && cmd.action === 'hoppieSend') pilotAnswer(ws, cmd);
     console.log(cmd.callsign, cmd.action, cmd.value, error ? `-> ${error}` : '-> ok');
     ws.send(JSON.stringify({ type: 'result', id: cmd.id, ok: !error, ...(error && { error }) }));
@@ -301,4 +355,9 @@ function connect() {
   });
   ws.on('error', () => {});
 }
+if (process.env.TURNAROUND)
+  setTimeout(() => {
+    const left = { eobt: hhmm(new Date(Date.now() + 40 * 60_000)), squawk: '3321', groundState: 'PARK', clearedAlt: 4000, cleared: true };
+    flights.push(f('DLH77T', 'EDDM', 'A320', 'M', 2, 'J', 'CINDY Z74 HAREM T104 ROKIL ROKI1B', '', '18', 50.05, 8.575, left));
+  }, Number(process.env.TURNAROUND) * 1000);
 connect();

@@ -1,0 +1,19 @@
+[
+  {
+    "icao": "EDDF",
+    "sids": {
+      "ANEKI": [{ "direction": "ANY", "forbidden_fls": 250, "airways": ["Y163"] }],
+      "CINDY": [
+        { "direction": "ANY", "max_fl": 230, "destinations": ["EDDM", "EDM"], "airways": ["T104"] },
+        { "direction": "ANY", "forbidden_fls": 250, "airways": ["Y161"] }
+      ],
+      "MARUN": [
+        { "direction": "ANY", "forbidden_fls": 250, "airways": ["Y150", "Y152"] }
+      ],
+      "OBOKA": [{ "direction": "ODD", "forbidden_fls": 250, "airways": ["Z29"] }],
+      "SOBRA": [{ "direction": "ANY", "forbidden_fls": 250, "airways": ["Y180"] }],
+      "SULUS": [{ "direction": "ANY", "forbidden_fls": 250, "airways": ["L984"] }],
+      "TOBAK": [{ "direction": "ANY", "forbidden_fls": 250, "airways": ["N858"] }]
+    }
+  }
+]
