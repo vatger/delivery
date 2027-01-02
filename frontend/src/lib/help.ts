@@ -43,7 +43,7 @@ export const STEPS = [
   'Put vDEL.dll into a folder vDEL next to the vSID and GRP folders of your sector package (Plugins\\vDEL). Then vSID configs and GRP stands are found on their own.',
   'Load it in EuroScope (OTHER SET → Plug-ins) before opening the ground radar ASR and before vSID (so vSID requests reach the REQ column), and allow it under “Allowed to draw on types” for “Ground Radar display” – needed for clearance flag, CCAMS/TopSky and CDM functions.',
   'In the web UI click the key icon and create a token. Type the shown command (.vdel connect) into EuroScope, then save the EuroScope settings, so server and token stay.',
-  'The top bar shows EuroScope connected. READ-ONLY means you are an observer, or another controller works the airport.',
+  'The top bar shows EuroScope connected. READ-ONLY means you are not logged in as delivery of the airport (EDDF_DEL); point at it for the reason.',
 ];
 
 export const OPTIONAL =

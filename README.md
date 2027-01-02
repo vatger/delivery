@@ -24,7 +24,7 @@ is in [`frontend/src/manual/`](frontend/src/manual/).
 - **CDM**: TOBT, TSAT, ASRT, CTOT and every CDM plugin function, routed to the CDM master's EuroScope.
 - **vSID requests** (clearance, start-up, pushback, taxi, runway) in both directions, with queue position.
 - **Apron frequencies** from the Ground Radar plugin stand, with fallbacks when an apron is not staffed.
-- **Only the airport's controllers act**: its own stations, plus approach and centre of the same country; everybody else, and observers, see the same list read-only.
+- **Only the airport's delivery acts** (`EDDF_DEL`, `EDDF_N_DEL`); every other station, and observers, see the same list read-only.
 - **Audit log** of everything done in the UI, sent to EuroScope or exchanged by DCL.
 
 | Clearance dialog | SID picker |

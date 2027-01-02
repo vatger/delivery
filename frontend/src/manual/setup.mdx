@@ -23,7 +23,7 @@ but no flights.
 
 ### Read-only
 
-The controllers of an airport work its list: its own stations (`EDDF_DEL`), and approach and centre of the same country (`EDGG_CTR`). Everybody else sees it read-only, observers always. `.vdel readonly on` makes your own plugin read-only on purpose. A plugin
+Only the delivery stations of an airport (`EDDF_DEL`, `EDDF_N_DEL`) work its list. Everybody else sees it read-only: ground, tower, approach and centre too, also when no delivery is online. `.vdel readonly on` makes your own plugin read-only on purpose. A plugin
 whose version does not match the server is read-only too: the top bar says which version is needed.
 
 ## Plugin commands
