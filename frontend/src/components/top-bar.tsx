@@ -6,7 +6,7 @@ import { Kbd } from '@/components/ui/kbd';
 import { Switch } from '@/components/ui/switch';
 import { Tooltip, TooltipContent, TooltipTrigger } from '@/components/ui/tooltip';
 import { logout, type User } from '@/lib/auth';
-import { openDcl, type Row, runwayCounts } from '@/lib/flight-status';
+import { type Row, runwayCounts } from '@/lib/flight-status';
 import type { Atis, CmdResult, StateMessage, UiRequest } from '@/lib/protocol';
 import { cn } from '@/lib/utils';
 import { input } from './admin/parts';
@@ -15,8 +15,6 @@ interface Props {
   state?: StateMessage;
   connected: boolean;
   rows: Row[];
-  now: Date;
-  onShowFlight(callsign: string): void;
   user: User;
   dclSound: boolean;
   onDclSound(v: boolean): void;
@@ -33,8 +31,6 @@ export function TopBar({
   state,
   connected,
   rows,
-  now,
-  onShowFlight,
   user,
   dclSound,
   onDclSound,
@@ -47,7 +43,6 @@ export function TopBar({
   onDatalink,
 }: Props) {
   const s = state?.settings;
-  const dcl = openDcl(rows);
   return (
     <header className="flex flex-wrap items-center gap-x-6 gap-y-2 border-b px-4 py-2.5">
       <div className="flex items-baseline gap-2">
@@ -56,20 +51,6 @@ export function TopBar({
         <UtcClock />
         <AtisCodes atis={state?.atis} />
       </div>
-
-      {/* the list scrolls, this bar does not: a waiting DCL request is always in sight */}
-      {dcl.length > 0 && (
-        <button
-          type="button"
-          tabIndex={-1}
-          onClick={() => onShowFlight(dcl[0].flight.callsign)}
-          title={`Open DCL requests: ${dcl.map((r) => r.flight.callsign).join(', ')} – click to go to the oldest`}
-          className="rounded-md bg-amber-400/20 px-2.5 py-1 font-mono text-sm font-semibold text-amber-200 ring-1 ring-amber-400/60 ring-inset hover:bg-amber-400/30 motion-safe:animate-pulse"
-        >
-          DCL {dcl.length} · {dcl[0].flight.callsign}{' '}
-          {Math.max(0, Math.floor((now.getTime() - Date.parse(dcl[0].flight.dcl!.receivedAt)) / 60_000))} min
-        </button>
-      )}
 
       <div className="flex items-center gap-3 text-xs">
         <Link ok={connected} label="Backend" />

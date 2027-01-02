@@ -15,7 +15,8 @@ import topBar from './img/top-bar.png';
 Every departure with a flight plan at your airport, in three sections:
 
 - **Cleared, awaiting start-up** – clearance given, start-up not yet.
-- **Clearance** – waiting for clearance.
+- **Clearance** – waiting for clearance. While DCL requests wait for an answer, its header stays in sight and shows
+  `DCL 2 · DLH4HK 3 min`: how many, the oldest and its waiting time. Click it to go to that flight.
 - **Start-up given** – folded away, <Kbd>X</Kbd> shows it. VFR flights move here once they have the clearance flag or
   a ground state from START UP on.
 
@@ -77,8 +78,6 @@ unknown, an amber `VFPC ⚠` when the VFPC Sid.json cannot be read, the DCL stat
 runways and departures per runway (every flight from start-up up to and including line-up, also without the clearance
 flag; it drops out at take-off), then:
 
-- **DCL 2 · DLH4HK 3 min** – only while DCL requests wait for an answer: how many, the oldest and its waiting time. Click it to go
-  to that flight.
 - **LVP** – low visibility procedures; changes which SIDs apply.
 - **no CCAMS/TopSky** – only shown when neither is loaded: then new flights get no squawk.
 - **Loudspeaker** – request sound on / off: chime on a new DCL request or silent start-up request (this browser only).
@@ -113,7 +112,7 @@ the start-up and <Kbd>C</Kbd> revokes the clearance as well.
 The rule engine picks the SID from the vSID config: runway in use, route, destination, aircraft type, equipment,
 active areas and LVP, and writes the best SID, runway and initial climb into EuroScope for every open IFR flight
 on its own; new flights also get a squawk from CCAMS or TopSky on their own. When no rule matches the flight is marked **no SID**. <Kbd>S</Kbd> opens the SID picker for
-the current runway (<Kbd>Tab</Kbd> changes the runway), <Kbd>R</Kbd> picks a runway first. A SID picked by hand
+the current runway (<Kbd>Tab</Kbd> changes the runway), <Kbd>Shift+R</Kbd> picks a runway first. A SID picked by hand
 stays.
 
 The SID EuroScope has is also checked against the VFPC `Sid.json` (from `Plugins\VFPC` next to the Delivery folder,

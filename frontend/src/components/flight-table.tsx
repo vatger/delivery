@@ -9,6 +9,7 @@ import {
   deIceLabel,
   formatAltitude,
   minutesUntil,
+  openDcl,
   REASON_LABEL,
   type Row,
   type Section,
@@ -81,6 +82,8 @@ interface Props {
   /** CDM functions still waiting for the CDM data: TOBT/TSAT or the network status show a spinner */
   cdmPending: Record<string, CdmPending>;
   onToggleCleared(): void;
+  /** selects the flight and scrolls to it */
+  onShowFlight(callsign: string): void;
   onFocusCell(callsign: string, col?: Column): void;
   onEditCell(row: Row, col: Column): void;
   /** returns an error message to keep the editor open */
@@ -91,7 +94,8 @@ interface Props {
 }
 
 export function FlightTable(props: Props) {
-  const { awaiting, open, cleared, showCleared, showCtot, onToggleCleared, sorts, onSort } = props;
+  const { awaiting, open, cleared, showCleared, showCtot, onToggleCleared, sorts, onSort, now, onShowFlight } = props;
+  const dcl = openDcl([...awaiting, ...open, ...cleared]);
   const GRID = showCtot ? GRID_CTOT : GRID_NO_CTOT;
   const sortButtons = (section: Section) => <SortButtons sort={sorts[section]} onSort={(k) => onSort(section, k)} />;
   return (
@@ -179,7 +183,22 @@ export function FlightTable(props: Props) {
           ))}
         </>
       )}
-      <SectionHeader sort={sortButtons('open')}>Clearance ({open.length})</SectionHeader>
+      {/* pinned while a DCL request waits, above or below the visible rows, so the badge is always in sight */}
+      <SectionHeader sort={sortButtons('open')} pinned={dcl.length > 0}>
+        Clearance ({open.length})
+        {dcl.length > 0 && (
+          <button
+            type="button"
+            tabIndex={-1}
+            onClick={() => onShowFlight(dcl[0].flight.callsign)}
+            title={`Open DCL requests: ${dcl.map((r) => r.flight.callsign).join(', ')} – click to go to the oldest`}
+            className="ml-3 rounded bg-amber-400/20 px-2 py-0.5 font-mono font-semibold normal-case tracking-normal text-amber-200 ring-1 ring-amber-400/60 ring-inset hover:bg-amber-400/30 motion-safe:animate-pulse"
+          >
+            DCL {dcl.length} · {dcl[0].flight.callsign}{' '}
+            {Math.max(0, Math.floor((now.getTime() - Date.parse(dcl[0].flight.dcl!.receivedAt)) / 60_000))} min
+          </button>
+        )}
+      </SectionHeader>
       {open.map((row) => (
         <FlightRow key={row.flight.callsign} row={row} {...props} />
       ))}
@@ -202,11 +221,14 @@ export function FlightTable(props: Props) {
   );
 }
 
-function SectionHeader({ children, sort }: { children: ReactNode; sort?: ReactNode }) {
+function SectionHeader({ children, sort, pinned }: { children: ReactNode; sort?: ReactNode; pinned?: boolean }) {
   return (
     <div
       role="row"
-      className="flex h-8 items-center justify-between border-b bg-muted/30 px-3 font-sans text-xs font-medium uppercase tracking-wide text-muted-foreground"
+      className={cn(
+        'flex h-8 items-center justify-between border-b px-3 font-sans text-xs font-medium uppercase tracking-wide text-muted-foreground',
+        pinned ? 'sticky top-8 bottom-0 z-10 bg-muted' : 'bg-muted/30',
+      )}
     >
       <span>{children}</span>
       {sort}
@@ -387,7 +409,7 @@ function FlightRow({
       onClick={() => onFocusCell(f.callsign, undefined)}
       className={cn(
         GRID,
-        'group scroll-mt-10 relative h-10 cursor-default border-b border-border/50 px-3 transition-colors hover:bg-accent/40',
+        'group scroll-mt-18 scroll-mb-10 relative h-10 cursor-default border-b border-border/50 px-3 transition-colors hover:bg-accent/40',
         isSelected && 'bg-accent/70 hover:bg-accent/70',
         isSelected && !col && 'outline outline-2 -outline-offset-2 outline-primary/70',
         done && !isSelected && 'text-muted-foreground',
@@ -480,7 +502,7 @@ function FlightRow({
 
       {cell('rwy', <span className={cn(rwyChanges && 'text-amber-300')}>{shown?.rwy ?? '–'}</span>, {
         disabled: status === 'vfr',
-        title: 'Runway (R)',
+        title: 'Runway (Shift+R)',
       })}
 
       {cell(
