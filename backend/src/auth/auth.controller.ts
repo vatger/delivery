@@ -35,8 +35,9 @@ export const PROVIDERS = {
   vatger: {
     label: 'VATGER',
     authorize: 'https://vatsim-germany.org/oauth/authorize',
-    token: 'https://vatsim-germany.org/oauth/token',
-    user: 'https://vatsim-germany.org/oauth/userinfo',
+    // server to server; VATGER's internal host has no https yet, switch both to https://vatsim-germany.org once it has
+    token: 'http://hp.vatsim-germany.org/oauth/token',
+    user: 'http://hp.vatsim-germany.org/oauth/userinfo',
     scope: 'name rating',
     // id = VATSIM CID (no scope needed), fullname from scope "name", rating_atc_short from scope "rating"
     profile: (j: { id?: number | string; fullname?: string; rating_atc_short?: string }): Profile => ({
